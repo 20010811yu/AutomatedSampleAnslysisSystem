@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using SpectroscopicAnalysis.Host.ViewModels;
 
@@ -42,10 +43,26 @@ public partial class VisionPage : UserControl
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(VisionViewModel.LatestFrame)
-            && _viewModel?.LatestFrame is { } frame)
+        switch (e.PropertyName)
         {
-            _ = ShowFrameAsync(frame);
+            case nameof(VisionViewModel.LatestFrame):
+                if (_viewModel?.LatestFrame is { } frame)
+                {
+                    _ = ShowFrameAsync(frame);
+                }
+                else
+                {
+                    FrameImage.Source = null; // 清空画面
+                }
+
+                break;
+            case nameof(VisionViewModel.ViewScale):
+                if (_viewModel is not null)
+                {
+                    FrameImage.LayoutTransform = new ScaleTransform(_viewModel.ViewScale, _viewModel.ViewScale);
+                }
+
+                break;
         }
     }
 

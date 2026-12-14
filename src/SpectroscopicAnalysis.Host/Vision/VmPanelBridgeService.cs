@@ -363,10 +363,6 @@ public sealed class VmPanelBridgeService : IVisionSolutionService, IHostedServic
                 CompletePending("bindResult", B(map, "ok"), S(map, "message") ?? (B(map, "ok") ? "流程绑定成功" : "流程绑定失败"));
                 break;
 
-            case "viewResult":
-                CompletePending("viewResult", B(map, "ok"), S(map, "message") ?? "视图操作完成");
-                break;
-
             case "frame":
                 // 自绘显示：面板回传的最新帧（JPEG base64）。解码转交订阅方（视觉页），失败仅记日志
                 if (S(map, "data") is { } data && data.Length > 0)
@@ -400,7 +396,6 @@ public sealed class VmPanelBridgeService : IVisionSolutionService, IHostedServic
                 var errMsg = S(map, "message") ?? "视觉面板未知错误";
                 _visionLog.Log(HikVisionLogLevel.Error, errMsg);
                 _errors.Collect(ErrorCodes.VisionResultParseFailed, errMsg);
-                CompletePending("viewResult", false, errMsg);
                 break;
         }
     }
@@ -563,25 +558,6 @@ public sealed class VmPanelBridgeService : IVisionSolutionService, IHostedServic
             precheck: () => IsContinuousRunning
                 ? null
                 : new VisionOperationResult(true, "当前未处于连续运行状态"));
-
-    /// <inheritdoc />
-    public Task<VisionOperationResult> ZoomInViewAsync(CancellationToken cancellationToken = default)
-        => SendViewCommand("zoomIn");
-
-    /// <inheritdoc />
-    public Task<VisionOperationResult> ZoomOutViewAsync(CancellationToken cancellationToken = default)
-        => SendViewCommand("zoomOut");
-
-    /// <inheritdoc />
-    public Task<VisionOperationResult> ResetViewAsync(CancellationToken cancellationToken = default)
-        => SendViewCommand("resetView");
-
-    /// <inheritdoc />
-    public Task<VisionOperationResult> ClearDisplayViewAsync(CancellationToken cancellationToken = default)
-        => SendViewCommand("clearDisplay");
-
-    private Task<VisionOperationResult> SendViewCommand(string cmd)
-        => RunOpAsync("viewResult", 10000, new Dictionary<string, object?> { ["cmd"] = cmd }, precheck: null);
 
     /// <summary>统一操作入口：可选前置校验 + 面板就绪 + 发送命令。</summary>
     private async Task<VisionOperationResult> RunOpAsync(

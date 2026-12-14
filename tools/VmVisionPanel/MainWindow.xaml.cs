@@ -316,17 +316,6 @@ public partial class MainWindow : Window
                 break;
             case "stopContinuous":
                 await HandleStopContinuousAsync();
-                break;            case "zoomIn":
-                SafeView("zoomIn", () => Render.EnlargeView());
-                break;
-            case "zoomOut":
-                SafeView("zoomOut", () => Render.ShrinkView());
-                break;
-            case "resetView":
-                SafeView("resetView", () => Render.InitViewSize());
-                break;
-            case "clearDisplay":
-                SafeView("clearDisplay", () => Render.ClearDisplayView());
                 break;
             case "exit":
                 Application.Current.Shutdown(0);
@@ -519,20 +508,6 @@ public partial class MainWindow : Window
         finally
         {
             _continuousProcedure = null;
-        }
-    }
-
-    /// <summary>执行视图操作并回执 viewResult（宿主按 10s 超时等待应答，成功也必须回复）。</summary>
-    private async void SafeView(string cmd, Action action)
-    {
-        try
-        {
-            action();
-            await SendAsync(new { ev = "viewResult", ok = true, cmd, message = "视图操作完成" });
-        }
-        catch (Exception ex)
-        {
-            await SendAsync(new { ev = "viewResult", ok = false, cmd, message = "视图操作失败：" + Describe(ex) });
         }
     }
 

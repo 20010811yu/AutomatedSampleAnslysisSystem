@@ -308,7 +308,7 @@ public sealed partial class VisionViewModel : ObservableObject, IPageLifecycle
         {
             var result = await _visionService.CloseSolutionAsync();
             SyncFromService();
-            _ = _visionService.ClearDisplayViewAsync();
+            LatestFrame = null; // 关闭方案同时清空自绘视口
             StatusText = result.Message;
             if (!result.Success)
             {
@@ -390,23 +390,43 @@ public sealed partial class VisionViewModel : ObservableObject, IPageLifecycle
         }
     }
 
-    [RelayCommand]
-    private async Task ZoomInAsync() => SetViewStatus(await _visionService.ZoomInViewAsync());
-
-    [RelayCommand]
-    private async Task ZoomOutAsync() => SetViewStatus(await _visionService.ZoomOutViewAsync());
-
-    [RelayCommand]
-    private async Task ResetViewAsync() => SetViewStatus(await _visionService.ResetViewAsync());
-
-    [RelayCommand]
-    private async Task ClearDisplayAsync() => SetViewStatus(await _visionService.ClearDisplayViewAsync());
-
-    private void SetViewStatus(VisionOperationResult result)
+    /// <summary>视口缩放倍率（自绘视图宿主本地控制，View 层据此应用 ScaleTransform；1.0=自适应铺满）。</summary>
+    private double _viewScale = 1.0;
+    public double ViewScale
     {
-        if (!result.Success)
+        get => _viewScale;
+        private set => SetProperty(ref _viewScale, value);
+    }
+
+    private const double MaxViewScale = 8.0;
+    private const double MinViewScale = 0.25;
+    private const double ViewScaleStep = 1.25;
+
+    /// <summary>放大视口（步进 ×1.25，上限 8 倍）。</summary>
+    [RelayCommand]
+    private void ZoomIn()
+    {
+        if (ViewScale < MaxViewScale)
         {
-            StatusText = result.Message;
+            ViewScale = Math.Min(ViewScale * ViewScaleStep, MaxViewScale);
         }
     }
+
+    /// <summary>缩小视口（步进 ÷1.25，下限 0.25 倍）。</summary>
+    [RelayCommand]
+    private void ZoomOut()
+    {
+        if (ViewScale > MinViewScale)
+        {
+            ViewScale = Math.Max(ViewScale / ViewScaleStep, MinViewScale);
+        }
+    }
+
+    /// <summary>视口自适应复位（1 倍 Uniform 铺满）。</summary>
+    [RelayCommand]
+    private void ResetView() => ViewScale = 1.0;
+
+    /// <summary>清空画面（丢弃当前帧，等下一帧采图重建）。</summary>
+    [RelayCommand]
+    private void ClearDisplay() => LatestFrame = null;
 }

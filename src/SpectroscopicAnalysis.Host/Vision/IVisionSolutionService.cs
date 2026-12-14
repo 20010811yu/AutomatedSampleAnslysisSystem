@@ -53,18 +53,6 @@ public interface IVisionSolutionService
     /// <summary>停止当前正在连续运行的流程。</summary>
     Task<VisionOperationResult> StopContinuousAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>渲染视口放大（面板进程内执行纯视图操作）。</summary>
-    Task<VisionOperationResult> ZoomInViewAsync(CancellationToken cancellationToken = default);
-
-    /// <summary>渲染视口缩小。</summary>
-    Task<VisionOperationResult> ZoomOutViewAsync(CancellationToken cancellationToken = default);
-
-    /// <summary>渲染视口自适应复位。</summary>
-    Task<VisionOperationResult> ResetViewAsync(CancellationToken cancellationToken = default);
-
-    /// <summary>清空渲染画面。</summary>
-    Task<VisionOperationResult> ClearDisplayViewAsync(CancellationToken cancellationToken = default);
-
     /// <summary>解析视觉相关异常为面向界面与日志的中文说明。</summary>
     string DescribeException(Exception exception);
 }
