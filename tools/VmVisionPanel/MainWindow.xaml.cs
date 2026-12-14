@@ -70,10 +70,14 @@ public partial class MainWindow : Window
                 return;
             }
 
-            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            // 注意：XAML 中 Left/Top=-32000（供嵌入前隐藏出生），窗口句柄创建时即已生效，
+            // 此处改 WindowStartupLocation 不会重新定位，必须显式覆盖 Left/Top
+            Left = (SystemParameters.WorkArea.Width - 1280) / 2;
+            Top = (SystemParameters.WorkArea.Height - 720) / 2;
             Width = 1280;
             Height = 720;
             WindowState = WindowState.Normal;
+            Activate();
             _ = RunStandaloneAsync(_standaloneSolutionPath!);
             return;
         }
