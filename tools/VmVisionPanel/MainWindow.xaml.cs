@@ -678,7 +678,19 @@ public partial class MainWindow : Window
         var parameters = new EncoderParameters(1);
         parameters.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 80L);
         bitmap.Save(stream, encoder, parameters);
-        _ = SendAsync(new { ev = "frame", procedure, key, data = Convert.ToBase64String(stream.ToArray()) });
+        var jpegBytes = stream.ToArray();
+
+        // 诊断：最新帧落盘（覆盖写），供排查图像内容（编码黑屏等问题时对比源数据）
+        try
+        {
+            File.WriteAllBytes(Path.Combine(Path.GetTempPath(), "vmpanel_last_frame.jpg"), jpegBytes);
+        }
+        catch (Exception dumpEx)
+        {
+            Dbg("frame dump fail: " + dumpEx.Message);
+        }
+
+        _ = SendAsync(new { ev = "frame", procedure, key, data = Convert.ToBase64String(jpegBytes) });
     }
 
     private static int GetJpegEncoderIndex()
