@@ -154,4 +154,28 @@ public sealed class VisionViewModelTests
 
         Assert.False(vm.IsOnline);
     }
+
+    [Fact]
+    public void 渲染控件就绪通知_更新渲染状态文案()
+    {
+        var (vm, _, errors) = Create();
+
+        vm.ReportRenderReady("VMRender 渲染控件已就绪");
+
+        Assert.Equal("VMRender 渲染控件已就绪", vm.RenderStatusText);
+        Assert.Empty(errors.Collected);
+    }
+
+    [Fact]
+    public void 渲染控件失败通知_进错误链4020且更新状态文案()
+    {
+        var (vm, _, errors) = Create();
+        var ex = new InvalidOperationException("未检测到加密狗");
+
+        vm.ReportRenderFailed("渲染控件初始化失败：未检测到加密狗", ex);
+
+        Assert.Single(errors.Collected);
+        Assert.Equal(ErrorCodes.VisionConnectFailed, errors.Collected[0].Code);
+        Assert.Contains("未检测到加密狗", vm.RenderStatusText);
+    }
 }
