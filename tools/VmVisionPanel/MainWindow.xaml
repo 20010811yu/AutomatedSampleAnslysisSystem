@@ -6,7 +6,11 @@
         Width="960" Height="540"
         WindowStyle="None" ResizeMode="CanResize"
         ShowInTaskbar="False" ShowActivated="False"
-        Background="#FF101418">
-    <!-- 渲染控件充满窗口；宿主经 SetParent 把本窗口嵌入其视觉页（子窗口样式由宿主侧调整） -->
+        WindowStartupLocation="Manual" Left="-32000" Top="-32000">
+    <!-- 不设置窗口 Background：保持 VmRenderControl 原生样式，避免任何自绘底色覆盖/露出 -->
+    <!-- 渲染控件充满窗口；宿主经 SetParent 把本窗口嵌入其视觉页（子窗口样式由宿主侧调整）。
+         窗口出生定位在屏幕外：句柄需先于嵌入创建并上报宿主，若按默认位置显示会在桌面闪现独立窗口，
+         嵌入时由宿主 MoveWindow 移入占位窗口，无需用户感知本进程窗口位置。 -->
+
     <release:VmRenderControl x:Name="Render" />
 </Window>
