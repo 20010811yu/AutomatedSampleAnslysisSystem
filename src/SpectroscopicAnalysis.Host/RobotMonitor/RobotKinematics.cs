@@ -1,20 +1,18 @@
 namespace SpectroscopicAnalysis.Host.RobotMonitor;
 
 /// <summary>
-/// 机器人运动学（纯 C#，xUnit 可测，与 tools/robot-assets/fk_tool.py / rig.json 同一套模型）：
-/// 法兰盘正解 FK + 工作姿态反解 IK。
-/// 模型：关节绕装配位姿世界系固定轴旋转（J1→J6 依次作用于法兰原点），单位 mm / 度。
-/// 该简化模型中 J2/J3/J5 均绕 Y 轴旋转（不改变 Y 坐标），Y 恒等于 530.5·sin(J1)，
-/// 位置有效自由度为 2（X + Z），J1 由 Y 反解、(X,Z) 由 J2/J3/J5 增广最小二乘精确拟合。
-/// 用途：工位 Work/Transit 姿态由标记坐标精确反解（替代 fk_tool.py 网格搜索取整值），
-/// 保证 3D 法兰盘数学上精确落在工位标记点位（误差 < 0.001mm）。
+/// 机器人运动学（纯 C#，xUnit 可测）：法兰盘正解 FK + 工作姿态反解 IK。
+/// 模型：串联关节链——每个关节绕自身装配位姿轴旋转，转轴随父关节变换累积
+/// （与渲染视觉树的嵌套 Transform 层级一致，rig.json 定义装配位姿轴），单位 mm / 度。
+/// 用途：工位/货位 Work/Transit/Pre 姿态由标记坐标精确反解（误差 < 0.001mm）；
+/// J4/J6 可给定期望角（腕部三轴汇聚在法兰附近，装饰角由其余四轴迭代补偿，落点精度不变）。
 /// </summary>
 public static class RobotKinematics
 {
     /// <summary>装配位姿（全零关节角）下的法兰盘中心（wrist_disk 中心，世界系 mm）。</summary>
     private static readonly double[] FlangeHome = [530.5, 0.0, 889.1];
 
-    /// <summary>关节轴定义：pivot 为装配位姿世界系转轴过点，direction 为转轴方向（与 rig.json 一致）。</summary>
+    /// <summary>关节装配位姿轴定义：pivot 为转轴过点，direction 为转轴方向（与 rig.json 一致）。</summary>
     private static readonly (double[] Pivot, double[] Axis)[] Joints =
     [
         ([0.0, 0.0, 0.0], [0.0, 0.0, 1.0]),     // J1（基座回转，Z 轴）
@@ -25,35 +23,88 @@ public static class RobotKinematics
         ([528.0, 0.0, 889.0], [1.0, 0.0, 0.0]), // J6（法兰回转，X 轴）
     ];
 
-    /// <summary>法兰落点（世界系 mm）：按 J1→J6 顺序依次绕各自固定轴旋转装配位姿法兰点。</summary>
+    /// <summary>
+    /// 法兰落点（世界系 mm）：串联关节链正解——每个关节绕"经父关节累积变换后的轴"旋转，
+    /// 与渲染视觉树（嵌套 RotateTransform）完全一致。
+    /// </summary>
     public static (double X, double Y, double Z) FlangePosition(in RobotPose pose)
     {
         var p = (double[])FlangeHome.Clone();
+        var rot = new double[3, 3];   // 累积旋转（父→子），作用于装配位姿轴；初始为单位阵
+        for (var i = 0; i < 3; i++)
+        {
+            rot[i, i] = 1.0;
+        }
         for (var i = 0; i < 6; i++)
         {
             var ang = pose[i];
-            if (ang == 0)
+            var (pivot, axis) = Joints[i];
+            if (ang != 0)
             {
-                continue;
+                // 轴随父关节变换到当前世界位姿
+                var pw = ApplyRot(rot, pivot);
+                var aw = ApplyRot(rot, axis);
+                Rotate(ref p, ang, pw, aw);
+                AccumulateRotation(ref rot, ang, axis);
             }
-
-            Rotate(ref p, ang, Joints[i].Pivot, Joints[i].Axis);
         }
 
         return (p[0], p[1], p[2]);
     }
 
+    /// <summary>用累积旋转矩阵变换向量。</summary>
+    private static double[] ApplyRot(double[,] r, double[] v) =>
+    [
+        r[0, 0] * v[0] + r[0, 1] * v[1] + r[0, 2] * v[2],
+        r[1, 0] * v[0] + r[1, 1] * v[1] + r[1, 2] * v[2],
+        r[2, 0] * v[0] + r[2, 1] * v[1] + r[2, 2] * v[2],
+    ];
+
+    /// <summary>累积旋转：rot ← R(axis, ang) · rot（R 为绕过原点轴的旋转矩阵）。</summary>
+    private static void AccumulateRotation(ref double[,] rot, double ang, double[] axis)
+    {
+        var len = Math.Sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+        var (ux, uy, uz) = (axis[0] / len, axis[1] / len, axis[2] / len);
+        var a = ang * Math.PI / 180.0;
+        var (c, s) = (Math.Cos(a), Math.Sin(a));
+        // R
+        var r = new double[3, 3];
+        r[0, 0] = c + ux * ux * (1 - c);
+        r[0, 1] = ux * uy * (1 - c) - uz * s;
+        r[0, 2] = ux * uz * (1 - c) + uy * s;
+        r[1, 0] = uy * ux * (1 - c) + uz * s;
+        r[1, 1] = c + uy * uy * (1 - c);
+        r[1, 2] = uy * uz * (1 - c) - ux * s;
+        r[2, 0] = uz * ux * (1 - c) - uy * s;
+        r[2, 1] = uz * uy * (1 - c) + ux * s;
+        r[2, 2] = c + uz * uz * (1 - c);
+        // rot ← R · rot
+        var outm = new double[3, 3];
+        for (var i = 0; i < 3; i++)
+        {
+            for (var j = 0; j < 3; j++)
+            {
+                for (var k = 0; k < 3; k++)
+                {
+                    outm[i, j] += r[i, k] * rot[k, j];
+                }
+            }
+        }
+
+        rot = outm;
+    }
+
     /// <summary>
-    /// 工作姿态反解：J4=J6=0，Gauss-Newton 增广最小二乘解 J2/J3/J5 使法兰精确落在 (x,y,z)，
+    /// 工作姿态反解：Gauss-Newton 增广最小二乘数值解 (J1,J2,J3,J5) 使法兰精确落在 (x,y,z)，
     /// 正则项把解拉向 seed（锁定肘部构型分支，姿态自然）。
-    /// 模型约束：J2/J3/J5 绕 Y 轴旋转不改变 Y 坐标，Y 恒等于 FlangeHome.Y 平面回转结果
-    /// （装配位姿法兰在 +X 轴上，即 Y = 530.5·sin(J1)），故 J1 由 asin(y/530.5) 确定，
-    /// 在两分支（j1 / π−j1）中取距 seed.J1 最近者；剩余 (x,z) 由 J2/J3/J5 精确拟合。
+    /// J4/J6 由调用方给定期望角（默认 0；给定非零值时其余四轴由迭代补偿位置，
+    /// 使腕部关节也参与姿态变换而落点精度不变）。
     /// 未收敛（含目标超出可达域）返回 null，调用方记录日志回退。
     /// </summary>
-    public static RobotPose? SolveReach(double x, double y, double z, in RobotPose seed)
+    public static RobotPose? SolveReach(double x, double y, double z, in RobotPose seed,
+        double j4 = 0.0, double j6 = 0.0)
     {
-        // J1 分支选择：Y 坐标只由 J1 决定，|y| > 法兰回转半径时不可达
+        // 初值：J1 取 asin(y/530.5) 的最近分支（装配位姿法兰在 +X 轴，y≈530.5·sin(J1)），其余取 seed
         const double flangeHomeX = 530.5;
         if (Math.Abs(y) > flangeHomeX)
         {
@@ -61,86 +112,154 @@ public static class RobotKinematics
         }
 
         var j1Base = Math.Asin(y / flangeHomeX) * 180.0 / Math.PI;
-        var j1 = Math.Abs(NormalizeAngle(j1Base) - NormalizeAngle(seed.J1))
-            <= Math.Abs(NormalizeAngle(180.0 - j1Base) - NormalizeAngle(seed.J1))
-                ? NormalizeAngle(j1Base)
-                : NormalizeAngle(180.0 - j1Base);
-        var q = new[] { seed.J2, seed.J3, seed.J5 };
-        var seedQ = new[] { seed.J2, seed.J3, seed.J5 };
+        // 多初值重试：J4/J6 非零时 Y 不再只由 J1 决定，asin 估计可能偏离，多分支+seed 兜底
+        double[] j1Candidates =
+        [
+            NormalizeAngle(j1Base),
+            NormalizeAngle(180.0 - j1Base),
+            NormalizeAngle(seed.J1),
+            NormalizeAngle(j1Base * 0.5),
+        ];
+        var q = new[] { j1Base, seed.J2, seed.J3, seed.J5 };
+        var seedQ = new[] { j1Base, seed.J2, seed.J3, seed.J5 };
 
-        // 残差 5 行：[X 误差, Z 误差, 三轴正则项]；位置权重 1，正则权重弱（仅定分支、不碍精度）
+        // 残差 7 行：[三轴位置误差, 四轴正则项]；位置权重 1，正则权重弱（仅定分支、不碍精度）
         double[] Residual(double[] qi, double wAngle)
         {
-            var (fx, _, fz) = FlangePosition(new RobotPose(j1, qi[0], qi[1], 0.0, qi[2], 0.0));
+            var (fx, fy, fz) = FlangePosition(new RobotPose(qi[0], qi[1], qi[2], j4, qi[3], j6));
             return
             [
                 fx - x,
+                fy - y,
                 fz - z,
                 wAngle * (qi[0] - seedQ[0]),
                 wAngle * (qi[1] - seedQ[1]),
                 wAngle * (qi[2] - seedQ[2]),
+                wAngle * (qi[3] - seedQ[3]),
             ];
         }
 
         // 阶段一（带正则，稳定收敛到 seed 附近构型）；阶段二（无正则，抛光到位置残差 ~0）
-        bool Iterate(double wAngle, double positionTolMm, int maxIter)
+        bool Iterate(double wAngle, double positionTolMm, int maxIter, double damping)
         {
             for (var iter = 0; iter < maxIter; iter++)
             {
                 var r = Residual(q, wAngle);
-                if (Math.Abs(r[0]) < positionTolMm && Math.Abs(r[1]) < positionTolMm)
+                if (Math.Abs(r[0]) < positionTolMm && Math.Abs(r[1]) < positionTolMm && Math.Abs(r[2]) < positionTolMm)
                 {
                     return true;
                 }
 
-                // 数值雅可比（前向差分，步长 1e-4 度）：5 行 × 3 列
+                // 数值雅可比（前向差分，步长 1e-4 度）：7 行 × 4 列
+                const int varCount = 4;
+                const int rowCount = 7;
                 const double h = 1e-4;
-                var jt = new double[5, 3];
-                for (var c = 0; c < 3; c++)
+                var jt = new double[rowCount, varCount];
+                for (var c = 0; c < varCount; c++)
                 {
                     var qp = (double[])q.Clone();
                     qp[c] += h;
                     var rp = Residual(qp, wAngle);
-                    for (var k = 0; k < 5; k++)
+                    for (var k = 0; k < rowCount; k++)
                     {
                         jt[k, c] = (rp[k] - r[k]) / h;
                     }
                 }
 
                 // 解 (JᵀJ + λI) dq = Jᵀ r，q ← q − dq
-                var jtj = new double[3, 3];
-                var jtr = new double[3];
-                for (var i = 0; i < 5; i++)
+                var jtj = new double[varCount, varCount];
+                var jtr = new double[varCount];
+                for (var i = 0; i < rowCount; i++)
                 {
-                    for (var c = 0; c < 3; c++)
+                    for (var c = 0; c < varCount; c++)
                     {
                         jtr[c] += jt[i, c] * r[i];
-                        for (var k = 0; k < 3; k++)
+                        for (var k = 0; k < varCount; k++)
                         {
                             jtj[c, k] += jt[i, c] * jt[i, k];
                         }
                     }
                 }
 
-                var dq = SolveLinearSystem(jtj, jtr, lambda: 1e-8);
-                if (dq is null || Norm3(dq) > 180.0)
+                var dq = SolveLinearSystem(jtj, jtr, lambda: damping);
+                if (dq is null)
                 {
-                    return false; // 奇异/发散：放弃本分支
+                    return false; // 奇异：放弃本分支
                 }
 
-                for (var k = 0; k < 3; k++)
+                // 步长限幅（防奇异附近过冲发散；阻尼大时按比例收敛）
+                var step = Norm(dq);
+                if (step > 20.0)
+                {
+                    for (var k = 0; k < varCount; k++)
+                    {
+                        dq[k] *= 20.0 / step;
+                    }
+                }
+
+                for (var k = 0; k < varCount; k++)
                 {
                     q[k] -= dq[k];
                 }
             }
 
             var final = Residual(q, wAngle);
-            return Math.Abs(final[0]) < positionTolMm && Math.Abs(final[1]) < positionTolMm;
+            return Math.Abs(final[0]) < positionTolMm && Math.Abs(final[1]) < positionTolMm && Math.Abs(final[2]) < positionTolMm;
         }
 
-        return Iterate(0.01, 5e-3, 60) && Iterate(0.0, 1e-6, 20)
-            ? new RobotPose(NormalizeAngle(j1), q[0], q[1], 0.0, q[2], 0.0)
-            : null;
+        // 各 J1 初值依次尝试（含正则阶段的解直接作为阶段二初值），任一收敛即成功
+        foreach (var j1Candidate in j1Candidates)
+        {
+            q[0] = j1Candidate;
+            if (Iterate(0.01, 5e-3, 80, 1e-8) && Iterate(0.0, 1e-6, 30, 1e-8))
+            {
+                return new RobotPose(NormalizeAngle(q[0]), q[1], q[2], j4, q[3], j6);
+            }
+        }
+
+        // 兜底：粗网格扫描（覆盖全部构型分支，含肘上/肘下/腕翻转）→ 最优点邻域细化 → 牛顿精修
+        double bestErr = double.MaxValue;
+        double[] bestQ = [0, 0, 0, 0];
+        void ScanGrid(double step, double span)
+        {
+            for (var j1 = bestQ[0] - span; j1 <= bestQ[0] + span; j1 += step)
+            {
+                for (var j2 = bestQ[1] - span; j2 <= bestQ[1] + span; j2 += step)
+                {
+                    for (var j3 = bestQ[2] - span; j3 <= bestQ[2] + span; j3 += step)
+                    {
+                        for (var j5 = bestQ[3] - span; j5 <= bestQ[3] + span; j5 += step)
+                        {
+                            var rr = Residual([j1, j2, j3, j5], 0.0);
+                            var err = rr[0] * rr[0] + rr[1] * rr[1] + rr[2] * rr[2];
+                            if (err < bestErr)
+                            {
+                                bestErr = err;
+                                bestQ = [j1, j2, j3, j5];
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 全域粗扫（步长 30°）
+        ScanGrid(30.0, 180.0);
+
+        // 最优点邻域两级细化（±30° 内 5°，±5° 内 1°）
+        ScanGrid(5.0, 30.0);
+        ScanGrid(1.0, 5.0);
+
+        // 兜底路径：阻尼梯级重试（大阻尼→小阻尼），折叠构型附近雅可比病态时逐级收紧
+        foreach (var damping in new[] { 1e-2, 1e-3, 1e-5, 1e-7 })
+        {
+            if (Iterate(0.0, 1e-6, 100, damping))
+            {
+                return new RobotPose(NormalizeAngle(q[0]), q[1], q[2], j4, q[3], j6);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>绕过 pivot 的 axis 旋转点 p（Rodrigues 公式，与 fk_tool.py rotation_matrix 一致）。</summary>
@@ -164,12 +283,21 @@ public static class RobotKinematics
     }
 
     /// <summary>3 维向量模长。</summary>
-    private static double Norm3(double[] v) => Math.Sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    private static double Norm(double[] v)
+    {
+        var s = 0.0;
+        foreach (var x in v)
+        {
+            s += x * x;
+        }
+
+        return Math.Sqrt(s);
+    }
 
     /// <summary>带 Tikhonov 阻尼的 3×3 线性方程组求解（高斯消元，奇异返回 null）。</summary>
     private static double[]? SolveLinearSystem(double[,] a, double[] b, double lambda)
     {
-        const int n = 3;
+        var n = a.GetLength(0);
         var m = new double[n, n + 1];
         for (var i = 0; i < n; i++)
         {

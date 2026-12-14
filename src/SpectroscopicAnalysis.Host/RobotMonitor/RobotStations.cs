@@ -37,8 +37,8 @@ public static class RobotStations
     public const double MinMoveSeconds = 0.8;
     public const double MaxMoveSeconds = 2.5;
 
-    /// <summary>接近位悬停高度（标记正上方，mm）。</summary>
-    public const double TransitHoverHeight = 140.0;
+    /// <summary>接近位悬停高度（抓取点正上方，mm；串联链可达域限制下取 90，仍高于 U 形挡块 63mm）。</summary>
+    public const double TransitHoverHeight = 90.0;
 
     /// <summary>点位定义（顺序即界面按钮顺序）。姿态解算失败的工位抛异常（布局改动必须重新确认可达性，不允许静默错位）。</summary>
     public static readonly IReadOnlyList<StationPoint> Points = BuildPoints();
@@ -68,23 +68,29 @@ public static class RobotStations
 
     /// <summary>
     /// 构建工位定义：Work = IK(标记)，Transit = IK(标记上方 140mm)。
-    /// seed 取历史 fk_tool 网格搜索近似姿态（锁定肘部构型分支，避免反解翻转臂型导致路径突变）。
+    /// seed 取腕部弯曲构型（锁定肘部构型分支，避免反解翻转臂型导致路径突变）；
+    /// 全部工位（含基础工位与货位）都给 J4/J6 装饰角，腕部三轴在串联链下汇聚于法兰附近，
+    /// 装饰角由其余四轴迭代补偿——所有关节都参与姿态变换且落点精确。
     /// </summary>
     private static IReadOnlyList<StationPoint> BuildPoints()
     {
-        // 标记坐标为布局真值；seed 为历史 fk_tool 网格搜索近似工作姿态（仅作 IK 初值）
-        (string Name, double Mx, double My, double Mz, double Dwell, RobotPose SeedWork)[] defs =
+        // 腕部装饰角：J4 腕回转、J6 法兰旋转（视觉姿态），落点由 IK 补偿保证
+        const double wristJ4 = 15.0;
+        const double wristJ6 = 30.0;
+
+        // 标记坐标为布局真值；seed 为腕部弯曲构型初值（仅作 IK 迭代起点）
+        (string Name, double Mx, double My, double Mz, double Dwell)[] defs =
         [
-            ("原点", 0.0, 0.0, 0.0, 0.0, RobotPose.Home),
-            ("抓取位", 489, -327, 320, 0.8, new RobotPose(-38, 28, 24, 0, 21.5, 0)),
-            ("铣削位", 432, 369, 430, 1.0, new RobotPose(44, 32.5, 12, 0, 34, 0)),
-            ("光谱仪位", 552, 92, 500, 1.2, new RobotPose(10, 28, -1, 0, 37, 0)),
-            ("SCT放置位", 621, -128, 560, 1.2, new RobotPose(-14, 13.5, 13.5, 0, 16, 0)),
-            ("归档位", 547, 249, 301, 0.8, new RobotPose(28, 23, 27.5, 0, 16.5, 0)),
+            ("原点", 0.0, 0.0, 0.0, 0.0),
+            ("抓取位", 489, -327, 320, 0.8),
+            ("铣削位", 432, 369, 430, 1.0),
+            ("光谱仪位", 552, 92, 500, 1.2),
+            ("SCT放置位", 621, -128, 560, 1.2),
+            ("归档位", 547, 249, 301, 0.8),
         ];
 
-        var points = new List<StationPoint>(defs.Length);
-        foreach (var (name, mx, my, mz, dwell, seedWork) in defs)
+        var points = new List<StationPoint>(defs.Length + 50);
+        foreach (var (name, mx, my, mz, dwell) in defs)
         {
             // 原点无作业语义（BuildStationGesture 以零标记判定），直接用机械零位
             if (mx == 0 && my == 0 && mz == 0)
@@ -93,28 +99,59 @@ public static class RobotStations
                 continue;
             }
 
-            var work = RobotKinematics.SolveReach(mx, my, mz, seedWork)
-                ?? throw new InvalidOperationException($"工位「{name}」工作姿态反解失败：标记 ({mx},{my},{mz}) 超出可达域");
-            var transit = RobotKinematics.SolveReach(mx, my, mz + TransitHoverHeight, work)
-                ?? throw new InvalidOperationException($"工位「{name}」接近姿态反解失败：标记 ({mx},{my},{mz}) 上方悬停位超出可达域");
-            points.Add(new StationPoint(name, transit, work, dwell, mx, my, mz));
+            points.Add(SolveStation(name, mx, my, mz, dwell, wristJ4, wristJ6));
         }
 
         // 货架货位点（货架 1 A01–E05 / 货架 2 P01–P25，坐标见 RackLayout）：
-        // 抓取语义同工位，另解算预接近姿态（货位外侧水平插入路径起点，避免穿模）：
-        // 动作序列 = 前往→预接近→悬停→下探到位→驻留→抬起
+        // 抓取语义同工位，另解算预接近姿态（货位外侧水平插入路径起点，避免穿模）
         foreach (var slot in RackLayout.Slots())
         {
-            var seed = new RobotPose(0, 25, 10, 0, 30, 0);
-            var work = RobotKinematics.SolveReach(slot.X, slot.Y, slot.Z, seed)
-                ?? throw new InvalidOperationException($"货位「{slot.Name}」抓取姿态反解失败：({slot.X:F0},{slot.Y:F0},{slot.Z:F0}) 超出可达域");
-            var transit = RobotKinematics.SolveReach(slot.X, slot.Y, slot.Z + TransitHoverHeight, work)
-                ?? throw new InvalidOperationException($"货位「{slot.Name}」接近姿态反解失败：货位上方悬停位超出可达域");
-            var pre = RobotKinematics.SolveReach(slot.PreX, slot.PreY, slot.PreZ, work)
-                ?? throw new InvalidOperationException($"货位「{slot.Name}」预接近姿态反解失败：({slot.PreX:F0},{slot.PreY:F0}) 超出可达域");
-            points.Add(new StationPoint(slot.Name, transit, work, 0.8, slot.X, slot.Y, slot.Z, pre));
+            points.Add(SolveStation(slot.Name, slot.X, slot.Y, slot.Z, 0.8, wristJ4, wristJ6,
+                preX: slot.PreX, preY: slot.PreY, preZ: slot.PreZ));
         }
 
         return points;
+    }
+
+    /// <summary>解算单个点位的工作/接近（/预接近）姿态：标记真值 → IK 精确反解，不可达即抛异常拒绝静默错位。
+    /// 腕部装饰角按 (15,30)→(8,20)→(0,0) 降级尝试——个别点位（如 y=0 附近低层）在满装饰角下不可达，
+    /// 此时以零装饰角保证到点精度优先（该点腕部 J4/J6 不参与变换）。</summary>
+    private static StationPoint SolveStation(string name, double mx, double my, double mz, double dwell,
+        double wristJ4, double wristJ6, double? preX = null, double? preY = null, double? preZ = null)
+    {
+        // 各姿态独立用通用种子解算（链式用上一姿态作 seed 会锁死坏分支导致不收敛）
+        foreach (var (j4, j6) in new[] { (wristJ4, wristJ6), (8.0, 20.0), (0.0, 0.0) })
+        {
+            var seed = new RobotPose(0, 35, 20, j4, 75, j6);
+            var work = RobotKinematics.SolveReach(mx, my, mz, seed, j4: j4, j6: j6);
+            if (work is null)
+            {
+                continue;
+            }
+
+            var transit = RobotKinematics.SolveReach(mx, my, mz + TransitHoverHeight, seed, j4: j4, j6: j6);
+            if (transit is null)
+            {
+                continue;
+            }
+
+            var workOk = work.Value;
+            var transitOk = transit.Value;
+            RobotPose? pre = null;
+            if (preX.HasValue)
+            {
+                var p = RobotKinematics.SolveReach(preX.Value, preY!.Value, preZ!.Value, seed, j4: j4, j6: j6);
+                if (p is null)
+                {
+                    continue;
+                }
+
+                pre = p.Value;
+            }
+
+            return new StationPoint(name, transitOk, workOk, dwell, mx, my, mz, pre);
+        }
+
+        throw new InvalidOperationException($"点位「{name}」姿态反解失败：({mx:F0},{my:F0},{mz:F0}) 超出可达域");
     }
 }

@@ -82,20 +82,26 @@ public class RobotKinematicsTests
         }
     }
 
-    /// <summary>J1 应满足模型约束 Y = 530.5·sin(J1)（J1 由标记 Y 坐标反解）。</summary>
+    /// <summary>工作姿态应带腕部装饰角（J4/J6 非零）；个别不可达点允许零装饰角降级，但绝大多数工位应参与。</summary>
     [Fact]
-    public void RobotStations_工作姿态_J1满足模型约束()
+    public void RobotStations_工作姿态_带腕部装饰角()
     {
+        var total = 0;
+        var articulated = 0;
         foreach (var station in RobotStations.Points)
         {
             if (station.MarkerX == 0 && station.MarkerY == 0 && station.MarkerZ == 0)
             {
-                continue;
+                continue; // 原点
             }
 
-            var expectedJ1 = Math.Asin(station.MarkerY / 530.5) * 180.0 / Math.PI;
-            Assert.Equal(Math.Sin(station.Work.J1 * Math.PI / 180.0) * 530.5, station.MarkerY, 3);
-            Assert.Equal(Math.Abs(expectedJ1), Math.Abs(station.Work.J1), 3);
+            total++;
+            if (Math.Abs(station.Work.J4) > 1e-6 && Math.Abs(station.Work.J6) > 1e-6)
+            {
+                articulated++;
+            }
         }
+
+        Assert.True(articulated >= total * 0.8, $"腕部参与姿态变换的点位 {articulated}/{total}，应 ≥80%");
     }
 }
