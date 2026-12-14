@@ -54,6 +54,10 @@ public sealed partial class VisionViewModel : ObservableObject, IPageLifecycle
     [ObservableProperty]
     private string _lastPlanTimeText = "—";
 
+    /// <summary>VMRender 渲染区状态说明（仅纯文本，View 层渲染宿主就绪/降级时经回调更新）。</summary>
+    [ObservableProperty]
+    private string _renderStatusText = "当前未绑定视觉方案图像源，接入相机后实时显示画面";
+
     /// <summary>激发点坐标行（最近一次规划结果；无结果为空集合）。</summary>
     public ObservableCollection<VisionPointRow> PointRows { get; } = [];
 
@@ -74,6 +78,22 @@ public sealed partial class VisionViewModel : ObservableObject, IPageLifecycle
     public void OnNavigatedTo()
     {
         IsOnline = _vision.IsOnline;
+    }
+
+    /// <summary>接收 View 层渲染宿主就绪通知，更新状态文案（MVVM 分层：VM 不接触任何渲染控件类型）。</summary>
+    public void ReportRenderReady(string statusText)
+    {
+        _ui.Invoke(() => RenderStatusText = statusText);
+    }
+
+    /// <summary>接收 View 层渲染宿主初始化失败通知，更新状态文案并走统一错误链（错误码 4020）。</summary>
+    public void ReportRenderFailed(string reason, Exception? exception = null)
+    {
+        _errorCollector.Collect(
+            ErrorCodes.VisionConnectFailed,
+            $"海康 VMRender 渲染初始化失败：{reason}",
+            exception: exception);
+        _ui.Invoke(() => RenderStatusText = reason);
     }
 
     /// <summary>手动触发表面识别。</summary>
