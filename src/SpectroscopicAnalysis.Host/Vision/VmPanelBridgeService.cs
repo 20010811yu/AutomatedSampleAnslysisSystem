@@ -93,10 +93,13 @@ public sealed class VmPanelBridgeService : IVisionSolutionService, IHostedServic
 
         if (_options.AutoLoadOnStartup && !string.IsNullOrWhiteSpace(_options.SolutionPath))
         {
-            _ = Task.Run(async () =>
+            // 启动期同步等待加载完成（托管服务串行启动：注册在后的 PLC 客户端等本方法返回后才启动，
+            // 从而保证"方案加载完成后才连接 PLC"的设备启动时序）；加载失败只告警不阻塞宿主启动
+            var loadResult = await LoadSolutionAsync(_options.SolutionPath, _options.SolutionPassword, CancellationToken.None).ConfigureAwait(false);
+            if (!loadResult.Success)
             {
-                await LoadSolutionAsync(_options.SolutionPath, _options.SolutionPassword, CancellationToken.None).ConfigureAwait(false);
-            }, CancellationToken.None);
+                _visionLog.Log(HikVisionLogLevel.Warn, $"视觉方案自动加载失败：{loadResult.Message}");
+            }
         }
         else
         {
