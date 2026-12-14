@@ -110,28 +110,19 @@ public partial class MainWindow : Window
                 return null;
             }
 
-            // 轻量解析（缩进两格的 "Vision" 节内的 "SolutionPath" 行），避免引入配置依赖
-            var inVision = false;
-            foreach (var line in File.ReadLines(configPath))
+            // net48 无 System.Text.Json，用 JavaScriptSerializer 读宿主配置（System.Web.Extensions 随 Framework 自带）；
+            // 宿主配置含 // 行注释与行内注释，反序列化前剥离（该文件不含 URL 类字符串值，按行首/空白起点的 // 剥离安全）
+            var text = File.ReadAllText(configPath);
+            text = System.Text.RegularExpressions.Regex.Replace(text, @"(^|\s)//.*$", string.Empty, System.Text.RegularExpressions.RegexOptions.Multiline);
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+            var config = serializer.Deserialize<Dictionary<string, object>>(text);
+            if (config.TryGetValue("Vision", out var visionObj)
+                && visionObj is Dictionary<string, object> vision
+                && vision.TryGetValue("SolutionPath", out var pathObj)
+                && pathObj is string path
+                && !string.IsNullOrWhiteSpace(path))
             {
-                var trimmed = line.Trim();
-                if (trimmed.StartsWith("\"Vision\"", StringComparison.OrdinalIgnoreCase))
-                {
-                    inVision = true;
-                    continue;
-                }
-
-                if (inVision && trimmed.StartsWith("}"))
-                {
-                    break;
-                }
-
-                if (inVision && trimmed.StartsWith("\"SolutionPath\"", StringComparison.OrdinalIgnoreCase))
-                {
-                    var value = trimmed.Split(':')[1].Trim().TrimEnd(',').Trim().Trim('"');
-                    // appsettings 中的 Windows 路径含 \\ 转义
-                    return value.Replace("\\\\", "\\");
-                }
+                return path;
             }
         }
         catch (Exception ex)
