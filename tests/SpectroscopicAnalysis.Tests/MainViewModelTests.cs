@@ -38,8 +38,7 @@ public sealed class MainViewModelTests
     private static MainViewModel CreateMain(FakeEzCad2Controller? ezCad2 = null)
     {
         var controller = ezCad2 ?? new FakeEzCad2Controller();
-        return new(
-        new ProductionMonitorViewModel(new FakeSctOperationLogRepository(), new FakeSampleRepository(), new FakeProductionSampleRepository(), new FakeSctStrategyEngine(), new FakeWorkflowOrchestrator(), new FakeUiDispatcher(), new FakeErrorCollector(), new FakeDialogService(), new FakeSampleRegistrationService(), new SampleDataChangeNotifier()),
+        return new(        new ProductionMonitorViewModel(new FakeSctOperationLogRepository(), new FakeSampleRepository(), new FakeProductionSampleRepository(), new FakeSctStrategyEngine(), new FakeWorkflowOrchestrator(), new FakeUiDispatcher(), new FakeErrorCollector(), new FakeDialogService(), new FakeSampleRegistrationService(), new SampleDataChangeNotifier()),
         new ConsoleViewModel(new FakeErrorCollector(), new SystemLogCollector(), new FakeSampleRepository(), new FakeProductionSampleRepository(), new FakeSctPolicyStore(), new FakeUiDispatcher(), new LaserMarkingViewModel(new FakeLaserMarkingService(), new FakeEzCad2Controller(), new FakeUiDispatcher()), new RobotAnimationViewModel(new FakeWorkflowOrchestrator(), new FakeUiDispatcher()), new FakeWorkflowOrchestrator(), new SampleDataChangeNotifier()),
         new SamplesViewModel(new FakeSampleRepository(), new FakeProductionSampleRepository(), new FakeCertifiedValueRepository(), new FakeControlLimitRepository(),
             new FakeCoefficientRepository(), new FakeOperationLogRepository(), new FakeSctStrategyEngine(),
@@ -51,6 +50,7 @@ public sealed class MainViewModelTests
             new SpectrometerDebugViewModel(new FakeGnrOesClient(), new FakeDeviceSettingsService(), new FakeConnectionTester(), new GnrConnectionOptions(), new FakeUiDispatcher()),
             new AbbRobotDebugViewModel(new FakeAbbRobotServer(), new FakeDeviceSettingsService(), new SpectroscopicAnalysis.Host.DeviceInterface.Abb.AbbConnectionOptions(), new FakeUiDispatcher())),
         new SettingsViewModel(new FakeDeviceSettingsService(), new FakeConnectionTester()),
+        new VisionViewModel(new FakeVisionService(), new FakeUiDispatcher(), new FakeErrorCollector()),
         controller,
         new FakeSctStrategyEngine(),
         new FakeUiDispatcher());
@@ -96,6 +96,21 @@ public sealed class MainViewModelTests
         Assert.IsType<SctViewModel>(main.CurrentViewModel);
         Assert.True(target.IsSelected);
         Assert.False(main.NavItems[0].Children![1].IsSelected); // 原选中项（生产监控子项）取消
+    }
+
+    [Fact]
+    public void NavigateTo_视觉页可导航且导航项就位()
+    {
+        var main = CreateMain();
+        var visionItem = main.NavItems.First(n => n.Title == "视觉");
+        // 视觉项位于系数管理与调试之间（一级普通项）
+        Assert.Equal("系数管理", main.NavItems[main.NavItems.IndexOf(visionItem) - 1].Title);
+        Assert.Equal("调试", main.NavItems[main.NavItems.IndexOf(visionItem) + 1].Title);
+
+        main.NavigateToCommand.Execute(visionItem);
+
+        Assert.IsType<VisionViewModel>(main.CurrentViewModel);
+        Assert.True(visionItem.IsSelected);
     }
 
     [Fact]
@@ -175,6 +190,7 @@ public sealed class MainViewModelTests
                 new SpectrometerDebugViewModel(new FakeGnrOesClient(), new FakeDeviceSettingsService(), new FakeConnectionTester(), new GnrConnectionOptions(), new FakeUiDispatcher()),
                 new AbbRobotDebugViewModel(new FakeAbbRobotServer(), new FakeDeviceSettingsService(), new SpectroscopicAnalysis.Host.DeviceInterface.Abb.AbbConnectionOptions(), new FakeUiDispatcher())),
             new SettingsViewModel(new FakeDeviceSettingsService(), new FakeConnectionTester()),
+            new VisionViewModel(new FakeVisionService(), new FakeUiDispatcher(), new FakeErrorCollector()),
             controller,
             engine,
             new FakeUiDispatcher());
