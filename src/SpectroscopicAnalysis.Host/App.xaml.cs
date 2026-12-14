@@ -79,11 +79,16 @@ public partial class App
                 services.AddSingleton<DeviceInterface.IPlcCommLogger, DeviceInterface.PlcCommLogger>();
                 // 海康VM专用日志（独立子文件夹 logs/hikvm/；预注册，海康视觉集成代码直接注入埋点）
                 services.AddSingleton<Vision.IHikVisionLogger, Vision.HikVisionLogger>();
-                // 海康 VisionMaster 视觉配置（appsettings.json "Vision" 节：安装目录用于 .NET 10 运行时解析 VMRender 控件）
+                // 海康 VisionMaster 视觉配置（appsettings.json "Vision" 节）+ 视觉面板桥接服务
+                // （VisionMaster 4.4.0 SDK 仅支持 .NET Framework 进程内运行，主程序 .NET 10 经
+                //   独立面板进程 tools/VmVisionPanel 桥接：渲染与方案加载在面板进程完成，画面窗口嵌入视觉页）
                 var visionOptions = new Vision.VisionOptions();
                 context.Configuration.GetSection("Vision").Bind(visionOptions);
                 visionOptions.Validate();
                 services.AddSingleton(visionOptions);
+                services.AddSingleton<Vision.VmPanelBridgeService>();
+                services.AddHostedService(sp => sp.GetRequiredService<Vision.VmPanelBridgeService>());
+                services.AddSingleton<Vision.IVisionSolutionService>(sp => sp.GetRequiredService<Vision.VmPanelBridgeService>());
                 var workflowOptions = new Workflow.WorkflowOptions();
                 context.Configuration.GetSection("Workflow").Bind(workflowOptions);
                 services.AddSingleton(workflowOptions);
@@ -203,20 +208,21 @@ public partial class App
             Log.CloseAndFlush();
         };
 
-        _host.Start();
+        // 在后台线程启动宿主：部分托管服务启动路径会经 UiDispatcher.Invoke 回 UI 线程
+        // （如 EzCad2Launcher.Launch→SetOnline），若在 UI 线程同步 Start 则双方互等死锁，
+        // 表现为窗口不出现、进程僵住
+        await Task.Run(_host.Start);
 
         // 全流程日志开场：应用启动 + 设备网关模式（Stub；PLC/GNR 真实实现接入后自动为真实链路）
         var systemLog = _host.Services.GetRequiredService<LoggingAlarm.ISystemLogCollector>();
         systemLog.Log("应用", "上位机启动（Generic Host 就绪）");
         systemLog.Log("PLC连接", "汇川 Modbus TCP 客户端已随宿主启动（心跳 MX1000.0/系统状态 MX1000.1）；任务下发/状态/安全仍为 Stub 模拟器（寄存器地址待现场确认）", "Warning");
-        // 注册海康 VisionMaster 运行时程序集与原生库解析器（须在主窗口创建视觉页前完成）
+        // 视觉模块启动提示：面板进程由 VmPanelBridgeService 随宿主拉起（VisionMaster SDK 仅支持 Framework 进程内运行）
         var visionOptions = _host.Services.GetRequiredService<Vision.VisionOptions>();
-        var vmProbeCount = Vision.VmSdkAssemblyResolver.Register(visionOptions.VmInstallDir);
-        systemLog.Log("海康VM",
-            vmProbeCount > 0
-                ? $"海康 VM SDK 解析器已就绪（{visionOptions.VmInstallDir}，命中 {vmProbeCount} 个程序集目录）；方案加载待后续集成"
-                : $"未在配置目录检测到海康 VM SDK（{visionOptions.VmInstallDir}），VMRender 渲染区将以降级占位显示",
-            vmProbeCount > 0 ? "Info" : "Warning");
+        var visionStartHint = visionOptions.AutoLoadOnStartup && !string.IsNullOrWhiteSpace(visionOptions.SolutionPath)
+            ? $"海康 VM 视觉模块已接入（面板进程桥接），正在后台自动加载方案：{visionOptions.SolutionPath}"
+            : "海康 VM 视觉模块已接入（面板进程桥接），可在左侧「视觉」页选择 .sol 方案并实时预览相机图像";
+        systemLog.Log("海康VM", visionStartHint);
 
         // 建库（幂等，轻量）——失败记录并终止启动（启动期硬失败）
         var dbInitializer = _host.Services.GetRequiredService<DbInitializer>();
@@ -233,6 +239,14 @@ public partial class App
         Workflow.TaskState.ValidateTransitions();
         _ = _host.Services.GetRequiredService<Workflow.IWorkflowOrchestrator>().StartAsync(CancellationToken.None);
 
+        // 主窗口由 DI 提供；DataContext = MainViewModel（组合根装配，View 零业务）
+        var mainWindow = _host.Services.GetRequiredService<MainWindow>();
+        mainWindow.DataContext = _host.Services.GetRequiredService<ViewModels.MainViewModel>();
+        // 先显示窗口再做重后台任务：机器人点位预热（数秒级）与种子写入都在后台线程执行，
+        // 若 Show 前 await 预热完成，窗口会迟迟不出现（表现为双击后无反应）
+        mainWindow.Show();
+        Log.Information("上位机启动完成");
+
         // 机器人点位库后台预热：56 点位 IK 解算较重（含限幅兜底网格），必须在后台线程完成，
         // 避免主线程首访 RobotStations 时阻塞 UI（表现为窗口假死）
         await Task.Run(() => _ = RobotMonitor.RobotStations.Points.Count);
@@ -240,13 +254,6 @@ public partial class App
         {
             systemLog.Log("机器人点位", $"点位不可达已丢弃：{failed}", "Warning");
         }
-
-        // 主窗口由 DI 提供；DataContext = MainViewModel（组合根装配，View 零业务）
-        var mainWindow = _host.Services.GetRequiredService<MainWindow>();
-        mainWindow.DataContext = _host.Services.GetRequiredService<ViewModels.MainViewModel>();
-        // 先显示窗口再补种子：种子写入（数万行）在后台线程执行，避免 UI 线程阻塞导致启动无响应
-        mainWindow.Show();
-        Log.Information("上位机启动完成");
 
         try
         {

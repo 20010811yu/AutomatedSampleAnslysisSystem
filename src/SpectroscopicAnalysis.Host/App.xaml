@@ -36,6 +36,9 @@
             <DataTemplate DataType="{x:Type vm:CoefficientsViewModel}">
                 <views:CoefficientsPage />
             </DataTemplate>
+            <DataTemplate DataType="{x:Type vm:VisionViewModel}">
+                <views:VisionPage />
+            </DataTemplate>
             <DataTemplate DataType="{x:Type vm:DebugViewModel}">
                 <views:DebugPage />
             </DataTemplate>
@@ -47,9 +50,6 @@
             </DataTemplate>
             <DataTemplate DataType="{x:Type vm:SettingsViewModel}">
                 <views:SettingsPage />
-            </DataTemplate>
-            <DataTemplate DataType="{x:Type vm:VisionViewModel}">
-                <views:VisionPage />
             </DataTemplate>
         </ResourceDictionary>
     </Application.Resources>

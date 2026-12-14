@@ -864,7 +864,7 @@ public sealed class WorkflowOrchestratorTests
             repo.Insert(new ProductionSample
             {
                 SampleId = "P-SQL-1", SampleType = SampleType.Production, AlloyType = "纯铝",
-                RackPosition = "P01", AssociatedMethod = "GB/T 7999-A", Status = ProductionStatus.Completed,
+                AssociatedMethod = "GB/T 7999-A", Status = ProductionStatus.Completed,
                 CreatedTime = DateTime.Now,
             });
             repo.InsertResult(new AnalysisResult

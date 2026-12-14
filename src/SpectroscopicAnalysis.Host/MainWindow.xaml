@@ -109,8 +109,9 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <!-- 导航（ICommand 绑定，无 code-behind 逻辑；Children 非空为分组项，展开后显示二级子菜单） -->
-                    <ItemsControl Grid.Row="0" ItemsSource="{Binding NavItems}" Margin="8,12">
+                    <!-- 导航（ICommand 绑定，无 code-behind 逻辑；Children 非空为分组项，展开后显示二级子菜单；外包 ScrollViewer 防止高缩放档位裁切） -->
+                    <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding NavItems}" Margin="8,12">
                         <ItemsControl.Resources>
                             <!-- 分组展开头样式：透明底无边框，头文字左对齐（与一级菜单一致），悬停同款底色 -->
                             <Style x:Key="NavGroupExpander" TargetType="Expander">
@@ -224,7 +225,8 @@
                                 </Grid>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                        </ItemsControl>
+                    </ScrollViewer>
 
                     <!-- 设备状态固定区（常驻可见，界面规范 5.1） -->
                     <Border Grid.Row="1" BorderBrush="{DynamicResource Brush.Border.Default}" BorderThickness="0,1,0,0" Padding="12">

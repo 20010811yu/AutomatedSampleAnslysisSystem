@@ -1,0 +1,58 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- 海康 VMControls.WPF.Release 程序集内部引用 System.Windows.Forms，需要 WinForms 引用解析 -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyTitle>VmVisionPanel</AssemblyTitle>
+    <Product>VmVisionPanel</Product>
+    <!-- .NET Framework 目标引用程序包（无 VS 时 dotnet SDK 也可构建 net48 WPF） -->
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="All" />
+    <PackageReference Include="System.Text.Json" Version="8.0.5" />
+    <!-- 移除 WinForms 隐式全局 using，避免与 WPF 同名类型冲突 -->
+    <Using Remove="System.Windows.Forms" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 海康 VisionMaster 4.4.0 SDK（仅 .NET Framework 进程内运行；Private=False 运行时经 GAC/安装目录解析） -->
+    <Reference Include="VM.Core">
+      <HintPath>$(VisionMasterDir)\Development\V4.x\ComControls\Assembly\VM.Core.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="VM.PlatformSDKCS">
+      <HintPath>$(VisionMasterDir)\Development\V4.x\ComControls\Assembly\VM.PlatformSDKCS.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="VMControls.BaseInterface">
+      <HintPath>$(VisionMasterDir)\Development\V4.x\ComControls\Assembly\VMControls.BaseInterface.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="VMControls.Interface">
+      <HintPath>$(VisionMasterDir)\Development\V4.x\ComControls\Assembly\VMControls.Interface.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="VMControls.RenderInterface">
+      <HintPath>$(VisionMasterDir)\Development\V4.x\ComControls\Assembly\VMControls.RenderInterface.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="VMControls.WPF.Release">
+      <HintPath>$(VisionMasterDir)\Development\V4.x\ComControls\Assembly\VMControls.WPF.Release.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+  </ItemGroup>
+
+  <PropertyGroup>
+    <!-- VisionMaster 安装目录（可被环境变量/命令行 -p 覆盖；与主工程一致默认本机安装路径） -->
+    <VisionMasterDir Condition="'$(VisionMasterDir)' == ''">D:\新建文件夹\VisionMaster4.4.0</VisionMasterDir>
+  </PropertyGroup>
+
+</Project>

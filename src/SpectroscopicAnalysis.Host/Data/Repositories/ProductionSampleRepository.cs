@@ -8,7 +8,7 @@ namespace SpectroscopicAnalysis.Host.Data.Repositories;
 public sealed class ProductionSampleRepository : IProductionSampleRepository
 {
     private const string SelectColumns =
-        "SampleID, SampleType, AlloyType, RackPosition, AssociatedMethod, Status, CreatedTime, Remark, FailureReason, Diameter";
+        "SampleID, SampleType, AlloyType, AssociatedMethod, Status, CreatedTime, Remark, FailureReason, Diameter";
 
     private readonly Db _db;
 
@@ -128,9 +128,9 @@ public sealed class ProductionSampleRepository : IProductionSampleRepository
         using var conn = _db.Open();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            INSERT OR IGNORE INTO Production_Sample (SampleID, SampleType, AlloyType, RackPosition,
+            INSERT OR IGNORE INTO Production_Sample (SampleID, SampleType, AlloyType,
                 AssociatedMethod, Diameter, Status, CreatedTime, Remark, FailureReason)
-            VALUES ($id, $type, $alloy, $rack, $method, $diameter, $status,
+            VALUES ($id, $type, $alloy, $method, $diameter, $status,
                 COALESCE($created, datetime('now','localtime')), $remark, $failure)
             """;
         Fill(cmd, sample);
@@ -309,7 +309,6 @@ public sealed class ProductionSampleRepository : IProductionSampleRepository
         cmd.Parameters.AddWithValue("$id", sample.SampleId);
         cmd.Parameters.AddWithValue("$type", sample.SampleType);
         cmd.Parameters.AddWithValue("$alloy", (object?)sample.AlloyType ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$rack", (object?)sample.RackPosition ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$method", (object?)sample.AssociatedMethod ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$diameter", (object?)sample.Diameter ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$status", sample.Status);
@@ -323,13 +322,12 @@ public sealed class ProductionSampleRepository : IProductionSampleRepository
         SampleId = r.GetString(0),
         SampleType = r.GetString(1),
         AlloyType = r.IsDBNull(2) ? null : r.GetString(2),
-        RackPosition = r.IsDBNull(3) ? null : r.GetString(3),
-        AssociatedMethod = r.IsDBNull(4) ? null : r.GetString(4),
-        Status = r.GetString(5),
-        CreatedTime = ParseTime(r, 6),
-        Remark = r.IsDBNull(7) ? null : r.GetString(7),
-        FailureReason = r.IsDBNull(8) ? null : r.GetString(8),
-        Diameter = r.IsDBNull(9) ? null : r.GetDouble(9),
+        AssociatedMethod = r.IsDBNull(3) ? null : r.GetString(3),
+        Status = r.GetString(4),
+        CreatedTime = ParseTime(r, 5),
+        Remark = r.IsDBNull(6) ? null : r.GetString(6),
+        FailureReason = r.IsDBNull(7) ? null : r.GetString(7),
+        Diameter = r.IsDBNull(8) ? null : r.GetDouble(8),
     };
 
     private static string? FormatTime(DateTime? time) =>

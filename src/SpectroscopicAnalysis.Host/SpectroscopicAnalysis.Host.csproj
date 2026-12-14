@@ -6,12 +6,6 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <!-- 海康 VMControls.WPF.Release 内部依赖 WinForms 互操作组件；同时移除隐式 Forms/Drawing using 避免与 WPF 类型重名 -->
-    <UseWindowsForms>true</UseWindowsForms>
-    <!-- 海康 VisionMaster 本地安装目录（编译期按条件引用；无 SDK 机器可安全编译并运行时降级） -->
-    <VisionMasterDir Condition="'$(VisionMasterDir)' == ''">D:\VisionMaster4.4.0</VisionMasterDir>
-    <VisionMasterAssemblyDir>$(VisionMasterDir)\Development\V4.x\ComControls\Assembly</VisionMasterAssemblyDir>
-    <DefineConstants Condition="Exists('$(VisionMasterAssemblyDir)\VMControls.WPF.Release.dll')">$(DefineConstants);HAS_VISIONMASTER_SDK</DefineConstants>
     <!-- 项目显示名称（窗口标题/程序集元数据），程序集与命名空间保持 SpectroscopicAnalysis.Host 不变 -->
     <Product>Automated Sample Analysis System</Product>
     <AssemblyTitle>Automated Sample Analysis System</AssemblyTitle>
@@ -35,34 +29,23 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Using Remove="System.Windows.Forms" />
-    <Using Remove="System.Drawing" />
-  </ItemGroup>
-
-  <!-- 海康 VisionMaster 4.4.0 渲染控件引用（开发规范 §1 已登记；Private=False 不拷贝巨量运行时，由 VmSdkAssemblyResolver 动态加载） -->
-  <ItemGroup Condition="Exists('$(VisionMasterAssemblyDir)\VMControls.WPF.Release.dll')">
-    <Reference Include="VMControls.WPF.Release">
-      <HintPath>$(VisionMasterAssemblyDir)\VMControls.WPF.Release.dll</HintPath>
-      <Private>False</Private>
-    </Reference>
-    <Reference Include="VMControls.Interface">
-      <HintPath>$(VisionMasterAssemblyDir)\VMControls.Interface.dll</HintPath>
-      <Private>False</Private>
-    </Reference>
-    <Reference Include="VMControls.BaseInterface">
-      <HintPath>$(VisionMasterAssemblyDir)\VMControls.BaseInterface.dll</HintPath>
-      <Private>False</Private>
-    </Reference>
-    <Reference Include="VMControls.RenderInterface">
-      <HintPath>$(VisionMasterAssemblyDir)\VMControls.RenderInterface.dll</HintPath>
-      <Private>False</Private>
-    </Reference>
-  </ItemGroup>
-
-  <ItemGroup>
     <Content Include="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- 机器人三维模型资产（tools/robot-assets 管线产出；开发规范第 1 节已登记） -->
     <Content Include="Assets\Robot\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- 视觉面板进程（net48：VisionMaster 4.4.0 SDK 仅支持 .NET Framework 进程内运行）。
+         仅参与构建与产物拷贝，主程序不引用其程序集（跨进程经命名管道 JSON + 窗口嵌入交互） -->
+    <ProjectReference Include="..\..\tools\VmVisionPanel\VmVisionPanel.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <Target Name="CopyVmVisionPanel" AfterTargets="Build">
+    <!-- 面板产物拷入主程序输出目录 VmVisionPanel\（appsettings "Vision":PanelExecutablePath 按此路径拉起） -->
+    <ItemGroup>
+      <VmPanelFiles Include="..\..\tools\VmVisionPanel\bin\$(Configuration)\net48\**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(VmPanelFiles)" DestinationFolder="$(OutDir)VmVisionPanel\%(RecursiveDir)" SkipUnchangedFiles="true" />
+  </Target>
 
 </Project>

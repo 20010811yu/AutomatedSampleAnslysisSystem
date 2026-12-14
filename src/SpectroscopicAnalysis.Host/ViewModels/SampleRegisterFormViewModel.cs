@@ -137,29 +137,27 @@ public sealed partial class SampleRegisterFormViewModel : ObservableObject
     public static bool AllowsCertifiedValues(string sampleType) =>
         sampleType is Data.Models.SampleType.Control or Data.Models.SampleType.TypeStd;
 
+    /// <summary>注册数量文本（仅生产样显示；默认 1，服务端按数量自动注册 N 个、编号连续生成）。</summary>
+    [ObservableProperty]
+    private string _quantity = "1";
+
     /// <summary>认证标准值录入行（Al + 9 元素，与 Analysis_Result 元素口径一致；仅检查样/控样显示）。</summary>
     public IReadOnlyList<CertifiedValueInputRow> ElementValueInputs { get; } =
         new[] { "Al" }.Concat(Data.Models.GradingStandard.ElementNames)
             .Select(e => new CertifiedValueInputRow(e)).ToList();
 
-    /// <summary>SCT 样可用架位（A01–E05；打开弹窗前由调用方按当前占用填充，默认全布局兜底）。</summary>
+    /// <summary>SCT 样可用架位（A01–E05；打开弹窗前由调用方按当前占用填充，默认全布局兜底）。
+    /// 生产样不再绑定架位（编号自动生成、RackPosition 留空），架位选择仅 SCT 样使用。</summary>
     public IReadOnlyList<string> SctRackPositions { get; set; } =
         SampleManager.RackDirectory.AllPositions;
 
-    /// <summary>生产样可用架位（P01–P25 独立编号空间，与 SCT 货架互不占用；打开弹窗前由调用方填充）。</summary>
-    public IReadOnlyList<string> ProductionRackPositions { get; set; } =
-        SampleManager.RackDirectory.ProductionAllPositions;
+    /// <summary>当前类型的可用架位选项（仅 SCT 样显示架位行；生产样无架位绑定）。</summary>
+    public IReadOnlyList<string> CurrentRackOptions => SctRackPositions;
 
-    /// <summary>当前类型的可用架位选项（生产样用 P 编号空间，SCT 样用 A01–E05；随类型切换刷新）。</summary>
-    public IReadOnlyList<string> CurrentRackOptions =>
-        SampleType == Data.Models.SampleType.Production ? ProductionRackPositions : SctRackPositions;
-
-    /// <summary>货架已满提示（当前类型对应货架无空闲架位时红字提示：生产样 P01–P25 / SCT 样 A01–E05）。</summary>
+    /// <summary>货架已满提示（SCT 样货架 A01–E05 无空闲架位时红字提示；生产样无架位恒为 null）。</summary>
     public string? RackFullHint =>
         SampleType == Data.Models.SampleType.Production
-            ? ProductionRackPositions.Count == 0
-                ? "生产样货架已满（P01–P25 全部占用），请先清理架位后再注册"
-                : null
+            ? null
             : SctRackPositions.Count == 0
                 ? "SCT 货架已满（A01–E05 全部占用），请先清理架位后再注册"
                 : null;
@@ -172,7 +170,12 @@ public sealed partial class SampleRegisterFormViewModel : ObservableObject
         OnPropertyChanged(nameof(CurrentRackOptions));
         OnPropertyChanged(nameof(RackFullHint));
         OnPropertyChanged(nameof(IsRawAluminumProduction));
-        // 切类型后已选架位若不在新编号空间（A01–E05 ↔ P01–P25）则清空，避免跨空间残留
+        // 生产样编号由系统自动生成，表单不再接受手填（残留输入清空避免误用）
+        if (value == Data.Models.SampleType.Production)
+        {
+            SampleId = string.Empty;
+        }
+        // 切类型后已选架位若不在 SCT 编号空间（A01–E05）则清空，避免跨空间残留
         if (!string.IsNullOrEmpty(RackPosition) && !CurrentRackOptions.Contains(RackPosition, StringComparer.Ordinal))
         {
             RackPosition = null;
@@ -238,6 +241,9 @@ public sealed partial class SampleRegisterFormViewModel : ObservableObject
     private string? _rackPositionError;
 
     [ObservableProperty]
+    private string? _quantityError;
+
+    [ObservableProperty]
     private string? _thicknessError;
 
     [ObservableProperty]
@@ -282,6 +288,7 @@ public sealed partial class SampleRegisterFormViewModel : ObservableObject
     partial void OnSampleIdChanged(string value) => SampleIdError = null;
     partial void OnAnalysisMethodChanged(string? value) => AnalysisMethodError = null;
     partial void OnRackPositionChanged(string? value) => RackPositionError = null;
+    partial void OnQuantityChanged(string value) => QuantityError = null;
     partial void OnInitialThicknessChanged(string value) => ThicknessError = null;
     partial void OnMinThicknessChanged(string value) => ThicknessError = null;
     partial void OnDiameterChanged(string value) => DiameterError = null;
@@ -332,7 +339,8 @@ public sealed partial class SampleRegisterFormViewModel : ObservableObject
     {
         var valid = true;
 
-        if (string.IsNullOrWhiteSpace(SampleId))
+        // 样品编号：生产样由系统自动生成免填；其余类型仍必填
+        if (SampleType != Data.Models.SampleType.Production && string.IsNullOrWhiteSpace(SampleId))
         {
             SampleIdError = "请填写样品编号";
             valid = false;
@@ -353,7 +361,7 @@ public sealed partial class SampleRegisterFormViewModel : ObservableObject
 
         if (SampleType == Data.Models.SampleType.Production)
         {
-            // 生产样：分析方法必选 + 牌号必选（合成 AlloyType）+ 架位必选（服务端同规则，注册即确定分析样货架位置）
+            // 生产样：分析方法必选 + 牌号必选（合成 AlloyType）；编号自动生成、不再绑定架位
             if (string.IsNullOrWhiteSpace(AnalysisMethod))
             {
                 AnalysisMethodError = "请选择分析方法";
@@ -364,9 +372,9 @@ public sealed partial class SampleRegisterFormViewModel : ObservableObject
                 AlloyTypeError = "请选择牌号";
                 valid = false;
             }
-            if (string.IsNullOrWhiteSpace(RackPosition))
+            if (!int.TryParse(Quantity, out var quantity) || quantity < 1)
             {
-                RackPositionError = "请选择样品架位置";
+                QuantityError = "数量必须为不小于 1 的整数";
                 valid = false;
             }
 
@@ -458,6 +466,7 @@ public sealed partial class SampleRegisterFormViewModel : ObservableObject
         AnalysisMethod = AnalysisMethod,
         AlloyType = AlloyType,
         RegisterAsTypeStdTwin = RegisterAsTypeStdTwin,
+        Quantity = Quantity,
         RackPosition = RackPosition,
         InitialThickness = InitialThickness,
         MinThickness = MinThickness,

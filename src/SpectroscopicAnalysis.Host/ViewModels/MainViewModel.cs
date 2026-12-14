@@ -76,9 +76,9 @@ public sealed partial class MainViewModel : ObservableObject
         SamplesViewModel samples,
         SctViewModel sct,
         CoefficientsViewModel coefficients,
+        VisionViewModel vision,
         DebugViewModel debug,
         SettingsViewModel settings,
-        VisionViewModel vision,
         Vision.IEzCad2Controller ezCad2,
         SctStrategy.ISctStrategyEngine sctEngine,
         Ui.IUiDispatcher ui)

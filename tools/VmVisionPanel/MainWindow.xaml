@@ -1,0 +1,12 @@
+<Window x:Class="VmVisionPanel.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:release="clr-namespace:VMControls.WPF.Release;assembly=VMControls.WPF.Release"
+        Title="VmVisionPanel"
+        Width="960" Height="540"
+        WindowStyle="None" ResizeMode="CanResize"
+        ShowInTaskbar="False" ShowActivated="False"
+        Background="#FF101418">
+    <!-- 渲染控件充满窗口；宿主经 SetParent 把本窗口嵌入其视觉页（子窗口样式由宿主侧调整） -->
+    <release:VmRenderControl x:Name="Render" />
+</Window>

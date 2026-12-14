@@ -29,10 +29,19 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
         _ui = ui;
         // 工作流状态变化即时编排（事件可能在任意线程，经 IUiDispatcher 切回 UI；同状态由规划器幂等吸收）
         _orchestrator.StateChanged += (_, e) => _ui.Invoke(() => _planner.ApplyWorkflowState(e.Snapshot.TaskState));
-        foreach (var point in RobotStations.Points)
+        // Stations 后台填充：RobotStations 类初始化（56 点位 IK 解算预热）较重，构造期在 UI 线程
+        // 直接读 Points 会触发阻塞式静态构造，拖慢窗口显示（App.OnStartup 已改为后台预热）
+        _ = Task.Run(async () =>
         {
-            Stations.Add(point.Name);
-        }
+            var names = RobotStations.Points.Select(p => p.Name).ToList();
+            _ui.Invoke(() =>
+            {
+                foreach (var name in names)
+                {
+                    Stations.Add(name);
+                }
+            });
+        });
 
         StartTickTimer();
     }

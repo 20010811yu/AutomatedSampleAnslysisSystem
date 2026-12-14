@@ -65,4 +65,22 @@ public sealed class DialogService : IDialogService
         window.ShowDialog();
         return form.Confirmed;
     }
+
+    /// <inheritdoc />
+    public string? OpenFile(string title, string filter, string? initialDirectory = null)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = title,
+            Filter = filter,
+            CheckFileExists = true,
+            Multiselect = false,
+        };
+        if (!string.IsNullOrWhiteSpace(initialDirectory) && System.IO.Directory.Exists(initialDirectory))
+        {
+            dialog.InitialDirectory = initialDirectory;
+        }
+
+        return dialog.ShowDialog(Application.Current.MainWindow) == true ? dialog.FileName : null;
+    }
 }

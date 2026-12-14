@@ -23,11 +23,11 @@ public static class RackDirectory
         RowLabels.SelectMany(r => Enumerable.Range(1, Columns).Select(c => $"{r}{c:00}")).ToList();
 
     /// <summary>
-    /// 查询当前可用（空闲）架位：全布局减去标样库与生产样已占用的 RackPosition。
+    /// 查询当前可用（空闲）架位：全布局减去标样库已占用的 RackPosition。
+    /// 生产样不再绑定架位（Production_Sample 无货架列），不参与占用。
     /// 超出示意范围的既有架位码（如 A12）视为占用，不参与生成。
     /// </summary>
-    public static IReadOnlyList<string> AvailablePositions(
-        IEnumerable<SctSample> sctSamples, IEnumerable<ProductionSample> productionSamples)
+    public static IReadOnlyList<string> AvailablePositions(IEnumerable<SctSample> sctSamples)
     {
         var occupied = new HashSet<string>(StringComparer.Ordinal);
         foreach (var s in sctSamples)
@@ -37,43 +37,7 @@ public static class RackDirectory
                 occupied.Add(s.RackPosition.Trim());
             }
         }
-        foreach (var p in productionSamples)
-        {
-            if (!string.IsNullOrEmpty(p.RackPosition))
-            {
-                occupied.Add(p.RackPosition.Trim());
-            }
-        }
 
         return AllPositions.Where(code => !occupied.Contains(code)).ToList();
-    }
-
-    /// <summary>生产样货架（分析样货架）行数（独立编号空间，与 SCT 货架 A01–E05 互不冲突）。</summary>
-    public const int ProductionRows = 5;
-
-    /// <summary>生产样货架每列架位数。</summary>
-    public const int ProductionColumns = 5;
-
-    /// <summary>生产样全部架位码（P01–P25，行优先排序）。</summary>
-    public static IReadOnlyList<string> ProductionAllPositions { get; } =
-        Enumerable.Range(1, ProductionRows * ProductionColumns).Select(i => $"P{i:00}").ToList();
-
-    /// <summary>
-    /// 查询生产样当前可用（空闲）架位：P01–P25 减去生产样已占用的 RackPosition。
-    /// 生产样与 SCT 样架位编号空间独立，互不占用。
-    /// </summary>
-    public static IReadOnlyList<string> ProductionAvailablePositions(
-        IEnumerable<ProductionSample> productionSamples)
-    {
-        var occupied = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var p in productionSamples)
-        {
-            if (!string.IsNullOrEmpty(p.RackPosition))
-            {
-                occupied.Add(p.RackPosition.Trim());
-            }
-        }
-
-        return ProductionAllPositions.Where(code => !occupied.Contains(code)).ToList();
     }
 }

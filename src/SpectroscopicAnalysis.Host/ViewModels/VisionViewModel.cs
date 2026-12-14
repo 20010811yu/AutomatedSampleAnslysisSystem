@@ -1,224 +1,396 @@
 using System.Collections.ObjectModel;
+using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpectroscopicAnalysis.Host.LoggingAlarm;
+using SpectroscopicAnalysis.Host.Ui;
 using SpectroscopicAnalysis.Host.Vision;
 
 namespace SpectroscopicAnalysis.Host.ViewModels;
 
-/// <summary>激发点坐标行展示模型（DataGrid 行数据；仅字符串展示字段）。</summary>
-public sealed class VisionPointRow
+/// <summary>视觉页状态语义级别（驱动状态徽章配色，严禁 VM 返回 Brush）。</summary>
+public enum VisionStatusLevel
 {
-    /// <summary>点位序号文本。</summary>
-    public string IndexText { get; init; } = string.Empty;
-
-    /// <summary>X 坐标文本（mm）。</summary>
-    public string XText { get; init; } = string.Empty;
-
-    /// <summary>Y 坐标文本（mm）。</summary>
-    public string YText { get; init; } = string.Empty;
+    Idle,
+    Ready,
+    Running,
+    Error,
 }
 
 /// <summary>
-/// 视觉页 ViewModel：海康 VM 方案在线状态 + 手动触发表面识别/激发点规划 + 结果展示。
-/// 设备交互全部经 <see cref="IVisionService"/>（MVVM 分层：VM 不引用 WPF 类型、不做设备通信实现）；
-/// 在线状态事件可在任意线程触发，经 <see cref="Ui.IUiDispatcher"/> 切回 UI 线程。
+/// 视觉页 ViewModel：海康 VisionMaster 方案加载、流程切换、单次/连续采图与视图控制。
+/// 严格 MVVM（开发规范 3.3）：零 WPF / VMControls / VM.Core 类型引用；
+/// 渲染与方案执行在视觉面板进程（net48 桥接）完成，本 VM 仅编排命令与状态。
 /// </summary>
 public sealed partial class VisionViewModel : ObservableObject, IPageLifecycle
 {
-    private readonly IVisionService _vision;
-    private readonly Ui.IUiDispatcher _ui;
-    private readonly IErrorCollector _errorCollector;
+    private readonly IVisionSolutionService _visionService;
+    private readonly IDialogService _dialogs;
+    private readonly IHikVisionLogger _visionLog;
+    private readonly IErrorCollector _errors;
+    private readonly IUiDispatcher _ui;
+    private readonly VisionOptions _options;
 
-    /// <summary>海康 VM 方案在线状态（方案已加载且可执行；事件经 IUiDispatcher 切线程）。</summary>
+    /// <summary>视觉方案文件路径（支持浏览选择或手工粘贴）。</summary>
     [ObservableProperty]
-    private bool _isOnline;
+    [NotifyPropertyChangedFor(nameof(CanLoadSolution))]
+    private string _solutionPath;
 
-    /// <summary>是否正在执行视觉操作（防重复点击；两个手动按钮共用）。</summary>
+    /// <summary>视觉方案密码（无密码留空）。</summary>
+    [ObservableProperty]
+    private string _solutionPassword;
+
+    /// <summary>是否已成功加载视觉方案。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanRunProcedure))]
+    [NotifyPropertyChangedFor(nameof(CanRunOnce))]
+    [NotifyPropertyChangedFor(nameof(CanCloseSolution))]
+    [NotifyPropertyChangedFor(nameof(ShowEmptyHint))]
+    private bool _isSolutionLoaded;
+
+    /// <summary>是否正在执行异步方案加载/关闭/单次采图操作。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsNotBusy))]
+    [NotifyPropertyChangedFor(nameof(CanLoadSolution))]
+    [NotifyPropertyChangedFor(nameof(CanCloseSolution))]
+    [NotifyPropertyChangedFor(nameof(CanRunProcedure))]
+    [NotifyPropertyChangedFor(nameof(CanRunOnce))]
     private bool _isBusy;
 
-    /// <summary>按钮可用态（非忙碌时可点，与调试页按钮绑定习惯一致）。</summary>
+    /// <summary>是否正在连续运行（相机连续采集渲染）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ContinuousButtonText))]
+    [NotifyPropertyChangedFor(nameof(CanRunOnce))]
+    private bool _isContinuousRunning;
+
+    /// <summary>当前方案内流程列表。</summary>
+    [ObservableProperty]
+    private ObservableCollection<string> _procedures = new();
+
+    /// <summary>当前选中并绑定到渲染画面的流程名称。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanRunProcedure))]
+    [NotifyPropertyChangedFor(nameof(CanRunOnce))]
+    private string? _selectedProcedure;
+
+    /// <summary>视觉面板窗口句柄（0 = 面板未就绪；View 层监听此属性把面板画面嵌入渲染区）。</summary>
+    [ObservableProperty]
+    private long _renderPanelHandle;
+
+    /// <summary>顶部状态栏说明文字。</summary>
+    [ObservableProperty]
+    private string _statusText = "待命：请选择并加载海康 VM 视觉方案（.sol）以显示相机图像";
+
+    /// <summary>状态徽章级别（视图层按枚举触发配色）。</summary>
+    [ObservableProperty]
+    private VisionStatusLevel _statusLevel = VisionStatusLevel.Idle;
+
+    /// <summary>状态徽章文字（颜色+文字双表达）。</summary>
+    [ObservableProperty]
+    private string _statusBadgeText = "待命";
+
+    /// <summary>视觉面板/渲染异常时的友好降级提示（null 表示渲染链路正常）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRenderError))]
+    [NotifyPropertyChangedFor(nameof(ShowEmptyHint))]
+    private string? _renderErrorMessage;
+
+    /// <summary>是否处于非繁忙态。</summary>
     public bool IsNotBusy => !IsBusy;
 
-    /// <summary>最近一次表面识别结果描述（初始为「尚未识别」，识别后刷新）。</summary>
-    [ObservableProperty]
-    private string _surfaceResultText = "尚未识别";
+    /// <summary>渲染链路是否处于降级报错态。</summary>
+    public bool HasRenderError => !string.IsNullOrWhiteSpace(RenderErrorMessage);
 
-    /// <summary>最近一次操作结果提示（成功/失败状态栏）。</summary>
-    [ObservableProperty]
-    private string _lastStatus = string.Empty;
+    /// <summary>是否展示未加载方案引导浮层（面板正常且未加载方案时显示）。</summary>
+    public bool ShowEmptyHint => !HasRenderError && !IsSolutionLoaded;
 
-    /// <summary>最近一次激发点规划时间文本（初始为「—」，规划后刷新）。</summary>
-    [ObservableProperty]
-    private string _lastPlanTimeText = "—";
+    /// <summary>是否允许点击“加载方案”。</summary>
+    public bool CanLoadSolution => !IsBusy && !string.IsNullOrWhiteSpace(SolutionPath);
 
-    /// <summary>VMRender 渲染区状态说明（仅纯文本，View 层渲染宿主就绪/降级时经回调更新）。</summary>
-    [ObservableProperty]
-    private string _renderStatusText = "当前未绑定视觉方案图像源，接入相机后实时显示画面";
+    /// <summary>是否允许点击“关闭方案”。</summary>
+    public bool CanCloseSolution => IsSolutionLoaded && !IsBusy;
 
-    /// <summary>激发点坐标行（最近一次规划结果；无结果为空集合）。</summary>
-    public ObservableCollection<VisionPointRow> PointRows { get; } = [];
+    /// <summary>是否允许执行流程（已加载、非繁忙且已选流程）。</summary>
+    public bool CanRunProcedure => IsSolutionLoaded && !IsBusy && !string.IsNullOrWhiteSpace(SelectedProcedure);
 
-    /// <summary>是否有激发点结果（空态提示显隐）。</summary>
-    public bool HasPoints => PointRows.Count > 0;
+    /// <summary>是否允许点击“单次采图”（连续运行期间禁止叠加单次执行）。</summary>
+    public bool CanRunOnce => CanRunProcedure && !IsContinuousRunning;
 
-    public VisionViewModel(IVisionService vision, Ui.IUiDispatcher ui, IErrorCollector errorCollector)
+    /// <summary>连续采图按钮动态文案。</summary>
+    public string ContinuousButtonText => IsContinuousRunning ? "停止连续" : "连续采图";
+
+    public VisionViewModel(
+        IVisionSolutionService visionService,
+        IDialogService dialogs,
+        IHikVisionLogger visionLog,
+        IErrorCollector errors,
+        IUiDispatcher ui,
+        VisionOptions options)
     {
-        _vision = vision;
+        _visionService = visionService;
+        _dialogs = dialogs;
+        _visionLog = visionLog;
+        _errors = errors;
         _ui = ui;
-        _errorCollector = errorCollector;
-        IsOnline = vision.IsOnline;
-        // 在线状态事件可能在任意线程触发：统一经 IUiDispatcher 切回 UI 线程（开发规范 3.3）
-        vision.OnlineStateChanged += () => _ui.Invoke(() => IsOnline = _vision.IsOnline);
+        _options = options;
+
+        _solutionPath = options.SolutionPath ?? string.Empty;
+        _solutionPassword = options.SolutionPassword ?? string.Empty;
+
+        _visionService.StateChanged += () => _ui.Invoke(SyncFromService);
+        SyncFromService();
     }
 
-    /// <summary>进入页面时刷新在线状态（导航生命周期）。</summary>
-    public void OnNavigatedTo()
-    {
-        IsOnline = _vision.IsOnline;
-    }
+    /// <inheritdoc />
+    public void OnNavigatedTo() => SyncFromService();
 
-    /// <summary>接收 View 层渲染宿主就绪通知，更新状态文案（MVVM 分层：VM 不接触任何渲染控件类型）。</summary>
-    public void ReportRenderReady(string statusText)
+    /// <summary>切换选中流程时把渲染画面重新绑定到面板进程（fire-and-forget，失败走状态栏提示）。</summary>
+    partial void OnSelectedProcedureChanged(string? value)
     {
-        _ui.Invoke(() => RenderStatusText = statusText);
-    }
-
-    /// <summary>接收 View 层渲染宿主初始化失败通知，更新状态文案并走统一错误链（错误码 4020）。</summary>
-    public void ReportRenderFailed(string reason, Exception? exception = null)
-    {
-        _errorCollector.Collect(
-            ErrorCodes.VisionConnectFailed,
-            $"海康 VMRender 渲染初始化失败：{reason}",
-            exception: exception);
-        _ui.Invoke(() => RenderStatusText = reason);
-    }
-
-    /// <summary>手动触发表面识别。</summary>
-    [RelayCommand]
-    private async Task RecognizeAsync(CancellationToken cancellationToken)
-    {
-        if (IsBusy)
+        if (IsSolutionLoaded)
         {
+            _ = BindSelectedProcedureAsync(value);
+        }
+    }
+
+    private async Task BindSelectedProcedureAsync(string? procedure)
+    {
+        var result = await _visionService.BindProcedureAsync(procedure);
+        if (!result.Success)
+        {
+            StatusText = result.Message;
+        }
+    }
+
+    /// <summary>由 View 层在渲染画面嵌入失败时回调上报，统一纳入日志与错误链（4020）。</summary>
+    public void ReportRenderControlInitError(string contextPrefix, Exception exception)
+    {
+        var detail = _visionService.DescribeException(exception);
+        var msg = string.IsNullOrWhiteSpace(contextPrefix) ? detail : $"{contextPrefix}：{detail}";
+        RenderErrorMessage = msg;
+        StatusLevel = VisionStatusLevel.Error;
+        StatusBadgeText = "渲染异常";
+        StatusText = msg;
+
+        _visionLog.Log(HikVisionLogLevel.Error, $"视觉渲染链路异常：{msg}");
+        _errors.Collect(ErrorCodes.VisionConnectFailed, $"视觉渲染链路异常：{msg}", exception: exception);
+    }
+
+    /// <summary>从服务层拉取最新方案/流程/连续运行/面板句柄状态，并保持流程选中同步。</summary>
+    private void SyncFromService()
+    {
+        IsSolutionLoaded = _visionService.IsLoaded;
+        IsContinuousRunning = _visionService.IsContinuousRunning;
+        RenderPanelHandle = _visionService.PanelWindowHandle;
+
+        if (!string.IsNullOrWhiteSpace(_visionService.CurrentSolutionPath))
+        {
+            SolutionPath = _visionService.CurrentSolutionPath;
+        }
+
+        var latestProcedures = _visionService.Procedures;
+        Procedures = new ObservableCollection<string>(latestProcedures);
+
+        if (!IsSolutionLoaded)
+        {
+            SelectedProcedure = null;
+            if (!HasRenderError)
+            {
+                StatusLevel = VisionStatusLevel.Idle;
+                StatusBadgeText = "待命";
+            }
             return;
         }
 
-        IsBusy = true;
-        LastStatus = "正在执行表面识别…";
-        try
+        // 选择目标流程：优先保留已选 → 其次连续运行中流程 → 其次配置默认流程 → 最后首个流程
+        var targetProc = SelectedProcedure;
+        if (string.IsNullOrWhiteSpace(targetProc) || !latestProcedures.Contains(targetProc))
         {
-            var result = await _vision.RecognizeSurfaceAsync(cancellationToken);
-            if (result.SampleDetected)
+            targetProc = _visionService.ContinuousProcedureName;
+        }
+        if (string.IsNullOrWhiteSpace(targetProc) || !latestProcedures.Contains(targetProc))
+        {
+            targetProc = !string.IsNullOrWhiteSpace(_options.DefaultProcedureName)
+                         && latestProcedures.Contains(_options.DefaultProcedureName)
+                ? _options.DefaultProcedureName
+                : latestProcedures.FirstOrDefault();
+        }
+
+        // 同名重新加载方案时值未变不触发 OnSelectedProcedureChanged，此处显式补一次绑定
+        var needRebind = SelectedProcedure == targetProc;
+        SelectedProcedure = targetProc;
+        if (needRebind)
+        {
+            _ = BindSelectedProcedureAsync(targetProc);
+        }
+
+        if (!HasRenderError)
+        {
+            if (IsContinuousRunning)
             {
-                _ui.Invoke(() =>
-                {
-                    SurfaceResultText = $"{result.SurfaceText}（置信度 {result.Confidence:P0}）";
-                    LastStatus = "表面识别完成";
-                });
+                StatusLevel = VisionStatusLevel.Running;
+                StatusBadgeText = "连续采图中";
             }
             else
             {
-                _ui.Invoke(() =>
-                {
-                    SurfaceResultText = "未检测到样品";
-                    LastStatus = "表面识别完成：未检测到样品";
-                });
-                _errorCollector.Collect(
-                    ErrorCodes.SampleNotDetected,
-                    "视觉表面识别未检测到样品（走默认位）");
+                StatusLevel = VisionStatusLevel.Ready;
+                StatusBadgeText = "方案就绪";
             }
-        }
-        catch (OperationCanceledException)
-        {
-            _ui.Invoke(() => LastStatus = string.Empty);
-        }
-        catch (TimeoutException ex)
-        {
-            _errorCollector.Collect(
-                ErrorCodes.VisionRequestTimeout,
-                $"视觉表面识别超时：{ex.Message}",
-                exception: ex);
-            _ui.Invoke(() => LastStatus = "表面识别超时（详见报警面板）");
-        }
-        catch (Exception ex)
-        {
-            _errorCollector.Collect(
-                ErrorCodes.VisionConnectFailed,
-                $"视觉表面识别执行失败：{ex.Message}",
-                exception: ex);
-            _ui.Invoke(() => LastStatus = "表面识别失败（详见报警面板）");
-        }
-        finally
-        {
-            _ui.Invoke(() => IsBusy = false);
         }
     }
 
-    /// <summary>手动触发激发点规划。</summary>
     [RelayCommand]
-    private async Task PlanSparksAsync(CancellationToken cancellationToken)
+    private void BrowseSolution()
     {
-        if (IsBusy)
+        var initialDir = !string.IsNullOrWhiteSpace(SolutionPath)
+            ? Path.GetDirectoryName(SolutionPath)
+            : null;
+        var selected = _dialogs.OpenFile(
+            "选择海康 VisionMaster 视觉方案",
+            "VM 视觉方案 (*.sol)|*.sol|所有文件 (*.*)|*.*",
+            initialDir);
+        if (!string.IsNullOrWhiteSpace(selected))
+        {
+            SolutionPath = selected;
+        }
+    }
+
+    [RelayCommand]
+    private async Task LoadSolutionAsync()
+    {
+        if (!CanLoadSolution)
         {
             return;
         }
 
         IsBusy = true;
-        LastStatus = "正在执行激发点规划…";
+        StatusLevel = VisionStatusLevel.Running;
+        StatusBadgeText = "加载中";
+        StatusText = "正在加载海康 VM 视觉方案…";
+
         try
         {
-            var result = await _vision.PlanSparksAsync(cancellationToken);
-            if (result.Points.Count == 0)
+            var result = await _visionService.LoadSolutionAsync(SolutionPath, SolutionPassword);
+            SyncFromService();
+            StatusText = result.Message;
+            if (!result.Success)
             {
-                _errorCollector.Collect(
-                    ErrorCodes.VisionResultParseFailed,
-                    "视觉激发点规划结果无有效点位");
-                _ui.Invoke(() => LastStatus = "激发点规划失败：无有效点位");
-                return;
+                StatusLevel = VisionStatusLevel.Error;
+                StatusBadgeText = "加载失败";
             }
-
-            _ui.Invoke(() =>
-            {
-                PointRows.Clear();
-                foreach (var p in result.Points)
-                {
-                    PointRows.Add(new VisionPointRow
-                    {
-                        IndexText = $"#{p.Index}",
-                        XText = p.X.ToString("F2"),
-                        YText = p.Y.ToString("F2"),
-                    });
-                }
-                OnPropertyChanged(nameof(HasPoints));
-                LastPlanTimeText = result.PlannedTime.ToString("yyyy-MM-dd HH:mm:ss");
-                LastStatus = $"激发点规划完成（共 {result.Points.Count} 点）";
-            });
-        }
-        catch (OperationCanceledException)
-        {
-            _ui.Invoke(() => LastStatus = string.Empty);
-        }
-        catch (TimeoutException ex)
-        {
-            _errorCollector.Collect(
-                ErrorCodes.VisionRequestTimeout,
-                $"视觉激发点规划超时：{ex.Message}",
-                exception: ex);
-            _ui.Invoke(() => LastStatus = "激发点规划超时（详见报警面板）");
-        }
-        catch (Exception ex)
-        {
-            _errorCollector.Collect(
-                ErrorCodes.VisionConnectFailed,
-                $"视觉激发点规划执行失败：{ex.Message}",
-                exception: ex);
-            _ui.Invoke(() => LastStatus = "激发点规划失败（详见报警面板）");
         }
         finally
         {
-            _ui.Invoke(() => IsBusy = false);
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task CloseSolutionAsync()
+    {
+        if (!CanCloseSolution)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var result = await _visionService.CloseSolutionAsync();
+            SyncFromService();
+            _ = _visionService.ClearDisplayViewAsync();
+            StatusText = result.Message;
+            if (!result.Success)
+            {
+                StatusLevel = VisionStatusLevel.Error;
+                StatusBadgeText = "异常";
+            }
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task RunOnceAsync()
+    {
+        if (!CanRunOnce || string.IsNullOrWhiteSpace(SelectedProcedure))
+        {
+            return;
+        }
+
+        IsBusy = true;
+        StatusLevel = VisionStatusLevel.Running;
+        StatusBadgeText = "采图中";
+        StatusText = $"正在执行流程「{SelectedProcedure}」…";
+
+        try
+        {
+            var result = await _visionService.RunOnceAsync(SelectedProcedure);
+            StatusText = result.Message;
+            if (result.Success)
+            {
+                StatusLevel = VisionStatusLevel.Ready;
+                StatusBadgeText = "方案就绪";
+            }
+            else
+            {
+                StatusLevel = VisionStatusLevel.Error;
+                StatusBadgeText = "执行失败";
+            }
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task ToggleContinuousAsync()
+    {
+        if (!CanRunProcedure || string.IsNullOrWhiteSpace(SelectedProcedure))
+        {
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var result = IsContinuousRunning
+                ? await _visionService.StopContinuousAsync()
+                : await _visionService.StartContinuousAsync(SelectedProcedure);
+            SyncFromService();
+            StatusText = result.Message;
+            if (!result.Success)
+            {
+                StatusLevel = VisionStatusLevel.Error;
+                StatusBadgeText = "运行异常";
+            }
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task ZoomInAsync() => SetViewStatus(await _visionService.ZoomInViewAsync());
+
+    [RelayCommand]
+    private async Task ZoomOutAsync() => SetViewStatus(await _visionService.ZoomOutViewAsync());
+
+    [RelayCommand]
+    private async Task ResetViewAsync() => SetViewStatus(await _visionService.ResetViewAsync());
+
+    [RelayCommand]
+    private async Task ClearDisplayAsync() => SetViewStatus(await _visionService.ClearDisplayViewAsync());
+
+    private void SetViewStatus(VisionOperationResult result)
+    {
+        if (!result.Success)
+        {
+            StatusText = result.Message;
         }
     }
 }

@@ -20,9 +20,8 @@ public sealed class SampleRegistrationServiceTests
     {
         SampleType = SampleType.Production,
         SampleId = id,
-                AnalysisMethod = "GB/T 7999-A",
+        AnalysisMethod = "GB/T 7999-A",
         AlloyType = alloy,
-        RackPosition = "C-01",
         Diameter = "50",
     };
 
@@ -30,7 +29,7 @@ public sealed class SampleRegistrationServiceTests
     {
         SampleType = type,
         SampleId = id,
-                AlloyType = alloy,
+        AlloyType = alloy,
         RackPosition = "A-01",
         InitialThickness = "10",
         MinThickness = "5",
@@ -41,37 +40,27 @@ public sealed class SampleRegistrationServiceTests
     // ==================== 校验规则 ====================
 
     [Fact]
-    public async Task 生产样_编号名称方法齐全时入库并自动入队()
+    public async Task 生产样_方法牌号齐全时自动编号入库并自动入队()
     {
         var error = await Create().RegisterAsync(MakeProductionForm());
 
         Assert.Null(error);
         Assert.Single(_production.Store);
-        Assert.Equal(ProductionStatus.Pending, _production.Store[0].Status);
-        Assert.Equal("GB/T 7999-A", _production.Store[0].AssociatedMethod);
-        Assert.Equal("3003", _production.Store[0].AlloyType);   // 生产样合金必填并落库
-        Assert.Equal("C-01", _production.Store[0].RackPosition); // 生产样架位必选并落库
+        var stored = _production.Store[0];
+        Assert.Equal(ProductionStatus.Pending, stored.Status);
+        Assert.Equal("GB/T 7999-A", stored.AssociatedMethod);
+        Assert.Equal("3003", stored.AlloyType);     // 生产样合金必填并落库
+        Assert.Matches(@"^SP-\d{8}-001$", stored.SampleId);     // 编号自动生成（当日首个为 001）
         Assert.Single(_engine.Submitted);
         Assert.Equal(SctTaskType.Production, _engine.Submitted[0].TaskType);
-        Assert.Equal("P-001", _engine.Submitted[0].SampleId);
+        Assert.Equal(stored.SampleId, _engine.Submitted[0].SampleId);   // 入队使用生成后的编号
     }
 
     [Fact]
-    public async Task 生产样_缺架位被拒且不进错误链()
+    public async Task 生产样_自动编号同日递增且无视表单架位与编号()
     {
-        var form = MakeProductionForm();
-        form.RackPosition = "";
-
-        var error = await Create().RegisterAsync(form);
-
-        Assert.Equal("样品架位置不能为空", error);
-        Assert.Empty(_production.Store);
-        Assert.Empty(_errors.Collected);
-    }
-
-    [Fact]
-    public async Task 生产样_架位被SCT样占用被拒()
-    {
+        var service = Create();
+        // SCT 样占住 C-01 架位：生产样不绑定架位，注册不受影响
         _samples.Store.Add(new SctSample
         {
             SampleId = "SUS-001", SampleType = SampleType.SettingUp,
@@ -79,22 +68,12 @@ public sealed class SampleRegistrationServiceTests
             MinThickness = 5, MaxUsageCount = 50, Status = SampleStatus.Normal,
         });
 
-        var error = await Create().RegisterAsync(MakeProductionForm());
+        Assert.Null(await service.RegisterAsync(MakeProductionForm()));
+        Assert.Null(await service.RegisterAsync(MakeProductionForm()));
 
-        Assert.Contains("货架位置已占用：C-01（现有样品 SUS-001）", error);
-        Assert.Empty(_production.Store);
-    }
-
-    [Fact]
-    public async Task 生产样_架位被其他生产样占用被拒()
-    {
-        var service = Create();
-        await service.RegisterAsync(MakeProductionForm());
-
-        var error = await service.RegisterAsync(MakeProductionForm("P-002"));
-
-        Assert.Contains("货架位置已占用：C-01（现有样品 P-001）", error);
-        Assert.Single(_production.Store);
+        Assert.Equal(2, _production.Store.Count);
+        Assert.Matches(@"^SP-\d{8}-001$", _production.Store[0].SampleId);   // 同日序号递增
+        Assert.Matches(@"^SP-\d{8}-002$", _production.Store[1].SampleId);
     }
 
     [Fact]
@@ -123,25 +102,25 @@ public sealed class SampleRegistrationServiceTests
     [Fact]
     public async Task 生产样_铸造铝合法代号入库()
     {
-        var error = await Create().RegisterAsync(MakeProductionForm(id: "P-C1", alloy: "铸造铝-ZL104-S"));
+        var error = await Create().RegisterAsync(MakeProductionForm(alloy: "铸造铝-ZL104-S"));
         Assert.Null(error);
-        Assert.Equal("铸造铝-ZL104-S", _production.Store.Single(s => s.SampleId == "P-C1").AlloyType);
+        Assert.Equal("铸造铝-ZL104-S", _production.Store.Single().AlloyType);
     }
 
     [Fact]
     public async Task 生产样_铸造铝非法代号被拒()
     {
-        var error = await Create().RegisterAsync(MakeProductionForm(id: "P-C2", alloy: "铸造铝-ABC999"));
+        var error = await Create().RegisterAsync(MakeProductionForm(alloy: "铸造铝-ABC999"));
         Assert.Contains("铸造铝合金代号无法识别", error);
-        Assert.Empty(_production.Store.Where(s => s.SampleId == "P-C2"));
+        Assert.Empty(_production.Store);
     }
 
     [Fact]
     public async Task 生产样_纯铝类别入库()
     {
-        var error = await Create().RegisterAsync(MakeProductionForm(id: "P-C3", alloy: "纯铝"));
+        var error = await Create().RegisterAsync(MakeProductionForm(alloy: "纯铝"));
         Assert.Null(error);
-        Assert.Equal("纯铝", _production.Store.Single(s => s.SampleId == "P-C3").AlloyType);
+        Assert.Equal("纯铝", _production.Store.Single().AlloyType);
     }
 
     [Fact]
@@ -272,19 +251,7 @@ public sealed class SampleRegistrationServiceTests
 
     // ==================== 查重 ====================
 
-    [Fact]
-    public async Task 生产样_编号重复被拒()
-    {
-        var service = Create();
-        await service.RegisterAsync(MakeProductionForm());
-
-        var form = MakeProductionForm();
-        form.RackPosition = "C-02";   // 换架位隔离编号重复断言（架位占用另有专门用例）
-        var error = await service.RegisterAsync(form);
-
-        Assert.Equal("样品编号已存在：P-001", error);
-        Assert.Single(_production.Store);
-    }
+    // 生产样编号由服务端自动生成（SP-YYYYMMDD-NNN 按日递增），无编号/架位重复问题，编号查重仅 SCT 样适用
 
     [Fact]
     public async Task SCT样_编号重复被拒()
@@ -572,19 +539,13 @@ public sealed class SampleRegistrationServiceTests
     {
         var service = Create();
 
-        // 生产样注册：直径随档案落库（架位须各不相同，P 空间查重）
         var prodForm = MakeProductionForm(alloy: "纯铝");
+        prodForm.Quantity = "2";
         prodForm.Diameter = "48.5";
         Assert.Null(await service.RegisterAsync(prodForm));
-        Assert.Equal(48.5, _production.Store.Single().Diameter);
+        Assert.Equal(2, _production.Store.Count);
+        Assert.All(_production.Store, p => Assert.Equal(48.5, p.Diameter));
 
-        var second = MakeProductionForm(id: "P-002", alloy: "纯铝");
-        second.RackPosition = "C-02";
-        second.Diameter = "48.5";
-        Assert.Null(await service.RegisterAsync(second));
-        Assert.Equal(48.5, _production.Store.Last().Diameter);
-
-        // 检查样兼任控样：孪生档案复制本体直径（同一物理样品）
         var ctlForm = MakeSctForm(SampleType.Control, "CTL-DIA-1", alloy: "纯铝-Al99.70");
         ctlForm.Diameter = "52.5";
         ctlForm.RegisterAsTypeStdTwin = true;

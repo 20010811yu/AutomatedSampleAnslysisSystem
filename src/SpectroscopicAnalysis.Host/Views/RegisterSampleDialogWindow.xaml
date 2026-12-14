@@ -90,6 +90,15 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+        <!-- 行级显隐（反向）：编号输入行等生产样免填字段，选中生产样时隐藏 -->
+        <Style x:Key="NotProductionRow" TargetType="FrameworkElement">
+            <Setter Property="Visibility" Value="Visible" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding SampleType}" Value="Production">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
     </Window.Resources>
 
     <!-- 表单区：窗口随内容收缩（只保留中间表单卡）；内容以 MinWidth 保底防 Star 列塌缩（SizeToContent 宽度下 * 列按内容测量） -->
@@ -108,8 +117,8 @@
                               DisplayMemberPath="Display" SelectedValuePath="Key"
                               SelectedValue="{Binding SampleType}" />
                 </Grid>
-                <!-- 公共字段：编号 -->
-                <Grid Margin="0,0,0,8">
+                <!-- 公共字段：编号（生产样由系统自动生成，隐藏输入行） -->
+                <Grid Margin="0,0,0,8" Style="{StaticResource NotProductionRow}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" SharedSizeGroup="Label" />
                         <ColumnDefinition Width="*" />
@@ -120,6 +129,20 @@
                         <TextBlock Text="{Binding SampleIdError}" Style="{StaticResource FieldError}" />
                     </StackPanel>
                 </Grid>
+                <!-- 生产样：注册数量（默认 1，一次自动注册 N 个、编号连续生成且不重复） -->
+                <StackPanel Orientation="Vertical" Margin="0,0,0,8" Style="{StaticResource ProductionRow}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" SharedSizeGroup="Label" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="数量*" Style="{StaticResource Text.Caption}" Width="110" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                            <TextBox Text="{Binding Quantity, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Text="{Binding QuantityError}" Style="{StaticResource FieldError}" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
                 <!-- 生产样：分析方法下拉 -->
                 <StackPanel Orientation="Vertical" Margin="0,0,0,8" Style="{StaticResource ProductionRow}">
                     <Grid>
@@ -183,24 +206,7 @@
                         </StackPanel>
                     </Grid>
                 </StackPanel>
-                <!-- 生产样：架位选择（必选，注册即确定分析样货架位置；与 SCT 架位共用 A01–E05 占用集合） -->
-                <StackPanel Orientation="Vertical" Margin="0,0,0,8" Style="{StaticResource ProductionRow}">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" SharedSizeGroup="Label" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="样品架位置*" Style="{StaticResource Text.Caption}" Width="110" VerticalAlignment="Center" />
-                        <StackPanel Grid.Column="1" Margin="8,0,0,0">
-                            <!-- 可用架位下拉选择（打开弹窗时按当前占用加载空闲架位） -->
-                            <ComboBox ItemsSource="{Binding CurrentRackOptions}" SelectedItem="{Binding RackPosition}" />
-                            <!-- 生产样货架已满提示（P01–P25 无空闲架位时红字） -->
-                            <TextBlock Text="{Binding RackFullHint}" Style="{StaticResource FieldError}" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding RackPositionError}" Style="{StaticResource FieldError}" />
-                        </StackPanel>
-                    </Grid>
-                </StackPanel>
-                <!-- 标准样/检查样/控样：架位 + 最大使用次数（双列） -->
+                <!-- 标准样/检查样/控样：架位 + 最大使用次数（双列；生产样不绑定架位，无此行） -->
                 <StackPanel Margin="0,0,0,8" Style="{StaticResource StdRow}">
                     <Grid>
                         <Grid.ColumnDefinitions>

@@ -5,12 +5,31 @@ namespace SpectroscopicAnalysis.Host.Vision;
 
 /// <summary>
 /// 海康 VisionMaster 视觉模块配置（绑定 appsettings.json "Vision" 节）。
-/// 缺省目录指向现场标准安装路径；目录在非真机环境下不存在时不阻断应用启动（渲染宿主自动降级为占位提示）。
+/// VisionMaster 4.4.0 SDK 仅支持 .NET Framework 进程内运行，主程序（.NET 10）经
+/// <see cref="VmPanelBridgeService"/> 桥接独立视觉面板进程（tools/VmVisionPanel，net48）实现渲染与方案加载。
 /// </summary>
 public sealed class VisionOptions
 {
-    /// <summary>海康 VisionMaster 安装根目录（如 D:\VisionMaster4.4.0；留空表示禁用真机渲染解析）。</summary>
+    /// <summary>海康 VisionMaster 安装根目录（面板进程运行依赖其安装环境与加密狗；主程序自身不加载 SDK）。</summary>
     public string VmInstallDir { get; set; } = @"D:\VisionMaster4.4.0";
+
+    /// <summary>视觉面板进程可执行文件路径（相对程序运行目录；net48 面板承载 VmRenderControl 与方案加载）。</summary>
+    public string PanelExecutablePath { get; set; } = @"VmVisionPanel\VmVisionPanel.exe";
+
+    /// <summary>等待视觉面板进程建立管道连接并上报窗口句柄的超时（毫秒）。</summary>
+    public int PanelConnectTimeoutMs { get; set; } = 15000;
+
+    /// <summary>默认 .sol 视觉方案文件路径（留空则启动仅待命，由视觉页手动选择加载）。</summary>
+    public string SolutionPath { get; set; } = string.Empty;
+
+    /// <summary>视觉方案密码（无密码留空）。</summary>
+    public string SolutionPassword { get; set; } = string.Empty;
+
+    /// <summary>方案加载后默认绑定到渲染控件的流程名（留空则自动选首个流程）。</summary>
+    public string DefaultProcedureName { get; set; } = string.Empty;
+
+    /// <summary>宿主启动时是否自动加载 <see cref="SolutionPath"/> 指定的方案。</summary>
+    public bool AutoLoadOnStartup { get; set; }
 
     /// <summary>校验配置格式合法性（允许留空或当前未安装；仅拦截非法路径字符，避免运行时路径拼接异常）。</summary>
     public void Validate()

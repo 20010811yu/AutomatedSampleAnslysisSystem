@@ -1,181 +1,280 @@
-using CommunityToolkit.Mvvm.ComponentModel;
 using SpectroscopicAnalysis.Host.LoggingAlarm;
 using SpectroscopicAnalysis.Host.ViewModels;
 using SpectroscopicAnalysis.Host.Vision;
 
 namespace SpectroscopicAnalysis.Tests;
 
-/// <summary>
-/// 可编程视觉服务假件：结果/异常/在线状态可控，并记录调用次数。
-/// </summary>
-internal sealed class FakeVisionService : IVisionService
+/// <summary>海康 VM 专用日志假件（测试验证日志写入，不落磁盘）。</summary>
+internal sealed class FakeHikVisionLogger : IHikVisionLogger
 {
-    private bool _isOnline = true;
+    public List<(string Level, string Content)> Entries { get; } = new();
 
-    public bool IsOnline => _isOnline;
-
-    public event Action? OnlineStateChanged;
-
-    /// <summary>表面识别返回值（默认检测到样品）。</summary>
-    public VisionSurfaceResult SurfaceResult { get; set; } = new(true, "表面平整（仿真）", 0.98);
-
-    /// <summary>激发点规划返回值（默认三点）。</summary>
-    public VisionSpotPlanResult PlanResult { get; set; } =
-        new([new VisionPoint(1, 12.50, 10.00), new VisionPoint(2, 25.00, 10.00)], new DateTime(2026, 12, 14, 10, 0, 0));
-
-    /// <summary>下次调用抛出的异常（为 null 时正常返回）。</summary>
-    public Exception? SimulatedException { get; set; }
-
-    public int RecognizeCallCount { get; private set; }
-
-    public int PlanCallCount { get; private set; }
-
-    /// <summary>切换在线状态并触发事件（供跨线程通知验证）。</summary>
-    public void SetOnline(bool online)
-    {
-        _isOnline = online;
-        OnlineStateChanged?.Invoke();
-    }
-
-    public Task<VisionSurfaceResult> RecognizeSurfaceAsync(CancellationToken cancellationToken = default)
-    {
-        RecognizeCallCount++;
-        if (SimulatedException is not null)
-        {
-            return Task.FromException<VisionSurfaceResult>(SimulatedException);
-        }
-
-        return Task.FromResult(SurfaceResult);
-    }
-
-    public Task<VisionSpotPlanResult> PlanSparksAsync(CancellationToken cancellationToken = default)
-    {
-        PlanCallCount++;
-        if (SimulatedException is not null)
-        {
-            return Task.FromException<VisionSpotPlanResult>(SimulatedException);
-        }
-
-        return Task.FromResult(PlanResult);
-    }
+    public void Log(string level, string content) => Entries.Add((level, content));
 }
 
-/// <summary>
-/// 视觉页 ViewModel 测试：手动触发识别/选点、异常进错误链、在线状态跨线程联动。
-/// </summary>
+/// <summary>视觉面板桥接服务假件（无真实面板进程/SDK/加密狗依赖，供单测验证视觉页编排与状态流转）。</summary>
+internal sealed class FakeVisionSolutionService : IVisionSolutionService
+{
+    public bool IsLoaded { get; private set; }
+    public bool IsContinuousRunning { get; private set; }
+    public string? ContinuousProcedureName { get; private set; }
+    public string? CurrentSolutionPath { get; private set; }
+    public IReadOnlyList<string> Procedures { get; private set; } = Array.Empty<string>();
+    public long PanelWindowHandle { get; private set; }
+
+    public bool NextLoadSucceeds { get; set; } = true;
+    public string NextLoadMessage { get; set; } = "视觉方案加载成功";
+    public IReadOnlyList<string> ProceduresOnLoad { get; set; } = ["流程1", "流程2"];
+    public long PanelHandleOnReady { get; set; } = 12345;
+    public bool NextRunOnceSucceeds { get; set; } = true;
+    public int RunOnceCallCount { get; private set; }
+    public string? LastRunProcedure { get; private set; }
+    public List<string?> BoundProcedures { get; } = new();
+    public List<string> ViewCommands { get; } = new();
+    public bool PanelAvailable { get; set; } = true;
+
+    public event Action? StateChanged;
+
+    private VisionOperationResult Ok(string message) => new(true, message);
+    private VisionOperationResult Fail(string message) => new(false, message);
+
+    public Task<VisionOperationResult> LoadSolutionAsync(string solutionPath, string? password = null, CancellationToken cancellationToken = default)
+    {
+        if (!PanelAvailable)
+        {
+            return Task.FromResult(Fail("视觉面板可执行文件不存在"));
+        }
+
+        if (!NextLoadSucceeds)
+        {
+            return Task.FromResult(Fail("加载失败：测试模拟错误"));
+        }
+
+        IsLoaded = true;
+        IsContinuousRunning = false;
+        ContinuousProcedureName = null;
+        CurrentSolutionPath = solutionPath;
+        Procedures = ProceduresOnLoad;
+        PanelWindowHandle = PanelHandleOnReady;
+        StateChanged?.Invoke();
+        return Task.FromResult(Ok(NextLoadMessage));
+    }
+
+    public Task<VisionOperationResult> CloseSolutionAsync(CancellationToken cancellationToken = default)
+    {
+        IsLoaded = false;
+        IsContinuousRunning = false;
+        ContinuousProcedureName = null;
+        CurrentSolutionPath = null;
+        Procedures = Array.Empty<string>();
+        StateChanged?.Invoke();
+        return Task.FromResult(Ok("视觉方案已关闭"));
+    }
+
+    public Task<VisionOperationResult> BindProcedureAsync(string? procedureName, CancellationToken cancellationToken = default)
+    {
+        if (!IsLoaded)
+        {
+            return Task.FromResult(Ok("方案未加载，跳过渲染绑定"));
+        }
+
+        BoundProcedures.Add(procedureName);
+        return Task.FromResult(Ok($"已绑定流程「{procedureName}」"));
+    }
+
+    public Task<VisionOperationResult> RunOnceAsync(string procedureName, CancellationToken cancellationToken = default)
+    {
+        RunOnceCallCount++;
+        LastRunProcedure = procedureName;
+        return Task.FromResult(NextRunOnceSucceeds
+            ? Ok($"流程「{procedureName}」单次执行完成")
+            : Fail("单次执行失败"));
+    }
+
+    public Task<VisionOperationResult> StartContinuousAsync(string procedureName, CancellationToken cancellationToken = default)
+    {
+        IsContinuousRunning = true;
+        ContinuousProcedureName = procedureName;
+        StateChanged?.Invoke();
+        return Task.FromResult(Ok($"流程「{procedureName}」已启动连续采图"));
+    }
+
+    public Task<VisionOperationResult> StopContinuousAsync(CancellationToken cancellationToken = default)
+    {
+        IsContinuousRunning = false;
+        ContinuousProcedureName = null;
+        StateChanged?.Invoke();
+        return Task.FromResult(Ok("已停止连续采图"));
+    }
+
+    public Task<VisionOperationResult> ZoomInViewAsync(CancellationToken cancellationToken = default)
+    {
+        ViewCommands.Add("zoomIn");
+        return Task.FromResult(Ok("视口已放大"));
+    }
+
+    public Task<VisionOperationResult> ZoomOutViewAsync(CancellationToken cancellationToken = default)
+    {
+        ViewCommands.Add("zoomOut");
+        return Task.FromResult(Ok("视口已缩小"));
+    }
+
+    public Task<VisionOperationResult> ResetViewAsync(CancellationToken cancellationToken = default)
+    {
+        ViewCommands.Add("resetView");
+        return Task.FromResult(Ok("视口已自适应"));
+    }
+
+    public Task<VisionOperationResult> ClearDisplayViewAsync(CancellationToken cancellationToken = default)
+    {
+        ViewCommands.Add("clearDisplay");
+        return Task.FromResult(Ok("画面已清空"));
+    }
+
+    public string DescribeException(Exception exception) => exception.Message;
+}
+
+/// <summary>视觉页 ViewModel 单元测试：方案浏览加载/流程绑定/采图/视图命令与面板句柄同步。</summary>
 public sealed class VisionViewModelTests
 {
-    private static (VisionViewModel Vm, FakeVisionService Service, FakeErrorCollector Errors) Create()
+    private static (VisionViewModel Vm, FakeVisionSolutionService Service, FakeDialogService Dialogs, FakeHikVisionLogger Logger, FakeErrorCollector Errors) CreateVm(
+        VisionOptions? options = null)
     {
-        var service = new FakeVisionService();
+        var service = new FakeVisionSolutionService();
+        var dialogs = new FakeDialogService();
+        var logger = new FakeHikVisionLogger();
         var errors = new FakeErrorCollector();
-        var vm = new VisionViewModel(service, new FakeUiDispatcher(), errors);
-        return (vm, service, errors);
+        var vm = new VisionViewModel(service, dialogs, logger, errors, new FakeUiDispatcher(), options ?? new VisionOptions());
+        return (vm, service, dialogs, logger, errors);
     }
 
     [Fact]
-    public async Task 触发激发点规划_成功后坐标行刷新()
+    public void 浏览方案_选中路径回填SolutionPath并启用加载()
     {
-        var (vm, service, _) = Create();
+        var (vm, _, dialogs, _, _) = CreateVm();
+        Assert.False(vm.CanLoadSolution);
 
-        await vm.PlanSparksCommand.ExecuteAsync(null);
+        dialogs.OpenFileResult = @"C:\Solutions\sample.sol";
+        vm.BrowseSolutionCommand.Execute(null);
 
-        Assert.Equal(1, service.PlanCallCount);
-        Assert.Equal(2, vm.PointRows.Count);
-        Assert.Equal("#1", vm.PointRows[0].IndexText);
-        Assert.Equal("12.50", vm.PointRows[0].XText);
-        Assert.Equal("2026-12-14 10:00:00", vm.LastPlanTimeText);
-        Assert.Contains("2 点", vm.LastStatus);
-        Assert.True(vm.HasPoints);
-        Assert.False(vm.IsBusy);
+        Assert.Equal(@"C:\Solutions\sample.sol", vm.SolutionPath);
+        Assert.True(vm.CanLoadSolution);
     }
 
     [Fact]
-    public async Task 触发表面识别_未检测到样品进错误链1002()
+    public async Task 加载方案_成功后填充流程并绑定首个流程_面板句柄就绪()
     {
-        var (vm, service, errors) = Create();
-        service.SurfaceResult = new VisionSurfaceResult(false, "未检测到样品", 0);
+        var (vm, service, _, _, _) = CreateVm();
+        vm.SolutionPath = @"C:\Solutions\demo.sol";
 
-        await vm.RecognizeCommand.ExecuteAsync(null);
+        await vm.LoadSolutionCommand.ExecuteAsync(null);
 
-        Assert.Single(errors.Collected);
-        Assert.Equal(SpectroscopicAnalysis.Host.LoggingAlarm.ErrorCodes.SampleNotDetected, errors.Collected[0].Code);
-        Assert.Equal("未检测到样品", vm.SurfaceResultText);
-        Assert.False(vm.IsBusy);
+        Assert.True(vm.IsSolutionLoaded);
+        Assert.Equal(VisionStatusLevel.Ready, vm.StatusLevel);
+        Assert.Equal(2, vm.Procedures.Count);
+        Assert.Equal("流程1", vm.SelectedProcedure);
+        Assert.Equal(12345, vm.RenderPanelHandle);
+        Assert.Contains("流程1", service.BoundProcedures);
+
+        vm.SelectedProcedure = "流程2";
+        Assert.Contains("流程2", service.BoundProcedures);
     }
 
     [Fact]
-    public async Task 触发异常_错误链收到4020且状态提示失败且复位()
+    public async Task 加载方案_失败时进入错误态且不误置已加载()
     {
-        var (vm, service, errors) = Create();
-        service.SimulatedException = new InvalidOperationException("方案未在线");
+        var (vm, service, _, _, _) = CreateVm();
+        service.NextLoadSucceeds = false;
+        vm.SolutionPath = @"C:\Solutions\broken.sol";
 
-        await vm.PlanSparksCommand.ExecuteAsync(null);
+        await vm.LoadSolutionCommand.ExecuteAsync(null);
 
-        Assert.Single(errors.Collected);
-        Assert.Equal(SpectroscopicAnalysis.Host.LoggingAlarm.ErrorCodes.VisionConnectFailed, errors.Collected[0].Code);
-        Assert.Contains("失败", vm.LastStatus);
-        Assert.False(vm.IsBusy);
-        Assert.Empty(vm.PointRows);
+        Assert.False(vm.IsSolutionLoaded);
+        Assert.Equal(VisionStatusLevel.Error, vm.StatusLevel);
+        Assert.Equal(0, vm.RenderPanelHandle);
     }
 
     [Fact]
-    public async Task 规划结果无点位_进错误链4023()
+    public async Task 面板进程不可用时加载失败且状态栏有降级提示()
     {
-        var (vm, service, errors) = Create();
-        service.PlanResult = new VisionSpotPlanResult([], DateTime.Now);
+        var (vm, service, _, logger, errors) = CreateVm();
+        service.PanelAvailable = false;
+        vm.SolutionPath = @"C:\Solutions\demo.sol";
 
-        await vm.PlanSparksCommand.ExecuteAsync(null);
+        await vm.LoadSolutionCommand.ExecuteAsync(null);
 
-        Assert.Single(errors.Collected);
-        Assert.Equal(SpectroscopicAnalysis.Host.LoggingAlarm.ErrorCodes.VisionResultParseFailed, errors.Collected[0].Code);
-        Assert.Empty(vm.PointRows);
+        Assert.False(vm.IsSolutionLoaded);
+        Assert.Equal(VisionStatusLevel.Error, vm.StatusLevel);
+        Assert.Equal(VisionStatusLevel.Error, vm.StatusLevel);
     }
 
     [Fact]
-    public void 在线状态变化_经调度器联动属性()
+    public async Task 单次采图与连续运行_状态联动与按钮互斥正确()
     {
-        var (vm, service, _) = Create();
+        var (vm, service, _, _, _) = CreateVm();
+        vm.SolutionPath = @"C:\Solutions\demo.sol";
+        await vm.LoadSolutionCommand.ExecuteAsync(null);
 
-        Assert.True(vm.IsOnline);
-        service.SetOnline(false);
-        Assert.False(vm.IsOnline);
-        service.SetOnline(true);
-        Assert.True(vm.IsOnline);
+        await vm.RunOnceCommand.ExecuteAsync(null);
+        Assert.Equal(1, service.RunOnceCallCount);
+        Assert.Equal("流程1", service.LastRunProcedure);
+        Assert.Equal(VisionStatusLevel.Ready, vm.StatusLevel);
+
+        await vm.ToggleContinuousCommand.ExecuteAsync(null);
+        Assert.True(vm.IsContinuousRunning);
+        Assert.Equal("停止连续", vm.ContinuousButtonText);
+        Assert.False(vm.CanRunOnce);
+        Assert.Equal(VisionStatusLevel.Running, vm.StatusLevel);
+
+        await vm.ToggleContinuousCommand.ExecuteAsync(null);
+        Assert.False(vm.IsContinuousRunning);
+        Assert.Equal("连续采图", vm.ContinuousButtonText);
+        Assert.True(vm.CanRunOnce);
+        Assert.Equal(VisionStatusLevel.Ready, vm.StatusLevel);
     }
 
     [Fact]
-    public void 导航进入页面_刷新在线状态()
+    public async Task 关闭方案_清空流程并下发清空画面命令()
     {
-        var (vm, service, _) = Create();
-        service.SetOnline(false);
+        var (vm, service, _, _, _) = CreateVm();
+        vm.SolutionPath = @"C:\Solutions\demo.sol";
+        await vm.LoadSolutionCommand.ExecuteAsync(null);
 
-        vm.OnNavigatedTo();
+        await vm.CloseSolutionCommand.ExecuteAsync(null);
 
-        Assert.False(vm.IsOnline);
+        Assert.False(vm.IsSolutionLoaded);
+        Assert.Empty(vm.Procedures);
+        Assert.Null(vm.SelectedProcedure);
+        Assert.Contains("clearDisplay", service.ViewCommands);
     }
 
     [Fact]
-    public void 渲染控件就绪通知_更新渲染状态文案()
+    public async Task 视图命令_经桥接服务下发到面板进程()
     {
-        var (vm, _, errors) = Create();
+        var (vm, service, _, _, _) = CreateVm();
+        vm.SolutionPath = @"C:\Solutions\demo.sol";
+        await vm.LoadSolutionCommand.ExecuteAsync(null);
+        service.ViewCommands.Clear();
 
-        vm.ReportRenderReady("VMRender 渲染控件已就绪");
+        await vm.ZoomInCommand.ExecuteAsync(null);
+        await vm.ZoomOutCommand.ExecuteAsync(null);
+        await vm.ResetViewCommand.ExecuteAsync(null);
+        await vm.ClearDisplayCommand.ExecuteAsync(null);
 
-        Assert.Equal("VMRender 渲染控件已就绪", vm.RenderStatusText);
-        Assert.Empty(errors.Collected);
+        Assert.Equal(["zoomIn", "zoomOut", "resetView", "clearDisplay"], service.ViewCommands);
     }
 
     [Fact]
-    public void 渲染控件失败通知_进错误链4020且更新状态文案()
+    public void 渲染嵌入失败_展示降级错误并走4020错误链与VM日志()
     {
-        var (vm, _, errors) = Create();
-        var ex = new InvalidOperationException("未检测到加密狗");
+        var (vm, _, _, logger, errors) = CreateVm();
 
-        vm.ReportRenderFailed("渲染控件初始化失败：未检测到加密狗", ex);
+        vm.ReportRenderControlInitError("嵌入视觉面板画面失败", new InvalidOperationException("句柄无效"));
 
-        Assert.Single(errors.Collected);
-        Assert.Equal(ErrorCodes.VisionConnectFailed, errors.Collected[0].Code);
-        Assert.Contains("未检测到加密狗", vm.RenderStatusText);
+        Assert.True(vm.HasRenderError);
+        Assert.Contains("句柄无效", vm.RenderErrorMessage);
+        Assert.Equal(VisionStatusLevel.Error, vm.StatusLevel);
+        Assert.Contains(logger.Entries, e => e.Level == HikVisionLogLevel.Error && e.Content.Contains("句柄无效"));
+        Assert.Contains(errors.Collected, c => c.Code == ErrorCodes.VisionConnectFailed);
     }
 }

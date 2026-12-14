@@ -102,7 +102,6 @@ public sealed class DbInitializer
             SampleID         TEXT PRIMARY KEY,
             SampleType       TEXT NOT NULL DEFAULT 'Production' CHECK (SampleType = 'Production'),
             AlloyType        TEXT,
-            RackPosition     TEXT,
             AssociatedMethod TEXT,
             Diameter         REAL,
             Status           TEXT NOT NULL DEFAULT 'PendingAnalysis' CHECK (Status IN ('PendingAnalysis','Completed')),
@@ -231,6 +230,8 @@ public sealed class DbInitializer
         DropLegacyCoefficientTableIfAny(conn);
         // 存量库移除样品名称字段（须在事务外：legacy_alter_table PRAGMA 事务内不生效）
         DropSampleNameColumnIfPresent(conn);
+        // 生产样货架列删除（须在事务外：DROP 父表会触发外键级联清空 Analysis_Result，需临时关闭外键）
+        MigrateDropProductionRackColumn(conn);
         // Analysis_Result 旧结构（MeasuredConc/CorrectedConc 单浓度列）重建为元素级最终浓度列（事务外，原因同上）
         RebuildAnalysisResultIfLegacy(conn);
         // 存量"元素双存"结构（Measured_*/Corrected_* 20 列）迁移为仅最终浓度列（协议 v1.3 起仪器只输出
@@ -328,17 +329,6 @@ public sealed class DbInitializer
         }
         // 生产样档案独立建表后，清理存量库 SCT_Sample 中的生产样行（先删子表引用再删本体，生产样数据由 Production_Sample 提供）
         PurgeProductionFromSctSample(conn, tx);
-        // 生产样架位归 P 编号空间（幂等）：存量库生产样残留的 SCT 货架码（A01–E05）一律清空释放，
-        // 生产样与 SCT 样货架互不占用，E 排等 SCT 架位全部还给标样库
-        using (var releaseSctRack = conn.CreateCommand())
-        {
-            releaseSctRack.Transaction = tx;
-            releaseSctRack.CommandText = """
-                UPDATE Production_Sample SET RackPosition = NULL
-                WHERE RackPosition IS NOT NULL AND RackPosition GLOB '[A-E][0-9][0-9]'
-                """;
-            releaseSctRack.ExecuteNonQuery();
-        }
         // 校正系数版本化修复（幂等，须在建唯一索引前执行）：
         // ① 历史库无版本唯一约束时种子数据可能重复播种，先按（方法,元素,版本,来源）去重，保留最小 CoeffID
         //   （来源参与唯一性：同方法/元素/版本允许标准样与控样两套系数并存）；
@@ -501,6 +491,69 @@ public sealed class DbInitializer
             cmd.CommandText = sql;
             cmd.ExecuteNonQuery();
         }
+    }
+
+    /// <summary>生产样货架列删除迁移（幂等）：生产样不再绑定架位（编号自动生成、RackPosition 恒空），
+    /// 旧表含 RackPosition 列时重建表去除；约束按新基线 DDL 固定。
+    /// 须在事务外执行并临时关闭外键——DROP 父表 Production_Sample 会触发外键级联清空 Analysis_Result。</summary>
+    private static void MigrateDropProductionRackColumn(DbConnection conn)
+    {
+        string ddl;
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'Production_Sample';";
+            ddl = cmd.ExecuteScalar() as string ?? string.Empty;
+        }
+        if (string.IsNullOrEmpty(ddl) || !ddl.Contains("RackPosition", StringComparison.Ordinal))
+        {
+            return;     // 新表（无该列）或表不存在：无需迁移
+        }
+
+        SetForeignKeys(conn, enabled: false);
+        try
+        {
+            var statements = new[]
+            {
+                """
+                CREATE TABLE Production_Sample_new (
+                    SampleID         TEXT PRIMARY KEY,
+                    SampleType       TEXT NOT NULL DEFAULT 'Production' CHECK (SampleType = 'Production'),
+                    AlloyType        TEXT,
+                    AssociatedMethod TEXT,
+                    Status           TEXT NOT NULL DEFAULT 'PendingAnalysis' CHECK (Status IN ('PendingAnalysis','Completed')),
+                    CreatedTime      TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                    Remark           TEXT,
+                    FailureReason    TEXT
+                );
+                """,
+                """
+                INSERT INTO Production_Sample_new (SampleID, SampleType, AlloyType, AssociatedMethod,
+                    Status, CreatedTime, Remark, FailureReason)
+                SELECT SampleID, SampleType, AlloyType, AssociatedMethod, Status, CreatedTime, Remark, FailureReason
+                FROM Production_Sample;
+                """,
+                "DROP TABLE Production_Sample;",
+                "ALTER TABLE Production_Sample_new RENAME TO Production_Sample;",
+            };
+            foreach (var sql in statements)
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = sql;
+                cmd.ExecuteNonQuery();
+            }
+        }
+        finally
+        {
+            SetForeignKeys(conn, enabled: true);
+        }
+    }
+
+    /// <summary>开关外键约束（PRAGMA foreign_keys 仅在事务外生效，调用方须保证当前无活动事务）。</summary>
+    private static void SetForeignKeys(DbConnection conn, bool enabled)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"PRAGMA foreign_keys={(enabled ? "ON" : "OFF")};";
+        cmd.ExecuteNonQuery();
     }
 
     /// <summary>存量库移除样品名称字段迁移（幂等）：SampleName 与编号语义重复，彻底移除——

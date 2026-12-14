@@ -43,9 +43,8 @@ public sealed class SamplesRegisterDialogTests
         vm.OpenSampleRegisterCommand.Execute(null);
 
         var form = dialogs.RegisterForms.Single();
-        // SCT 样 A01 已占用 → 可用架位不含 A01；生产样 P 空间全空闲
+        // SCT 样 A01 已占用 → 可用架位不含 A01；生产样不绑定架位，仅 SCT 样加载架位
         Assert.DoesNotContain("A01", form.SctRackPositions);
-        Assert.Equal(25, form.ProductionRackPositions.Count);   // P01–P25 全空闲
     }
 
     [Fact]

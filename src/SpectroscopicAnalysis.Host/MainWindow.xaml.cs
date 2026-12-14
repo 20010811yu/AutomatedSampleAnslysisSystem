@@ -77,10 +77,10 @@ public partial class MainWindow : Window
         SamplesViewModel => new SamplesPage(),
         SctViewModel => new SctPage(),
         CoefficientsViewModel => new CoefficientsPage(),
+        VisionViewModel => new VisionPage(),
         DebugViewModel => new DebugPage(),
         SpectrometerDebugViewModel => new SpectrometerDebugPage(),
         SettingsViewModel => new SettingsPage(),
-        VisionViewModel => new VisionPage(),
         _ => throw new ArgumentException($"未登记的页面 ViewModel：{viewModel.GetType().Name}"),
     };
 }

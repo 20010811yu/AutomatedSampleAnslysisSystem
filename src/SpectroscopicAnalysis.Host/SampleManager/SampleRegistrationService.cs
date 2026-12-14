@@ -14,6 +14,9 @@ public sealed class SampleRegistrationService : ISampleRegistrationService
     /// <summary>兼任孪生档案编号后缀（检查样 HC-01 → 孪生 HC-01-T）。</summary>
     private const string TwinIdSuffix = "-T";
 
+    /// <summary>生产样自动编号前缀（SP-YYYYMMDD-NNN，按日递增）。</summary>
+    private static string ProductionIdPrefix => $"SP-{DateTime.Now:yyyyMMdd}-";
+
     private readonly ISctSampleRepository _samples;
     private readonly IProductionSampleRepository _production;
     private readonly ISctCertifiedValueRepository _certifiedValues;
@@ -50,7 +53,7 @@ public sealed class SampleRegistrationService : ISampleRegistrationService
 
         var type = form.SampleType;
         var sample = type == SampleType.Production ? null : BuildSample(form);
-        var productionSample = type == SampleType.Production ? BuildProductionSample(form) : null;
+        var productionSamples = new List<ProductionSample>();
         // 检查样兼任控样：同批构造 TypeStd 孪生档案（编号 -T 后缀、同架位、同牌号、互指 PairSampleId）
         SctSample? twinSample = null;
         if (sample is not null && type == SampleType.Control && form.RegisterAsTypeStdTwin)
@@ -81,22 +84,19 @@ public sealed class SampleRegistrationService : ISampleRegistrationService
         var dupError = await Task.Run(() =>
         {
             var errors = new List<string>();
-            if (productionSample is not null)
+            if (type == SampleType.Production)
             {
-                if (_production.GetAll().FirstOrDefault(p =>
-                        string.Equals(p.SampleId, productionSample.SampleId, StringComparison.Ordinal)) is not null)
+                // 生产样编号自动生成：SP-YYYYMMDD-NNN 按日递增（读库取当日最大序号 +1 起连续编号，天然不重复）；
+                // 数量 N 一次构造 N 个；不再绑定架位（RackPosition 留空），无编号/架位查重
+                var prefix = ProductionIdPrefix;
+                var maxSeq = _production.GetAll()
+                    .Where(p => p.SampleId.StartsWith(prefix, StringComparison.Ordinal))
+                    .Select(p => int.TryParse(p.SampleId.AsSpan(prefix.Length), out var n) ? n : 0)
+                    .DefaultIfEmpty(0).Max();
+                var quantity = int.Parse(form.Quantity);
+                for (var i = 1; i <= quantity; i++)
                 {
-                    errors.Add($"样品编号已存在：{productionSample.SampleId}");
-                }
-                // 架位占用查重（生产样独立 P01–P25 编号空间；防御性同时查 SCT 表与生产样表）
-                var sctOccupant = _samples.GetAll().FirstOrDefault(s =>
-                    string.Equals(s.RackPosition?.Trim(), productionSample.RackPosition, StringComparison.Ordinal));
-                var prodOccupant = _production.GetAll().FirstOrDefault(p =>
-                    string.Equals(p.RackPosition?.Trim(), productionSample.RackPosition, StringComparison.Ordinal));
-                var occupant = sctOccupant is not null ? sctOccupant.SampleId : prodOccupant?.SampleId;
-                if (occupant is not null)
-                {
-                    errors.Add($"货架位置已占用：{productionSample.RackPosition}（现有样品 {occupant}）");
+                    productionSamples.Add(BuildProductionSample(form, $"{prefix}{maxSeq + i:000}"));
                 }
             }
             else if (sample is not null)
@@ -127,9 +127,15 @@ public sealed class SampleRegistrationService : ISampleRegistrationService
 
         try
         {
-            if (productionSample is not null)
+            if (productionSamples.Count > 0)
             {
-                await Task.Run(() => _production.Insert(productionSample));
+                await Task.Run(() =>
+                {
+                    foreach (var productionSample in productionSamples)
+                    {
+                        _production.Insert(productionSample);
+                    }
+                });
             }
             else
             {
@@ -150,7 +156,9 @@ public sealed class SampleRegistrationService : ISampleRegistrationService
         }
         catch (Microsoft.Data.Sqlite.SqliteException ex)
         {
-            _errors.Collect(ErrorCodes.SampleInsertFailed, "样品入库写库失败", form.SampleId.Trim(), ex);
+            // 生产样编号为自动生成，错误留痕取本批首个编号；其余类型取表单编号
+            _errors.Collect(ErrorCodes.SampleInsertFailed, "样品入库写库失败",
+                productionSamples.Count > 0 ? productionSamples[0].SampleId : form.SampleId.Trim(), ex);
             return $"入库失败：{ex.Message}";
         }
 
@@ -165,7 +173,7 @@ public sealed class SampleRegistrationService : ISampleRegistrationService
         }
         else
         {
-            taskType = productionSample is not null
+            taskType = productionSamples.Count > 0
                 ? SctTaskType.Production
                 : type switch
                 {
@@ -176,10 +184,25 @@ public sealed class SampleRegistrationService : ISampleRegistrationService
                 };
             reason = "样品注册自动入队";
         }
-        _engine.SubmitTask(taskType, form.SampleId.Trim(), reason);
+        // 生产样编号为自动生成：逐个入队；日志一条记录（数量 >1 时含编号范围）。其余类型取表单编号
+        if (productionSamples.Count > 0)
+        {
+            foreach (var productionSample in productionSamples)
+            {
+                _engine.SubmitTask(taskType, productionSample.SampleId, reason);
+            }
+            var firstId = productionSamples[0].SampleId;
+            var summary = productionSamples.Count == 1
+                ? firstId
+                : $"{firstId}~{productionSamples[^1].SampleId}（共 {productionSamples.Count} 个）";
+            _systemLog.Log("UI操作", $"样品注册：{summary}（{form.SampleType}）");
+            return null;
+        }
+        var registeredId = form.SampleId.Trim();
+        _engine.SubmitTask(taskType, registeredId, reason);
         _systemLog.Log("UI操作", twinSample is null
-            ? $"样品注册：{form.SampleId.Trim()}（{form.SampleType}）"
-            : $"样品注册：{form.SampleId.Trim()}（{form.SampleType}，兼任控样，孪生档案 {twinSample.SampleId}）");
+            ? $"样品注册：{registeredId}（{form.SampleType}）"
+            : $"样品注册：{registeredId}（{form.SampleType}，兼任控样，孪生档案 {twinSample.SampleId}）");
         return null;
     }
 
@@ -187,7 +210,8 @@ public sealed class SampleRegistrationService : ISampleRegistrationService
     private static string? ValidateForm(SampleRegisterForm form, out List<SctCertifiedValue> certifiedValues)
     {
         certifiedValues = new List<SctCertifiedValue>();
-        if (string.IsNullOrWhiteSpace(form.SampleId))
+        // 样品编号：生产样由服务端自动生成（SP-YYYYMMDD-NNN）免填；其余类型仍必填
+        if (form.SampleType != SampleType.Production && string.IsNullOrWhiteSpace(form.SampleId))
         {
             return "样品编号不能为空";
         }
@@ -203,21 +227,16 @@ public sealed class SampleRegistrationService : ISampleRegistrationService
         }
         if (form.SampleType == SampleType.Production)
         {
-            // 生产样：编号 + 分析方法 + 牌号（合成 AlloyType）+ 架位（必填，注册即确定分析样货架位置）
+            // 生产样：分析方法 + 牌号（合成 AlloyType）必填；编号自动生成、不再绑定架位；数量 ≥1（一次注册 N 个）
             if (string.IsNullOrWhiteSpace(form.AnalysisMethod))
             {
                 return "请选择分析方法";
             }
-            var alloyError = ValidateAlloyGrade(form.AlloyType, requireSpecificRawGrade: false);
-            if (alloyError is not null)
+            if (!int.TryParse(form.Quantity, out var quantity) || quantity < 1)
             {
-                return alloyError;
+                return "数量必须为不小于 1 的整数";
             }
-            if (string.IsNullOrWhiteSpace(form.RackPosition))
-            {
-                return "样品架位置不能为空";
-            }
-            return null;
+            return ValidateAlloyGrade(form.AlloyType, requireSpecificRawGrade: false);
         }
 
         // 标准样/检查样/控样：架位 + 使用次数（初始厚度非必填：未填则注册后强制先测高）
@@ -342,14 +361,14 @@ public sealed class SampleRegistrationService : ISampleRegistrationService
         return null;
     }
 
-    /// <summary>生产样注册：按表单构造 ProductionSample（写 Production_Sample，无厚度/使用次数字段）。</summary>
-    private static ProductionSample BuildProductionSample(SampleRegisterForm form) => new()
+    /// <summary>生产样注册：按表单构造 ProductionSample（写 Production_Sample，无厚度/使用次数/架位字段）。
+    /// 编号由服务端自动生成传入；生产样不绑定架位（Production_Sample 无货架列）。</summary>
+    private static ProductionSample BuildProductionSample(SampleRegisterForm form, string sampleId) => new()
     {
-        SampleId = form.SampleId.Trim(),
+        SampleId = sampleId,
         SampleType = SampleType.Production,
         AlloyType = form.AlloyType!.Trim(),             // 校验已确保非空
         AssociatedMethod = form.AnalysisMethod!.Trim(), // 校验已确保非空
-        RackPosition = form.RackPosition?.Trim(),       // 校验已确保非空
         Diameter = double.Parse(form.Diameter.Trim()),  // 校验已确保 > 0
         Status = ProductionStatus.Pending,
         CreatedTime = DateTime.Now,

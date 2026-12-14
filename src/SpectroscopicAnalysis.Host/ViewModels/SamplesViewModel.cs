@@ -49,7 +49,6 @@ public sealed class ProductionRowItem
 {
     public required string SampleId { get; init; }
     public string? AlloyType { get; init; }
-    public string? RackPosition { get; init; }
     public required string MethodText { get; init; }
     /// <summary>样品直径展示（mm，空值显示 "—"）。</summary>
     public string DiameterText { get; init; } = "—";
@@ -934,7 +933,7 @@ public sealed partial class SamplesViewModel : ObservableObject, IPageLifecycle
         TypeDisplay = "生产样",
         AlloyTypeText = p.AlloyType ?? "—",
         ActiveText = "启用",
-        RackPositionText = p.RackPosition ?? "—",
+        RackPositionText = "—",     // 生产样无架位（详情面板架位行仅 SCT 样显示）
         MethodText = p.MethodText,
         DiameterText = p.DiameterText,
         ThicknessText = "—",
@@ -1024,11 +1023,8 @@ public sealed partial class SamplesViewModel : ObservableObject, IPageLifecycle
             }
         });
 
-        // 注册前加载当前可用（空闲）架位：SCT 样用 A01–E05，生产样用独立 P01–P25 编号空间（下拉随类型切换）
-        form.SctRackPositions = SampleManager.RackDirectory.AvailablePositions(
-            _samples.GetAll(), _production.GetAll());
-        form.ProductionRackPositions = SampleManager.RackDirectory.ProductionAvailablePositions(
-            _production.GetAll());
+        // 注册前加载 SCT 样当前可用（空闲）架位 A01–E05（生产样不绑定架位，编号由系统自动生成）
+        form.SctRackPositions = SampleManager.RackDirectory.AvailablePositions(_samples.GetAll());
 
         if (_dialogs.ShowSampleRegister(form))
         {
@@ -1373,7 +1369,6 @@ public sealed partial class SamplesViewModel : ObservableObject, IPageLifecycle
     {
         SampleId = p.SampleId,
         AlloyType = p.AlloyType,
-        RackPosition = p.RackPosition,
         MethodText = p.AssociatedMethod ?? "—",
         DiameterText = FormatDiameter(p.Diameter),
         Status = p.Status,

@@ -159,8 +159,7 @@ public sealed class SampleRegisterFormViewModelTests
         vm.SampleId = "P-2";
                 vm.AnalysisMethod = "GB/T 7999-A";
         vm.SelectedGrade = "3003";   // 生产样牌号必选（合成 AlloyType="纯铝-3003"）
-        vm.RackPosition = "C-01";   // 生产样架位必选
-        vm.Diameter = "50";          // 样品直径必填（mm）
+        vm.Diameter = "50";
 
         await vm.ConfirmCommand.ExecuteAsync(null);
 
@@ -194,8 +193,7 @@ public sealed class SampleRegisterFormViewModelTests
         vm.SampleId = "P-3";
                 vm.AnalysisMethod = "GB/T 7999-A";
         vm.SelectedGrade = "3003";   // 生产样牌号必选（合成 AlloyType="纯铝-3003"）
-        vm.RackPosition = "C-01";   // 生产样架位必选
-        vm.Diameter = "50";          // 样品直径必填（mm）
+        vm.Diameter = "50";
         await vm.ConfirmCommand.ExecuteAsync(null);     // 成功 → Confirmed=true 通知
         vm.CancelCommand.Execute(null);                 // 取消 → Confirmed=false 通知
 
@@ -218,7 +216,6 @@ public sealed class SampleRegisterFormViewModelTests
         // 不选具体牌号即可通过生产样表单校验
         vm.SampleId = "P-RAW-1";
         vm.AnalysisMethod = "GB/T 7999-A";
-        vm.RackPosition = "P01";
         vm.Diameter = "50";
         var validate = vm.GetType().GetMethod("ValidateFields", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
         Assert.True((bool)validate.Invoke(vm, null)!);
@@ -236,7 +233,6 @@ public sealed class SampleRegisterFormViewModelTests
         // 未选牌号：字段级校验失败并提示选择牌号
         vm.SampleId = "P-1";
                 vm.AnalysisMethod = "GB/T 7999-A";
-        vm.RackPosition = "C-01";
         var validate = vm.GetType().GetMethod("ValidateFields", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
         Assert.False((bool)validate.Invoke(vm, null)!);
         Assert.Equal("请选择牌号", vm.AlloyTypeError);
@@ -275,17 +271,13 @@ public sealed class SampleRegisterFormViewModelTests
     }
 
     [Fact]
-    public void 货架已满提示_生产样P空间全占用时红字提示()
+    public void 货架已满提示_生产样不绑定架位恒无提示()
     {
         var vm = new SampleRegisterFormViewModel(_ => Task.FromResult<string?>(null));
-        Assert.Null(vm.RackFullHint);   // 默认全空闲无提示
 
-        vm.ProductionRackPositions = [];
-        Assert.Equal("生产样货架已满（P01–P25 全部占用），请先清理架位后再注册", vm.RackFullHint);
-
-        // 切到 SCT 样后按 SCT 货架判定，不受生产样 P 空间影响
-        vm.SampleType = SpectroscopicAnalysis.Host.Data.Models.SampleType.Control;
+        // 生产样不再绑定架位（编号自动生成），货架已满提示恒为 null
         Assert.Null(vm.RackFullHint);
+        Assert.Equal(string.Empty, vm.SampleId);    // 生产样编号免填，切换后清空残留输入
     }
 
     [Fact]

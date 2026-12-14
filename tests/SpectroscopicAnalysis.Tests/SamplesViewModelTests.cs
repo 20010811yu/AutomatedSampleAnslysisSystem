@@ -144,6 +144,15 @@ internal sealed class FakeDialogService : IDialogService
         OnCertifiedValueShown?.Invoke(form).GetAwaiter().GetResult();
         return form.Confirmed;
     }
+
+    /// <summary>文件选择对话框预设返回路径（null = 用户取消）。</summary>
+    public string? OpenFileResult { get; set; }
+
+    public string? OpenFile(string title, string filter, string? initialDirectory = null)
+    {
+        Messages.Add($"OpenFile|{title}|{filter}");
+        return OpenFileResult;
+    }
 }
 
 /// <summary>Fake 判定标准仓储（内存列表，供样品档案判定标准表测试用）。</summary>
@@ -413,14 +422,12 @@ public sealed class SamplesViewModelTests
         var prodRepo = new FakeProductionSampleRepository();
         prodRepo.Store.Add(new ProductionSample
         {
-            SampleId = "PRD-DIA", AlloyType = "纯铝", RackPosition = "P01",
-            AssociatedMethod = "GB/T 7999-A",
+            SampleId = "PRD-DIA", AlloyType = "纯铝", AssociatedMethod = "GB/T 7999-A",
             Diameter = 45.0, Status = ProductionStatus.Pending, CreatedTime = DateTime.Today,
         });
         prodRepo.Store.Add(new ProductionSample
         {
-            SampleId = "PRD-NODIA", AlloyType = "纯铝", RackPosition = "P02",
-            AssociatedMethod = "GB/T 7999-A",
+            SampleId = "PRD-NODIA", AlloyType = "纯铝", AssociatedMethod = "GB/T 7999-A",
             Diameter = null, Status = ProductionStatus.Pending, CreatedTime = DateTime.Today,
         });
 

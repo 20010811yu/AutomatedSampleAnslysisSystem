@@ -59,8 +59,7 @@ public sealed class ProductionMonitorViewModelTests
             form.SampleId = "P-100";
                         form.AnalysisMethod = "GB/T 7999-A";
             form.SelectedGrade = "3003";   // 生产样牌号必选（合成 AlloyType）
-            form.RackPosition = "C-01";   // 生产样架位必选
-            form.Diameter = "50";          // 样品直径必填（mm）
+            form.Diameter = "50";
             await form.ConfirmCommand.ExecuteAsync(null);
         };
 
@@ -87,8 +86,7 @@ public sealed class ProductionMonitorViewModelTests
         form.SampleId = "P-ERR";
                 form.AnalysisMethod = "GB/T 7999-A";
         form.SelectedGrade = "3003";   // 生产样牌号必选（合成 AlloyType）
-        form.RackPosition = "C-01";   // 生产样架位必选
-        form.Diameter = "50";          // 样品直径必填（mm）
+        form.Diameter = "50";
         await form.ConfirmCommand.ExecuteAsync(null);
 
         Assert.False(form.Confirmed);

@@ -22,7 +22,6 @@ public sealed class ProductionSample
     public string SampleId { get; set; } = string.Empty;
     public string SampleType { get; set; } = "Production";
     public string? AlloyType { get; set; }
-    public string? RackPosition { get; set; }
     public string? AssociatedMethod { get; set; }
     /// <summary>样品直径（mm；表级可空兼容存量数据，注册表单必填 > 0）。</summary>
     public double? Diameter { get; set; }

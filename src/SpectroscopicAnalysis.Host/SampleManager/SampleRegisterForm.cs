@@ -21,6 +21,9 @@ public sealed class SampleRegisterForm
     /// <summary>检查样兼任控样（true 时同事务创建 TypeStd 孪生档案：编号 -T 后缀、同架位、互指 PairSampleId）。</summary>
     public bool RegisterAsTypeStdTwin { get; set; }
 
+    /// <summary>注册数量文本（仅生产样使用；≥1 整数，默认 1，一次自动注册 N 个、编号连续自动生成）。</summary>
+    public string Quantity { get; set; } = "1";
+
     /// <summary>货架位置（SCT 样必填，全库唯一）。</summary>
     public string? RackPosition { get; set; }
 

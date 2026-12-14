@@ -294,20 +294,8 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
             sctOccupancy.TryAdd(s.RackPosition, (s.SampleId, state, text));
         }
 
-        // 分析样货架：生产样按状态机展示——待分析=黄、已完成=绿（生产样无 Status 细分状态）
+        // 分析样货架：生产样不再绑定架位（Production_Sample 无货架列），示意恒为空位
         var prodOccupancy = new Dictionary<string, (string SampleId, string State, string StateText)>();
-        foreach (var p in _production.GetAll())
-        {
-            if (string.IsNullOrEmpty(p.RackPosition))
-            {
-                continue;
-            }
-
-            var (state, text) = p.Status == ProductionStatus.Completed
-                ? (RackSlotItem.StateCompleted, "已完成")
-                : (RackSlotItem.StatePending, "待分析");
-            prodOccupancy.TryAdd(p.RackPosition, (p.SampleId, state, text));
-        }
 
         var sctRows = BuildRackRows(sctOccupancy, RackRowLabels, (label, col) => $"{label}{col:00}", out var sctOutOfRange);
         var prodRows = BuildRackRows(prodOccupancy, ProdRackRowLabels, (label, col) => $"P{((int.Parse(label) - 1) * RackColumnsCount + col):00}", out var prodOutOfRange);

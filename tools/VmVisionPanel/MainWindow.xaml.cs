@@ -1,0 +1,466 @@
+using System;
+using System.IO;
+using System.IO.Pipes;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Interop;
+using VM.Core;
+using VM.PlatformSDKCS;
+
+namespace VmVisionPanel;
+
+/// <summary>
+/// 视觉面板主窗口：承载 VmRenderControl，经命名管道接收宿主（.NET 10 上位机）JSON 命令，
+/// 所有 VisionMaster SDK 调用在本窗口 STA 线程顺序执行（与官方示例一致的线程模型）。
+/// </summary>
+public partial class MainWindow : Window
+{
+    private string _pipeName = string.Empty;
+    private NamedPipeClientStream? _pipe;
+    private StreamReader? _reader;
+    private StreamWriter? _writer;
+    private readonly SemaphoreSlim _writeLock = new(1, 1);
+    private CancellationTokenSource? _linkCts;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        SourceInitialized += (_, _) => StartLink();
+        Closed += (_, _) => CleanupVm();
+    }
+
+    /// <summary>解析命令行（--pipe 名称 --ppid 宿主进程号）并建立管道链路。</summary>
+    private void StartLink()
+    {
+        var args = Environment.GetCommandLineArgs();
+        for (var i = 0; i < args.Length - 1; i++)
+        {
+            if (string.Equals(args[i], "--pipe", StringComparison.OrdinalIgnoreCase))
+            {
+                _pipeName = args[i + 1];
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(_pipeName))
+        {
+            Application.Current.Shutdown(1);
+            return;
+        }
+
+        var hwnd = new WindowInteropHelper(this).Handle;
+        _ = Task.Run(() => LinkLoopAsync(hwnd));
+        _ = Task.Run(ParentWatchLoopAsync);
+    }
+
+    /// <summary>连接宿主管道并循环处理命令（断开即退出进程，由宿主负责生命周期）。</summary>
+    private async Task LinkLoopAsync(IntPtr hwnd)
+    {
+        try
+        {
+            _pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            // 宿主先创建服务端再拉起本进程，正常应立即连上；保留短重试以规避时序抖动
+            for (var attempt = 0; attempt < 10 && !_pipe.IsConnected; attempt++)
+            {
+                try
+                {
+                    await _pipe.ConnectAsync(1000);
+                }
+                catch (TimeoutException)
+                {
+                    // 服务端尚未就绪，短暂等待后重试
+                }
+            }
+
+            if (!_pipe.IsConnected)
+            {
+                Application.Current.Shutdown(2);
+                return;
+            }
+
+            _reader = new StreamReader(_pipe, Encoding.UTF8);
+            _writer = new StreamWriter(_pipe, Encoding.UTF8) { AutoFlush = true };
+            _linkCts = new CancellationTokenSource();
+
+            await SendAsync(new { ev = "ready", hwnd = hwnd.ToInt64() });
+
+            while (!_linkCts.IsCancellationRequested)
+            {
+                var line = await _reader.ReadLineAsync();
+                if (line is null)
+                {
+                    break;
+                }
+
+                try
+                {
+                    await Dispatcher.InvokeAsync(() => HandleCommand(line));
+                }
+                catch (Exception ex)
+                {
+                    await SendAsync(new { ev = "error", message = "命令处理异常：" + ex.Message });
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // 管道链路异常：宿主已退出/关闭，面板随宿主退出
+        }
+        finally
+        {
+            try
+            {
+                await Dispatcher.InvokeAsync(() => Application.Current.Shutdown(0));
+            }
+            catch
+            {
+                // 调度器已关闭时的正常路径，忽略
+            }
+        }
+    }
+
+    /// <summary>宿主进程退出监控：宿主消失后面板自行退出，避免残留进程。</summary>
+    private async Task ParentWatchLoopAsync()
+    {
+        var ppid = 0;
+        var args = Environment.GetCommandLineArgs();
+        for (var i = 0; i < args.Length - 1; i++)
+        {
+            if (string.Equals(args[i], "--ppid", StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(args[i + 1], out var parsed))
+            {
+                ppid = parsed;
+            }
+        }
+
+        if (ppid <= 0)
+        {
+            return;
+        }
+
+        while (true)
+        {
+            await Task.Delay(2000);
+            try
+            {
+                using var p = System.Diagnostics.Process.GetProcessById(ppid);
+                if (p.HasExited)
+                {
+                    break;
+                }
+            }
+            catch (ArgumentException)
+            {
+                // GetProcessById 抛出即宿主进程已不存在
+                break;
+            }
+        }
+
+        Environment.Exit(0);
+    }
+
+    /// <summary>分发宿主命令（在面板 UI/STA 线程执行，VM SDK 调用串行化）。</summary>
+    private async void HandleCommand(string line)
+    {
+        var msg = PanelProtocol.Parse(line);
+        if (msg is null)
+        {
+            return;
+        }
+
+        switch (msg.Cmd)
+        {
+            case "load":
+                await HandleLoadAsync(msg.Str("path"), msg.Str("password"));
+                break;
+            case "closeSolution":
+                await HandleCloseAsync();
+                break;
+            case "bind":
+                HandleBind(msg.Str("procedure"));
+                break;
+            case "runOnce":
+                await HandleRunOnceAsync(msg.Str("procedure"));
+                break;
+            case "startContinuous":
+                await HandleStartContinuousAsync(msg.Str("procedure"));
+                break;
+            case "stopContinuous":
+                await HandleStopContinuousAsync();
+                break;
+            case "zoomIn":
+                SafeView(() => Render.EnlargeView());
+                break;
+            case "zoomOut":
+                SafeView(() => Render.ShrinkView());
+                break;
+            case "resetView":
+                SafeView(() => Render.InitViewSize());
+                break;
+            case "clearDisplay":
+                SafeView(() => Render.ClearDisplayView());
+                break;
+            case "exit":
+                Application.Current.Shutdown(0);
+                break;
+        }
+    }
+
+    private async Task HandleLoadAsync(string? path, string? password)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            await SendAsync(new { ev = "loadResult", ok = false, message = "视觉方案文件不存在：" + path });
+            return;
+        }
+
+        try
+        {
+            // 与官方示例一致：STA UI 线程直接调用；重复加载前先关闭旧方案
+            if (_solutionLoaded)
+            {
+                HandleStopContinuous();
+                VmSolution.Instance.CloseSolution();
+                _solutionLoaded = false;
+            }
+
+            VmSolution.Load(path, password ?? string.Empty);
+            _solutionLoaded = true;
+
+            var names = new System.Collections.Generic.List<string>();
+            var list = VmSolution.Instance.GetAllProcedureList();
+            for (var i = 0; i < list.nNum; i++)
+            {
+                var name = list.astProcessInfo[i].strProcessName;
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    names.Add(name);
+                }
+            }
+
+            VmSolution.Instance.DisableModulesCallback();
+            await SendAsync(new { ev = "loaded", ok = true, message = "方案加载成功", path, procedures = names });
+        }
+        catch (Exception ex)
+        {
+            _solutionLoaded = false;
+            await SendAsync(new { ev = "loadResult", ok = false, message = Describe(ex) });
+        }
+    }
+
+    private async Task HandleCloseAsync()
+    {
+        try
+        {
+            if (_solutionLoaded)
+            {
+                HandleStopContinuous();
+                Render.ModuleSource = null;
+                Render.ClearDisplayView();
+                VmSolution.Instance.CloseSolution();
+                _solutionLoaded = false;
+            }
+
+            await SendAsync(new { ev = "closeResult", ok = true, message = "方案已关闭" });
+        }
+        catch (Exception ex)
+        {
+            await SendAsync(new { ev = "closeResult", ok = false, message = Describe(ex) });
+        }
+    }
+
+    private void HandleBind(string? procedure)
+    {
+        try
+        {
+            if (!_solutionLoaded)
+            {
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(procedure))
+            {
+                Render.ModuleSource = null;
+                Render.ClearDisplayView();
+                return;
+            }
+
+            if (VmSolution.Instance[procedure] is VMControls.Interface.IVmModule module)
+            {
+                Render.ModuleSource = module;
+                Render.InitViewSize();
+            }
+        }
+        catch (Exception ex)
+        {
+            _ = SendAsync(new { ev = "error", message = "绑定流程渲染源失败：" + Describe(ex) });
+        }
+    }
+
+    private async Task HandleRunOnceAsync(string? procedure)
+    {
+        if (!_solutionLoaded)
+        {
+            await SendAsync(new { ev = "runOnceResult", ok = false, message = "尚未加载视觉方案" });
+            return;
+        }
+
+        try
+        {
+            if (VmSolution.Instance[procedure] is VmProcedure proc)
+            {
+                proc.Run();
+                await SendAsync(new { ev = "runOnceResult", ok = true, message = $"流程「{procedure}」单次执行完成" });
+            }
+            else
+            {
+                await SendAsync(new { ev = "runOnceResult", ok = false, message = $"未找到流程「{procedure}」" });
+            }
+        }
+        catch (Exception ex)
+        {
+            await SendAsync(new { ev = "runOnceResult", ok = false, message = Describe(ex) });
+        }
+    }
+
+    private async Task HandleStartContinuousAsync(string? procedure)
+    {
+        if (!_solutionLoaded)
+        {
+            await SendAsync(new { ev = "continuousState", running = false, message = "尚未加载视觉方案" });
+            return;
+        }
+
+        try
+        {
+            HandleStopContinuous();
+            if (VmSolution.Instance[procedure] is VmProcedure proc)
+            {
+                proc.ContinuousRunEnable = true;
+                _continuousProcedure = procedure;
+                await SendAsync(new { ev = "continuousState", running = true, procedure, message = "连续采图已启动" });
+            }
+            else
+            {
+                await SendAsync(new { ev = "continuousState", running = false, message = $"未找到流程「{procedure}」" });
+            }
+        }
+        catch (Exception ex)
+        {
+            await SendAsync(new { ev = "continuousState", running = false, message = Describe(ex) });
+        }
+    }
+
+    private async Task HandleStopContinuousAsync()
+    {
+        HandleStopContinuous();
+        await SendAsync(new { ev = "continuousState", running = false, message = "连续采图已停止" });
+    }
+
+    private void HandleStopContinuous()
+    {
+        if (string.IsNullOrWhiteSpace(_continuousProcedure))
+        {
+            return;
+        }
+
+        try
+        {
+            if (VmSolution.Instance[_continuousProcedure] is VmProcedure proc)
+            {
+                proc.ContinuousRunEnable = false;
+            }
+        }
+        catch (Exception)
+        {
+            // 停止连续运行失败不阻塞后续操作（方案可能已关闭）
+        }
+        finally
+        {
+            _continuousProcedure = null;
+        }
+    }
+
+    private void SafeView(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception ex)
+        {
+            _ = SendAsync(new { ev = "error", message = "视图操作失败：" + Describe(ex) });
+        }
+    }
+
+    private void CleanupVm()
+    {
+        try
+        {
+            HandleStopContinuous();
+            if (_solutionLoaded)
+            {
+                VmSolution.Instance?.CloseSolution();
+            }
+            Render.ModuleSource = null;
+            VmSolution.Instance?.Dispose();
+        }
+        catch (Exception)
+        {
+            // 退出清理阶段忽略底层释放异常
+        }
+        finally
+        {
+            _solutionLoaded = false;
+            _linkCts?.Cancel();
+        }
+    }
+
+    private async Task SendAsync(object payload)
+    {
+        var line = PanelProtocol.Serialize(payload);
+        await _writeLock.WaitAsync();
+        try
+        {
+            if (_writer is not null)
+            {
+                await _writer.WriteLineAsync(line);
+            }
+        }
+        catch (Exception)
+        {
+            // 管道写入失败说明宿主链路已断开，LinkLoop 将退出进程
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
+    }
+
+    internal static string Describe(Exception ex)
+    {
+        if (ex is VmException vmEx)
+        {
+            return $"VM 错误码 0x{vmEx.errorCode:X8}（{vmEx.Message}）";
+        }
+
+        try
+        {
+            var unwrapped = VmSolution.GetVmException(ex);
+            if (unwrapped is not null)
+            {
+                return $"VM 错误码 0x{unwrapped.errorCode:X8}（{unwrapped.Message}）";
+            }
+        }
+        catch
+        {
+            // VM.Core 不可用时退回原始异常信息
+        }
+
+        return ex.InnerException is not null ? $"{ex.Message}（{ex.InnerException.Message}）" : ex.Message;
+    }
+
+    private bool _solutionLoaded;
+    private string? _continuousProcedure;
+}

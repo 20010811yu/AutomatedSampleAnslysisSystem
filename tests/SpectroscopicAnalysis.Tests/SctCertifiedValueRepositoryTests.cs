@@ -172,9 +172,9 @@ public sealed class SctCertifiedValueRepositoryTests
         var twinRow = vm.SctSamples.Single(r => r.SampleId == "HC-50-T");
         vm.SelectedRow = twinRow;
 
-        // 后台异步加载详情短暂等待回填
+        // 后台异步加载详情短暂等待回填：默认首行（HC-50）详情可能先回填，须等到选中孪生行的结果落定
         var deadline = DateTime.UtcNow.AddSeconds(2);
-        while (vm.DetailCertifiedValues.Count == 0 && DateTime.UtcNow < deadline)
+        while (vm.DetailCertifiedSharedHint != "（与孪生档案 HC-50 共用）" && DateTime.UtcNow < deadline)
         {
             await Task.Delay(20);
         }

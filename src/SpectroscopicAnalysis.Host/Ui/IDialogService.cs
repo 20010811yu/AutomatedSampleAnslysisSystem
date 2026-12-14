@@ -26,4 +26,7 @@ public interface IDialogService
 
     /// <summary>弹出编辑/补录认证标准值对话框（模态）；确认保存成功返回 true，取消返回 false。</summary>
     bool ShowEditCertifiedValues(ViewModels.CertifiedValueFormViewModel form);
+
+    /// <summary>弹出文件选择对话框；用户选中文件返回绝对路径，取消返回 null。</summary>
+    string? OpenFile(string title, string filter, string? initialDirectory = null);
 }
