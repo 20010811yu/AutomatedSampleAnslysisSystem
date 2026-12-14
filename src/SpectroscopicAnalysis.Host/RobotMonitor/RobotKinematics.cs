@@ -231,12 +231,13 @@ public static class RobotKinematics
         }
 
         // 降级一（确定性）：J1 冻结在方位角（4 变量迭代在小 |y| 时收敛脆弱），只解 J2/J3/J5
-        // （3 变量位置问题条件数好，从 seed 直接牛顿）。覆盖限幅内绝大部分常规目标。
+        // （3 变量位置问题条件数好）。多种子依次尝试（调用方 seed + 常见弯曲构型模板），
+        // 收敛即返回——收敛解落在所用 seed 的构型分支附近，避免坏分支。
         {
-            var seedJ2 = seed.J2;
-            var seedJ3 = seed.J3;
-            var seedJ5 = seed.J5;
             var q3 = new[] { seed.J2, seed.J3, seed.J5 };
+            var anchorJ2 = 0.0;
+            var anchorJ3 = 0.0;
+            var anchorJ5 = 0.0;
             double[] Residual3(double[] qi, double w)
             {
                 var (fx, fy, fz) = FlangePosition(new RobotPose(j1Base, qi[0], qi[1], j4, qi[2], j6));
@@ -245,9 +246,9 @@ public static class RobotKinematics
                     fx - x,
                     fy - y,
                     fz - z,
-                    w * (qi[0] - seedJ2),   // 正则锚回固定 seed（勿引用 q3——它会随迭代漂移）
-                    w * (qi[1] - seedJ3),
-                    w * (qi[2] - seedJ5),
+                    w * (qi[0] - anchorJ2),   // 正则锚回当前尝试的种子（勿引用 q3——它会随迭代漂移）
+                    w * (qi[1] - anchorJ3),
+                    w * (qi[2] - anchorJ5),
                 ];
             }
 
@@ -321,11 +322,27 @@ public static class RobotKinematics
                 return Math.Abs(final[0]) < tol && Math.Abs(final[1]) < tol && Math.Abs(final[2]) < tol;
             }
 
-            // 两阶段：带正则到 seed 附近 → 无正则抛光
-            Iterate3(0.01, 5e-3, 200, 1e-4);
-            if (Iterate3(0.0, 1e-6, 60, 1e-6))
+            // 多种子依次尝试：调用方 seed 优先，其后常见弯曲构型模板；两阶段（带正则 → 无正则抛光）
+            foreach (var (sj2, sj3, sj5) in new[]
+                     {
+                         (seed.J2, seed.J3, seed.J5),
+                         (35.0, 20.0, 75.0),
+                         (100.0, -60.0, 50.0),
+                         (60.0, -30.0, 60.0),
+                         (80.0, -60.0, 90.0),
+                     })
             {
-                return Canonicalize(new RobotPose(j1Base, q3[0], q3[1], j4, q3[2], j6));
+                anchorJ2 = sj2;
+                anchorJ3 = sj3;
+                anchorJ5 = sj5;
+                q3[0] = sj2;
+                q3[1] = sj3;
+                q3[2] = sj5;
+                Iterate3(0.01, 5e-3, 200, 1e-4);
+                if (Iterate3(0.0, 1e-6, 60, 1e-6))
+                {
+                    return Canonicalize(new RobotPose(j1Base, q3[0], q3[1], j4, q3[2], j6));
+                }
             }
         }
 

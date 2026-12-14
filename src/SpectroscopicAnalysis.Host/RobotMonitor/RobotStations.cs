@@ -139,27 +139,62 @@ public static class RobotStations
     }
 
     /// <summary>解算单个点位的工作/接近（/预接近）姿态：标记真值 → IK 精确反解，失败返回 null（调用方丢弃并记录）。
-    /// Transit/Pre 以 Work 已解分支为首选 seed 链式求解（附近姿态同构型，段间不绕圈）；
-    /// 多模板 seed 覆盖常见弯曲构型，兜底网格分支由位置误差择优。</summary>
+    /// 多模板 seed 全部求解并按构型代价择优（拒绝大臂甩背/翻越头顶等坏分支）；Transit/Pre 以 Work 已解
+    /// 分支为锚点（与锚点关节距离计入代价），同一作业 gesture 内保持分支连续，段间不绕圈。</summary>
     private static StationPoint? SolveStation(string name, double mx, double my, double mz, double dwell,
         double wristJ4, double wristJ6, double? preX = null, double? preY = null, double? preZ = null)
     {
+        // 构型硬约束：超出即视为坏分支（合法解但视觉叠折穿模），按不可达丢弃
+        static bool IsBadBranch(in RobotPose p) =>
+            p.J2 < -25 || p.J2 > 125 ||          // 大臂甩背 / 翻越头顶
+            Math.Abs(p.J3) > 160 ||              // 肘部多圈
+            p.J5 < -55 || p.J5 > 115;            // 腕翻转
+
+        // 构型合理度代价：偏离自然弯曲构型越远越大（软惩罚，同分支内择优），叠加与锚点的关节距离
+        static double BranchCost(in RobotPose p, in RobotPose anchor)
+        {
+            var cost =
+                3.0 * SquaredClamp(-p.J2 - 20)      // J2 低于 -20（大臂朝后甩）重罚
+                + 3.0 * SquaredClamp(p.J2 - 120)    // J2 高于 120（大臂翻越头顶）重罚
+                + SquaredClamp(Math.Abs(p.J3) - 150)
+                + 2.0 * SquaredClamp(-p.J5 - 50)    // J5 低于 -50（腕翻转）罚
+                + 0.001 * (p.J2 * p.J2 + p.J3 * p.J3 + p.J5 * p.J5);
+            if (anchor != default)
+            {
+                var d = anchor.MaxDelta(p);
+                cost += 0.01 * d * d;              // 同一 gesture 内保持分支连续
+            }
+
+            return cost;
+        }
+
+        static double SquaredClamp(double excess) => Math.Max(0, excess) * Math.Max(0, excess);
+
         RobotPose? SolvePose(double px, double py, double pz, in RobotPose anchor)
         {
             // 链式 seed：优先沿用 Work 已解分支（附近姿态同构型，段间不绕圈）
             RobotPose[] seeds = anchor == default
                 ? [new(0, 35, 20, 0, 75, 0), new(0, 60, -30, 0, 60, 0), new(0, 100, -60, 0, 50, 0), new(0, 80, -60, 0, 90, 0)]
                 : [anchor, new(0, 35, 20, 0, 75, 0), new(0, 100, -60, 0, 50, 0), new(0, 80, -60, 0, 90, 0)];
+            RobotPose? best = null;
+            var bestCost = double.MaxValue;
             foreach (var seed in seeds)
             {
                 var p = RobotKinematics.SolveReach(px, py, pz, seed, j4: wristJ4, j6: wristJ6);
-                if (p is not null)
+                if (p is null || IsBadBranch(p.Value))
                 {
-                    return p.Value;
+                    continue;   // 坏分支按不可达丢弃，不参与择优
+                }
+
+                var cost = BranchCost(p.Value, anchor);
+                if (cost < bestCost)
+                {
+                    bestCost = cost;
+                    best = p.Value;
                 }
             }
 
-            return null;
+            return best;
         }
 
         if (SolvePose(mx, my, mz, default) is not { } work)
