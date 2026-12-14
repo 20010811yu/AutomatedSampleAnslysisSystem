@@ -110,17 +110,16 @@ public partial class MainWindow : Window
                 return null;
             }
 
-            // net48 无 System.Text.Json，用 JavaScriptSerializer 读宿主配置（System.Web.Extensions 随 Framework 自带）；
-            // 宿主配置含 // 行注释与行内注释，反序列化前剥离（该文件不含 URL 类字符串值，按行首/空白起点的 // 剥离安全）
-            var text = File.ReadAllText(configPath);
-            text = System.Text.RegularExpressions.Regex.Replace(text, @"(^|\s)//.*$", string.Empty, System.Text.RegularExpressions.RegexOptions.Multiline);
-            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
-            var config = serializer.Deserialize<Dictionary<string, object>>(text);
-            if (config.TryGetValue("Vision", out var visionObj)
-                && visionObj is Dictionary<string, object> vision
-                && vision.TryGetValue("SolutionPath", out var pathObj)
-                && pathObj is string path
-                && !string.IsNullOrWhiteSpace(path))
+            // 复用工程已引用的 System.Text.Json（net48 兼容包），原生支持剥离 // 注释
+            using var doc = System.Text.Json.JsonDocument.Parse(
+                File.ReadAllText(configPath),
+                new System.Text.Json.JsonDocumentOptions { CommentHandling = System.Text.Json.JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            var vision = doc.RootElement.TryGetProperty("Vision", out var v) ? v : default;
+            var path = vision.ValueKind == System.Text.Json.JsonValueKind.Object
+                && vision.TryGetProperty("SolutionPath", out var p)
+                && p.ValueKind == System.Text.Json.JsonValueKind.String
+                ? p.GetString() : null;
+            if (!string.IsNullOrWhiteSpace(path))
             {
                 return path;
             }
