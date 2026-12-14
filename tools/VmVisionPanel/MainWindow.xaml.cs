@@ -104,7 +104,8 @@ public partial class MainWindow : Window
     {
         try
         {
-            var configPath = Path.Combine(AppContext.BaseDirectory, "..", "..", "appsettings.json");
+            // exe 位于宿主输出目录的 VmVisionPanel 子目录，宿主 appsettings.json 在上一级
+            var configPath = Path.Combine(AppContext.BaseDirectory, "..", "appsettings.json");
             if (!File.Exists(configPath))
             {
                 return null;
