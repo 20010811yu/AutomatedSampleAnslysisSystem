@@ -43,10 +43,13 @@ public partial class MainWindow : Window
             }
         }
 
+        Dbg("args: " + string.Join(" ", args));
+
         if (string.IsNullOrWhiteSpace(_pipeName))
         {
-            // 独立自检模式：--standalone [--sol 方案路径]——不经宿主，窗口直接显示在屏幕上，
-            // 自行加载方案并对首个流程连续运行，用于隔离排查 VmRenderControl 自身渲染问题
+            // 独立自检模式：无 --pipe 即进入（支持双击直启）——不经宿主，窗口直接显示在屏幕上，
+            // 自行加载方案并对首个流程连续运行，用于隔离排查 VmRenderControl 自身渲染问题。
+            // 方案路径取 --sol 参数；缺省时回退读宿主 appsettings.json 的 Vision:SolutionPath（exe 位于宿主输出目录的 VmVisionPanel 子目录）。
             for (var i = 0; i < args.Length - 1; i++)
             {
                 if (string.Equals(args[i], "--sol", StringComparison.OrdinalIgnoreCase))
@@ -55,18 +58,23 @@ public partial class MainWindow : Window
                 }
             }
 
-            if (!string.IsNullOrWhiteSpace(_standaloneSolutionPath))
+            if (string.IsNullOrWhiteSpace(_standaloneSolutionPath))
             {
-                WindowStartupLocation = WindowStartupLocation.CenterScreen;
-                Width = 1280;
-                Height = 720;
-                WindowState = WindowState.Normal;
-                _ = RunStandaloneAsync(_standaloneSolutionPath!);
+                _standaloneSolutionPath = ReadDefaultSolutionPathFromHostConfig();
             }
-            else
+
+            if (string.IsNullOrWhiteSpace(_standaloneSolutionPath) || !File.Exists(_standaloneSolutionPath))
             {
+                Dbg("standalone: no solution path resolved, exit");
                 Application.Current.Shutdown(1);
+                return;
             }
+
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            Width = 1280;
+            Height = 720;
+            WindowState = WindowState.Normal;
+            _ = RunStandaloneAsync(_standaloneSolutionPath!);
             return;
         }
 
@@ -89,6 +97,49 @@ public partial class MainWindow : Window
         {
             // 诊断日志失败不影响主链路
         }
+    }
+
+    /// <summary>回退读取宿主 appsettings.json 的 Vision:SolutionPath（独立自检缺省方案路径）。</summary>
+    private static string? ReadDefaultSolutionPathFromHostConfig()
+    {
+        try
+        {
+            var configPath = Path.Combine(AppContext.BaseDirectory, "..", "..", "appsettings.json");
+            if (!File.Exists(configPath))
+            {
+                return null;
+            }
+
+            // 轻量解析（缩进两格的 "Vision" 节内的 "SolutionPath" 行），避免引入配置依赖
+            var inVision = false;
+            foreach (var line in File.ReadLines(configPath))
+            {
+                var trimmed = line.Trim();
+                if (trimmed.StartsWith("\"Vision\"", StringComparison.OrdinalIgnoreCase))
+                {
+                    inVision = true;
+                    continue;
+                }
+
+                if (inVision && trimmed.StartsWith("}"))
+                {
+                    break;
+                }
+
+                if (inVision && trimmed.StartsWith("\"SolutionPath\"", StringComparison.OrdinalIgnoreCase))
+                {
+                    var value = trimmed.Split(':')[1].Trim().TrimEnd(',').Trim().Trim('"');
+                    // appsettings 中的 Windows 路径含 \\ 转义
+                    return value.Replace("\\\\", "\\");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Dbg("standalone read config error: " + ex.Message);
+        }
+
+        return null;
     }
 
     /// <summary>独立自检：加载方案并连续运行首个流程（画面直接显示在本窗口，不经管道与宿主）。</summary>
