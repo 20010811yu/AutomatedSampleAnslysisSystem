@@ -60,9 +60,11 @@ public sealed class PanelEmbedHost : HwndHost
         _placeholder = CreateWindowEx(0, "STATIC", string.Empty, WsChild | WsVisible,
             0, 0, 0, 0, hwndParent.Handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
 
-        // 属主 = 宿主主窗口；监听宿主移动消息同步贴靠位置（移动不触发 WPF 布局，必须走消息钩子）
+        // 属主 = 宿主顶层窗口（BuildWindowCore 的 hwndParent 即宿主 HwndSource 根窗口）；
+        // 监听宿主移动消息同步贴靠位置（拖动不触发 WPF 布局，必须走消息钩子；钩子须挂顶层窗口，
+        // 自建子窗口没有 HwndSource，FromHwnd 返回 null）
         _ownerHwnd = hwndParent.Handle;
-        if (HwndSource.FromHwnd(_placeholder) is { } source)
+        if (HwndSource.FromHwnd(_ownerHwnd) is { } source)
         {
             source.AddHook(WndProcHook);
         }
@@ -143,7 +145,8 @@ public sealed class PanelEmbedHost : HwndHost
         return result;
     }
 
-    /// <summary>按占位窗口的屏幕矩形同步面板窗口位置与尺寸（面板是顶层窗口，须用屏幕坐标）。</summary>
+    /// <summary>按本控件在屏幕上的设备矩形同步面板窗口位置与尺寸（面板是顶层窗口，须用屏幕坐标）。
+    /// 注意不能用占位锚点的 Win32 矩形——布局早期其尺寸退化（曾把面板贴成 2×2 像素）。</summary>
     private void ResizePanelToPlaceholder()
     {
         if (_placeholder == IntPtr.Zero || _panelHwnd == IntPtr.Zero)
@@ -151,10 +154,16 @@ public sealed class PanelEmbedHost : HwndHost
             return;
         }
 
-        if (GetWindowRect(_placeholder, out var rect))
+        if (ActualWidth < 8 || ActualHeight < 8)
         {
-            MoveWindow(_panelHwnd, rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top, true);
+            return; // 尚未完成有效布局，等 ArrangeOverride/移动消息再触发
         }
+
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var topLeft = PointToScreen(new Point(0, 0)); // 设备像素
+        MoveWindow(_panelHwnd, (int)topLeft.X, (int)topLeft.Y,
+            (int)Math.Ceiling(ActualWidth * dpi.DpiScaleX),
+            (int)Math.Ceiling(ActualHeight * dpi.DpiScaleY), true);
     }
 
     [StructLayout(LayoutKind.Sequential)]
