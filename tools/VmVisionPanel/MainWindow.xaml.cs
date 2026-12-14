@@ -1,4 +1,6 @@
 using System;
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
 using System.IO.Pipes;
 using System.Text;
@@ -6,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using VM.Core;
 using VM.PlatformSDKCS;
 
@@ -27,6 +30,14 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        _frameTimer.Tick += (_, _) =>
+        {
+            var procedure = _continuousProcedure ?? _boundProcedure;
+            if (!string.IsNullOrWhiteSpace(procedure))
+            {
+                TrySendFrame(procedure!);
+            }
+        };
         SourceInitialized += (_, _) => StartLink();
         Closed += (_, _) => CleanupVm();
     }
@@ -293,7 +304,9 @@ public partial class MainWindow : Window
                 await HandleCloseAsync();
                 break;
             case "bind":
-                HandleBind(msg.Str("procedure"));
+                // 自绘显示模式：绑定仅作为运行目标记录，渲染控件不再承载显示
+                _boundProcedure = msg.Str("procedure");
+                _ = SendAsync(new { ev = "bindResult", ok = true, message = "流程绑定成功：" + _boundProcedure });
                 break;
             case "runOnce":
                 await HandleRunOnceAsync(msg.Str("procedure"));
@@ -303,8 +316,7 @@ public partial class MainWindow : Window
                 break;
             case "stopContinuous":
                 await HandleStopContinuousAsync();
-                break;
-            case "zoomIn":
+                break;            case "zoomIn":
                 SafeView("zoomIn", () => Render.EnlargeView());
                 break;
             case "zoomOut":
@@ -433,8 +445,10 @@ public partial class MainWindow : Window
         {
             if (VmSolution.Instance[procedure] is VmProcedure proc)
             {
+                proc.EnableResultCallback();
                 proc.Run();
                 await SendAsync(new { ev = "runOnceResult", ok = true, message = $"流程「{procedure}」单次执行完成" });
+                TrySendFrame(procedure!); // 自绘显示：单次执行后回传一帧结果图像
             }
             else
             {
@@ -460,8 +474,10 @@ public partial class MainWindow : Window
             HandleStopContinuous();
             if (VmSolution.Instance[procedure] is VmProcedure proc)
             {
+                proc.EnableResultCallback();
                 proc.ContinuousRunEnable = true;
                 _continuousProcedure = procedure;
+                _frameTimer.Start(); // 自绘显示：连续运行期间周期回传最新帧
                 await SendAsync(new { ev = "continuousState", running = true, procedure, message = "连续采图已启动" });
             }
             else
@@ -483,6 +499,7 @@ public partial class MainWindow : Window
 
     private void HandleStopContinuous()
     {
+        _frameTimer.Stop();
         if (string.IsNullOrWhiteSpace(_continuousProcedure))
         {
             return;
@@ -588,4 +605,75 @@ public partial class MainWindow : Window
 
     private bool _solutionLoaded;
     private string? _continuousProcedure;
+    private string? _boundProcedure;
+
+    /// <summary>连续运行帧回传定时器（UI 线程轮询流程最新输出图像，300ms ≈ 3fps，控制管道带宽）。</summary>
+    private readonly DispatcherTimer _frameTimer = new(DispatcherPriority.Background)
+    {
+        Interval = TimeSpan.FromMilliseconds(300),
+    };
+
+    /// <summary>取流程输出图像 → 限宽缩放 → JPEG → frame 事件（宿主自绘显示，失败仅记日志不打断流程）。</summary>
+    private void TrySendFrame(string procedure)
+    {
+        try
+        {
+            if (!_solutionLoaded
+                || VmSolution.Instance[procedure] is not VmProcedure proc
+                || proc.ModuResult is null)
+            {
+                return;
+            }
+
+            var imageBase = proc.ModuResult.GetOutputImageV2("ImageData");
+            if (imageBase is null)
+            {
+                return;
+            }
+
+            using var bitmap = imageBase.ToBitmap();
+            if (bitmap.Width > 1600)
+            {
+                // 2448 宽原图整帧 JPEG 约 1MB+，限宽 1600 控制管道带宽（显示用途足够）
+                var scaled = new Bitmap(1600, (int)(bitmap.Height * 1600.0 / bitmap.Width));
+                using var g = Graphics.FromImage(scaled);
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+                g.DrawImage(bitmap, 0, 0, scaled.Width, scaled.Height);
+                SendFramePayload(procedure, scaled);
+                scaled.Dispose();
+            }
+            else
+            {
+                SendFramePayload(procedure, bitmap);
+            }
+        }
+        catch (Exception ex)
+        {
+            Dbg("frame error: " + Describe(ex));
+        }
+    }
+
+    /// <summary>位图编码 JPEG（质量 80）并经管道发送 frame 事件。</summary>
+    private void SendFramePayload(string procedure, Bitmap bitmap)
+    {
+        using var stream = new MemoryStream();
+        var encoder = ImageCodecInfo.GetImageEncoders()[GetJpegEncoderIndex()];
+        var parameters = new EncoderParameters(1);
+        parameters.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 80L);
+        bitmap.Save(stream, encoder, parameters);
+        _ = SendAsync(new { ev = "frame", procedure, data = Convert.ToBase64String(stream.ToArray()) });
+    }
+
+    private static int GetJpegEncoderIndex()
+    {
+        for (var i = 0; i < ImageCodecInfo.GetImageEncoders().Length; i++)
+        {
+            if (ImageCodecInfo.GetImageEncoders()[i].FormatID == ImageFormat.Jpeg.Guid)
+            {
+                return i;
+            }
+        }
+
+        return 0;
+    }
 }

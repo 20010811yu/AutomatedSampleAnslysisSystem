@@ -1,19 +1,20 @@
 using System.ComponentModel;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media.Imaging;
 using SpectroscopicAnalysis.Host.ViewModels;
 
 namespace SpectroscopicAnalysis.Host.Views;
 
 /// <summary>
-/// 视觉页代码后置（严格遵循开发规范 3.3：仅承载纯视觉行为——把视觉面板进程窗口嵌入渲染区、
-/// 随面板句柄变化重新挂接；严禁包含任何业务逻辑。渲染与方案执行均在面板进程内完成）。
+/// 视觉页代码后置（严格遵循开发规范 3.3：仅承载纯视觉行为——把面板回传的 JPEG 帧解码为图像
+/// 并显示在自绘视口；严禁包含任何业务逻辑。取图与方案执行在面板进程内完成，解码显示在本页）。
+/// 历史方案说明：窗口嵌入（跨进程 SetParent）会破坏 VmRenderControl 的 D3D 渲染，已废弃。
 /// </summary>
 public partial class VisionPage : UserControl
 {
     private VisionViewModel? _viewModel;
-    private PanelEmbedHost? _embedHost;
-    private long _attachedPanelHandle;
 
     public VisionPage()
     {
@@ -32,47 +33,44 @@ public partial class VisionPage : UserControl
         if (_viewModel is not null)
         {
             _viewModel.PropertyChanged += OnViewModelPropertyChanged;
-            TryAttachPanel(_viewModel.RenderPanelHandle);
+            if (_viewModel.LatestFrame is { } frame)
+            {
+                _ = ShowFrameAsync(frame);
+            }
         }
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(VisionViewModel.RenderPanelHandle) && _viewModel is not null)
+        if (e.PropertyName is nameof(VisionViewModel.LatestFrame)
+            && _viewModel?.LatestFrame is { } frame)
         {
-            TryAttachPanel(_viewModel.RenderPanelHandle);
+            _ = ShowFrameAsync(frame);
         }
     }
 
-    /// <summary>面板句柄就绪后创建嵌入宿主并挂接面板窗口（幂等；句柄失效时解除旧挂接）。</summary>
-    private void TryAttachPanel(long panelHandle)
+    /// <summary>后台线程解码 JPEG 并冻结后回 UI 线程显示（解码不阻塞界面，BitmapImage 跨线程需 Freeze）。</summary>
+    private async Task ShowFrameAsync(byte[] jpeg)
     {
         try
         {
-            if (panelHandle <= 0)
+            var bitmap = await Task.Run(() =>
             {
-                _embedHost?.DetachPanel();
-                _attachedPanelHandle = 0;
-                return;
-            }
+                var image = new BitmapImage();
+                using var stream = new MemoryStream(jpeg);
+                image.BeginInit();
+                image.CacheOption = BitmapCacheOption.OnLoad;
+                image.StreamSource = stream;
+                image.EndInit();
+                image.Freeze(); // 冻结后可跨线程传递到 UI
+                return image;
+            });
 
-            if (_embedHost is null)
-            {
-                _embedHost = new PanelEmbedHost();
-                RenderHostBorder.Child = _embedHost;
-            }
-
-            if (_attachedPanelHandle != panelHandle)
-            {
-                _embedHost.DetachPanel();
-                _attachedPanelHandle = panelHandle;
-            }
-
-            _embedHost.AttachPanel(new IntPtr(panelHandle));
+            FrameImage.Source = bitmap;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            _viewModel?.ReportRenderControlInitError("嵌入视觉面板画面失败", ex);
+            // 帧解码失败（数据截断等）保持上一帧画面即可，不构成错误链事件
         }
     }
 }

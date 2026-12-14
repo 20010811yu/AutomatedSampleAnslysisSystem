@@ -82,6 +82,9 @@ public sealed class VmPanelBridgeService : IVisionSolutionService, IHostedServic
     public event Action? StateChanged;
 
     /// <inheritdoc />
+    public event Action<byte[]>? FrameArrived;
+
+    /// <inheritdoc />
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         var started = await EnsurePanelStartedAsync(cancellationToken).ConfigureAwait(false);
@@ -362,6 +365,23 @@ public sealed class VmPanelBridgeService : IVisionSolutionService, IHostedServic
 
             case "viewResult":
                 CompletePending("viewResult", B(map, "ok"), S(map, "message") ?? "视图操作完成");
+                break;
+
+            case "frame":
+                // 自绘显示：面板回传的最新帧（JPEG base64）。解码转交订阅方（视觉页），失败仅记日志
+                if (S(map, "data") is { } data && data.Length > 0)
+                {
+                    try
+                    {
+                        var jpeg = Convert.FromBase64String(data);
+                        FrameArrived?.Invoke(jpeg);
+                    }
+                    catch (FormatException ex)
+                    {
+                        _visionLog.Log(HikVisionLogLevel.Warn, $"视觉帧数据无效：{ex.Message}");
+                    }
+                }
+
                 break;
 
             case "continuousState":

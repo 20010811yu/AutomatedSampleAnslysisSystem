@@ -32,6 +32,9 @@ public interface IVisionSolutionService
     /// <summary>方案/流程/连续运行/面板句柄等状态发生变化时触发（任意线程，UI 消费方须经 IUiDispatcher 调度）。</summary>
     event Action? StateChanged;
 
+    /// <summary>自绘显示：收到面板进程回传的最新帧（JPEG 字节）时触发（面板 UI 线程，消费方自行调度）。</summary>
+    event Action<byte[]>? FrameArrived;
+
     /// <summary>异步加载指定 .sol 视觉方案，并刷新流程列表。</summary>
     Task<VisionOperationResult> LoadSolutionAsync(string solutionPath, string? password = null, CancellationToken cancellationToken = default);
 

@@ -138,7 +138,17 @@ public sealed partial class VisionViewModel : ObservableObject, IPageLifecycle
         _solutionPassword = options.SolutionPassword ?? string.Empty;
 
         _visionService.StateChanged += () => _ui.Invoke(SyncFromService);
+        // 自绘显示：面板回传帧（JPEG 字节）经调度器转成 UI 线程属性通知，View 层自行解码显示
+        _visionService.FrameArrived += frame => _ui.Invoke(() => LatestFrame = frame);
         SyncFromService();
+    }
+
+    /// <summary>面板进程回传的最新帧（JPEG 字节；自绘显示数据源，View 层解码为图像）。</summary>
+    private byte[]? _latestFrame;
+    public byte[]? LatestFrame
+    {
+        get => _latestFrame;
+        private set => SetProperty(ref _latestFrame, value);
     }
 
     /// <inheritdoc />

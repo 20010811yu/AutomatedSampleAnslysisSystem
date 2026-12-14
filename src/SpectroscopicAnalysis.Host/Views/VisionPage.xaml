@@ -131,14 +131,17 @@
                     <TextBlock Text="相机图像视口（VMRenderControl）" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
                 </DockPanel>
 
-                <!-- 渲染宿主区（VmRenderControl 在 code-behind 中延迟安全实例化并挂载于 RenderHostBorder） -->
+                <!-- 自绘视口（WPF Image + 代码后置解码 JPEG 帧；窗口嵌入方案已废弃——跨进程 SetParent
+                     破坏 VmRenderControl 的 D3D 渲染，画面由面板进程经管道回传 JPEG 帧） -->
                 <Grid Grid.Row="1">
                     <Border x:Name="RenderHostBorder"
                             Background="{DynamicResource Brush.Bg.Page}"
                             BorderBrush="{DynamicResource Brush.Border.Default}"
                             BorderThickness="1"
                             CornerRadius="6"
-                            ClipToBounds="True" />
+                            ClipToBounds="True">
+                        <Image x:Name="FrameImage" Stretch="Uniform" />
+                    </Border>
 
                     <!-- 控件初始化失败降级提示层（无加密狗/运行环境未就绪时友好展示，不阻塞其他页面） -->
                     <Border Background="{DynamicResource Brush.Bg.Card}"
