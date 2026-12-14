@@ -53,7 +53,6 @@ public sealed class PanelEmbedHost : HwndHost
     private IntPtr _panelHwnd;
     private IntPtr _pendingPanelHwnd;
     private IntPtr _ownerHwnd;
-
     protected override HandleRef BuildWindowCore(HandleRef hwndParent)
     {
         // 占位窗口：仅作贴靠位置锚点（面板窗口不挂进来，按其屏幕矩形同步位置）
@@ -69,6 +68,15 @@ public sealed class PanelEmbedHost : HwndHost
             source.AddHook(WndProcHook);
         }
 
+        // 显式联动宿主窗口生命周期：最小化隐藏/还原显示/关闭解除贴靠
+        // （GWL_HWNDPARENT 的隐式联动不可靠，必须显式管理）
+        if (System.Windows.Window.GetWindow(this) is { } hostWindow)
+        {
+            _hostWindow = hostWindow;
+            hostWindow.StateChanged += OnHostStateChanged;
+            hostWindow.Closing += OnHostClosing;
+        }
+
         // 挂接请求早于占位窗口构建（导航当帧 AttachPanel 会静默让位），构建完成后补挂
         if (_pendingPanelHwnd != IntPtr.Zero)
         {
@@ -77,6 +85,33 @@ public sealed class PanelEmbedHost : HwndHost
             AttachPanel(pending);
         }
         return new HandleRef(this, _placeholder);
+    }
+
+    private Window? _hostWindow;
+
+    /// <summary>宿主最小化时隐藏贴靠窗口，还原/最大化时重新显示并校准位置。</summary>
+    private void OnHostStateChanged(object? sender, EventArgs e)
+    {
+        if (_panelHwnd == IntPtr.Zero)
+        {
+            return;
+        }
+
+        if (_hostWindow?.WindowState == WindowState.Minimized)
+        {
+            ShowWindow(_panelHwnd, SwHide);
+        }
+        else
+        {
+            ShowWindow(_panelHwnd, SwShowNa);
+            ResizePanelToPlaceholder();
+        }
+    }
+
+    /// <summary>宿主关闭时解除贴靠并隐藏面板窗口（面板进程由桥接服务随宿主退出回收）。</summary>
+    private void OnHostClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        DetachPanel();
     }
 
     /// <summary>宿主窗口移动/布局变化时同步面板贴靠位置（宿主拖动不触发 WPF 布局，必须经消息钩子）。</summary>
