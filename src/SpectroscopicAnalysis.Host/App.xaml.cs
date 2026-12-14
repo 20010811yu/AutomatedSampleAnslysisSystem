@@ -79,6 +79,11 @@ public partial class App
                 services.AddSingleton<DeviceInterface.IPlcCommLogger, DeviceInterface.PlcCommLogger>();
                 // 海康VM专用日志（独立子文件夹 logs/hikvm/；预注册，海康视觉集成代码直接注入埋点）
                 services.AddSingleton<Vision.IHikVisionLogger, Vision.HikVisionLogger>();
+                // 海康 VisionMaster 视觉配置（appsettings.json "Vision" 节：安装目录用于 .NET 10 运行时解析 VMRender 控件）
+                var visionOptions = new Vision.VisionOptions();
+                context.Configuration.GetSection("Vision").Bind(visionOptions);
+                visionOptions.Validate();
+                services.AddSingleton(visionOptions);
                 var workflowOptions = new Workflow.WorkflowOptions();
                 context.Configuration.GetSection("Workflow").Bind(workflowOptions);
                 services.AddSingleton(workflowOptions);
@@ -204,7 +209,14 @@ public partial class App
         var systemLog = _host.Services.GetRequiredService<LoggingAlarm.ISystemLogCollector>();
         systemLog.Log("应用", "上位机启动（Generic Host 就绪）");
         systemLog.Log("PLC连接", "汇川 Modbus TCP 客户端已随宿主启动（心跳 MX1000.0/系统状态 MX1000.1）；任务下发/状态/安全仍为 Stub 模拟器（寄存器地址待现场确认）", "Warning");
-        systemLog.Log("VM方案加载", "海康 VM 视觉方案加载流程待集成（集成后此处记录方案文件加载）", "Warning");
+        // 注册海康 VisionMaster 运行时程序集与原生库解析器（须在主窗口创建视觉页前完成）
+        var visionOptions = _host.Services.GetRequiredService<Vision.VisionOptions>();
+        var vmProbeCount = Vision.VmSdkAssemblyResolver.Register(visionOptions.VmInstallDir);
+        systemLog.Log("海康VM",
+            vmProbeCount > 0
+                ? $"海康 VM SDK 解析器已就绪（{visionOptions.VmInstallDir}，命中 {vmProbeCount} 个程序集目录）；方案加载待后续集成"
+                : $"未在配置目录检测到海康 VM SDK（{visionOptions.VmInstallDir}），VMRender 渲染区将以降级占位显示",
+            vmProbeCount > 0 ? "Info" : "Warning");
 
         // 建库（幂等，轻量）——失败记录并终止启动（启动期硬失败）
         var dbInitializer = _host.Services.GetRequiredService<DbInitializer>();

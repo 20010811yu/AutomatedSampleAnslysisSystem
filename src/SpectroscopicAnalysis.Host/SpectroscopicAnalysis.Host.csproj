@@ -6,6 +6,12 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <!-- 海康 VMControls.WPF.Release 内部依赖 WinForms 互操作组件；同时移除隐式 Forms/Drawing using 避免与 WPF 类型重名 -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- 海康 VisionMaster 本地安装目录（编译期按条件引用；无 SDK 机器可安全编译并运行时降级） -->
+    <VisionMasterDir Condition="'$(VisionMasterDir)' == ''">D:\VisionMaster4.4.0</VisionMasterDir>
+    <VisionMasterAssemblyDir>$(VisionMasterDir)\Development\V4.x\ComControls\Assembly</VisionMasterAssemblyDir>
+    <DefineConstants Condition="Exists('$(VisionMasterAssemblyDir)\VMControls.WPF.Release.dll')">$(DefineConstants);HAS_VISIONMASTER_SDK</DefineConstants>
     <!-- 项目显示名称（窗口标题/程序集元数据），程序集与命名空间保持 SpectroscopicAnalysis.Host 不变 -->
     <Product>Automated Sample Analysis System</Product>
     <AssemblyTitle>Automated Sample Analysis System</AssemblyTitle>
@@ -26,6 +32,31 @@
     <PackageReference Include="Serilog.Extensions.Hosting" Version="8.0.0" />
     <PackageReference Include="Serilog.Sinks.Console" Version="6.1.1" />
     <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <!-- 海康 VisionMaster 4.4.0 渲染控件引用（开发规范 §1 已登记；Private=False 不拷贝巨量运行时，由 VmSdkAssemblyResolver 动态加载） -->
+  <ItemGroup Condition="Exists('$(VisionMasterAssemblyDir)\VMControls.WPF.Release.dll')">
+    <Reference Include="VMControls.WPF.Release">
+      <HintPath>$(VisionMasterAssemblyDir)\VMControls.WPF.Release.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="VMControls.Interface">
+      <HintPath>$(VisionMasterAssemblyDir)\VMControls.Interface.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="VMControls.BaseInterface">
+      <HintPath>$(VisionMasterAssemblyDir)\VMControls.BaseInterface.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="VMControls.RenderInterface">
+      <HintPath>$(VisionMasterAssemblyDir)\VMControls.RenderInterface.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
   </ItemGroup>
 
   <ItemGroup>
