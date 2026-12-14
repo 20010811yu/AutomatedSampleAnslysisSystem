@@ -355,8 +355,9 @@ public sealed class VmPanelBridgeService : IVisionSolutionService, IHostedServic
                 break;
 
             case "bindResult":
+                // 绑定回执不触发 StateChanged：绑定本身不改变方案/流程/运行状态，
+                // 触发会与 SyncFromService 的"补绑定"逻辑形成回环（bind→changed→再bind）
                 CompletePending("bindResult", B(map, "ok"), S(map, "message") ?? (B(map, "ok") ? "流程绑定成功" : "流程绑定失败"));
-                RaiseStateChanged();
                 break;
 
             case "viewResult":

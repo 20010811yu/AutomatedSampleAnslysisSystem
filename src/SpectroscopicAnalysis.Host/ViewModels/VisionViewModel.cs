@@ -317,6 +317,12 @@ public sealed partial class VisionViewModel : ObservableObject, IPageLifecycle
     {
         if (!CanRunOnce || string.IsNullOrWhiteSpace(SelectedProcedure))
         {
+            // 不满足执行条件时给出可见反馈，禁止静默吞掉点击（排障时无提示会误判为渲染故障）
+            StatusText = !IsSolutionLoaded
+                ? "请先加载视觉方案"
+                : IsContinuousRunning ? "连续采图运行中，请先停止连续再单次执行"
+                : string.IsNullOrWhiteSpace(SelectedProcedure) ? "请先选择流程"
+                : "当前有操作执行中，请稍后再试";
             return;
         }
 
