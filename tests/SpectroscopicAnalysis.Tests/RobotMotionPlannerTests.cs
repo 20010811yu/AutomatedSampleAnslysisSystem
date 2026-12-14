@@ -273,11 +273,11 @@ public class RobotMotionPlannerTests
         var duration = RobotStations.MoveDuration(RobotPose.Home, transit);
 
         planner.Advance(duration * 0.05);
-        var startSlope = Math.Abs(planner.Current.J1);                // 起步 5% 时长内的位移（smoothstep(0.05)≈0.7%）
+        var startSlope = Math.Abs(planner.Current.J2);                // 起步 5% 时长内的位移（smoothstep(0.05)≈0.7%）
 
-        var beforeMid = planner.Current.J1;
+        var beforeMid = planner.Current.J2;
         planner.Advance(duration * 0.45);
-        var midSlope = Math.Abs(planner.Current.J1 - beforeMid);      // 5%→50% 时长的位移（smoothstep(0.5)=50%）
+        var midSlope = Math.Abs(planner.Current.J2 - beforeMid);      // 5%→50% 时长的位移（smoothstep(0.5)=50%）
 
         Assert.True(midSlope > startSlope * 3, $"中段位移 {midSlope} 应远大于起步位移 {startSlope}（S 曲线缓动）");
     }

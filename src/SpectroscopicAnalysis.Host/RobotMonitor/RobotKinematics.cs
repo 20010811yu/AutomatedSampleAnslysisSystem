@@ -13,11 +13,11 @@ public static class RobotKinematics
     private static readonly double[] FlangeHome = [530.5, 0.0, 889.1];
 
     /// <summary>
-    /// 底座 J1 限幅（度）：演示场景底座近固定，侧向目标由大臂/小臂/腕部姿态协助到达。
-    /// 本臂 J2–J5 同平面、J4/J6 仅滚转，侧向可达域 ≈ 530.5·sin(J1)，±15° 时约 ±137mm——
-    /// 货架/工位布局（见 RackLayout/RobotStations）必须收拢在该侧向范围内，超限目标解算返回 null。
+    /// 底座 J1 限幅（度）：演示场景底座近固定（±5° 微调），侧向目标由大臂/小臂姿态协助到达。
+    /// 本臂 J2–J5 同平面、J4/J6 仅滚转，侧向可达域 ≈ 530.5·sin(J1)，±5° 时约 ±46mm——
+    /// 超出侧向范围的点位解算失败，由 <see cref="RobotStations"/> 自动丢弃并记录（不阻断启动）。
     /// </summary>
-    public const double J1LimitDeg = 15.0;
+    public const double J1LimitDeg = 5.0;
 
     /// <summary>关节装配位姿轴定义：pivot 为转轴过点，direction 为转轴方向（与 rig.json 一致）。</summary>
     private static readonly (double[] Pivot, double[] Axis)[] Joints =
@@ -194,7 +194,14 @@ public static class RobotKinematics
                     }
                 }
 
-                var dq = SolveLinearSystem(jtj, jtr, lambda: damping);
+                // 相对阻尼：JᵀJ 对角元为数百量级（mm²/deg²），λ 必须按其尺度缩放才有实际阻尼作用
+                var maxDiag = 0.0;
+                for (var c = 0; c < varCount; c++)
+                {
+                    maxDiag = Math.Max(maxDiag, jtj[c, c]);
+                }
+
+                var dq = SolveLinearSystem(jtj, jtr, lambda: damping * Math.Max(maxDiag, 1.0));
                 if (dq is null)
                 {
                     return false; // 奇异：放弃本分支
@@ -223,13 +230,116 @@ public static class RobotKinematics
             return Math.Abs(final[0]) < positionTolMm && Math.Abs(final[1]) < positionTolMm && Math.Abs(final[2]) < positionTolMm;
         }
 
-        // 各 J1 初值依次尝试（含正则阶段的解直接作为阶段二初值），任一收敛即成功
+        // 降级一（确定性）：J1 冻结在方位角（4 变量迭代在小 |y| 时收敛脆弱），只解 J2/J3/J5
+        // （3 变量位置问题条件数好，从 seed 直接牛顿）。覆盖限幅内绝大部分常规目标。
+        {
+            var seedJ2 = seed.J2;
+            var seedJ3 = seed.J3;
+            var seedJ5 = seed.J5;
+            var q3 = new[] { seed.J2, seed.J3, seed.J5 };
+            double[] Residual3(double[] qi, double w)
+            {
+                var (fx, fy, fz) = FlangePosition(new RobotPose(j1Base, qi[0], qi[1], j4, qi[2], j6));
+                return
+                [
+                    fx - x,
+                    fy - y,
+                    fz - z,
+                    w * (qi[0] - seedJ2),   // 正则锚回固定 seed（勿引用 q3——它会随迭代漂移）
+                    w * (qi[1] - seedJ3),
+                    w * (qi[2] - seedJ5),
+                ];
+            }
+
+            bool Iterate3(double w, double tol, int maxIter, double damping)
+            {
+                for (var iter = 0; iter < maxIter; iter++)
+                {
+                    var r = Residual3(q3, w);
+                    if (Math.Abs(r[0]) < tol && Math.Abs(r[1]) < tol && Math.Abs(r[2]) < tol)
+                    {
+                        return true;
+                    }
+
+                    const int vc = 3;
+                    const int rc = 6;
+                    const double hh = 1e-4;
+                    var jt = new double[rc, vc];
+                    for (var c = 0; c < vc; c++)
+                    {
+                        var qp = (double[])q3.Clone();
+                        qp[c] += hh;
+                        var rp = Residual3(qp, w);
+                        for (var k = 0; k < rc; k++)
+                        {
+                            jt[k, c] = (rp[k] - r[k]) / hh;
+                        }
+                    }
+
+                    var jtj = new double[vc, vc];
+                    var jtr = new double[vc];
+                    for (var i = 0; i < rc; i++)
+                    {
+                        for (var c = 0; c < vc; c++)
+                        {
+                            jtr[c] += jt[i, c] * r[i];
+                            for (var k = 0; k < vc; k++)
+                            {
+                                jtj[c, k] += jt[i, c] * jt[i, k];
+                            }
+                        }
+                    }
+
+                    var maxDiag = 0.0;
+                    for (var c = 0; c < vc; c++)
+                    {
+                        maxDiag = Math.Max(maxDiag, jtj[c, c]);
+                    }
+
+                    var dq = SolveLinearSystem(jtj, jtr, lambda: damping * Math.Max(maxDiag, 1.0));
+                    if (dq is null)
+                    {
+                        return false;
+                    }
+
+                    var step = Norm(dq);
+                    if (step > 20.0)
+                    {
+                        for (var k = 0; k < vc; k++)
+                        {
+                            dq[k] *= 20.0 / step;
+                        }
+                    }
+
+                    for (var k = 0; k < vc; k++)
+                    {
+                        q3[k] -= dq[k];
+                    }
+                }
+
+                var final = Residual3(q3, 0.0);
+                return Math.Abs(final[0]) < tol && Math.Abs(final[1]) < tol && Math.Abs(final[2]) < tol;
+            }
+
+            // 两阶段：带正则到 seed 附近 → 无正则抛光
+            Iterate3(0.01, 5e-3, 200, 1e-4);
+            if (Iterate3(0.0, 1e-6, 60, 1e-6))
+            {
+                return Canonicalize(new RobotPose(j1Base, q3[0], q3[1], j4, q3[2], j6));
+            }
+        }
+
+        // 各 J1 初值依次尝试（阶段一带正则把解拉到 seed 附近构型，不计成败；阶段二无正则抛光并判定）
         foreach (var j1Candidate in j1Candidates)
         {
-            q[0] = j1Candidate;
-            if (Iterate(0.01, 5e-3, 80, 1e-8) && Iterate(0.0, 1e-6, 30, 1e-8))
+            foreach (var damping in new[] { 1e-2, 1e-3, 1e-5, 1e-7, 1e-8 })
             {
-                return new RobotPose(NormalizeAngle(q[0]), q[1], q[2], j4, q[3], j6);
+                q[0] = j1Candidate;
+                Iterate(0.01, 5e-3, 200, damping);
+                if (Iterate(0.0, 1e-6, 60, damping))
+                {
+                    return Canonicalize(new RobotPose(q[0], q[1], q[2], j4, q[3], j6));
+                }
             }
         }
 
@@ -276,13 +386,23 @@ public static class RobotKinematics
             {
                 if (Iterate(0.0, 1e-6, 100, damping))
                 {
-                    return new RobotPose(NormalizeAngle(q[0]), q[1], q[2], j4, q[3], j6);
+                    return Canonicalize(new RobotPose(q[0], q[1], q[2], j4, q[3], j6));
                 }
             }
         }
 
         return null;
     }
+
+    /// <summary>解算结果规范角度化：各关节角归一到 (−180,180]（串联链下 ±360° 等价，不改变位姿），
+    /// 防止多圈解进入插值导致手臂绕整圈。</summary>
+    private static RobotPose Canonicalize(in RobotPose pose) => new(
+        NormalizeAngle(pose.J1),
+        NormalizeAngle(pose.J2),
+        NormalizeAngle(pose.J3),
+        NormalizeAngle(pose.J4),
+        NormalizeAngle(pose.J5),
+        NormalizeAngle(pose.J6));
 
     /// <summary>绕过 pivot 的 axis 旋转点 p（Rodrigues 公式，与 fk_tool.py rotation_matrix 一致）。</summary>
     private static void Rotate(ref double[] p, double angleDeg, double[] pivot, double[] axis)

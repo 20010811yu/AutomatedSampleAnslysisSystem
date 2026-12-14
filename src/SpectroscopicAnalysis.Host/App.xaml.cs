@@ -236,6 +236,10 @@ public partial class App
         // 机器人点位库后台预热：56 点位 IK 解算较重（含限幅兜底网格），必须在后台线程完成，
         // 避免主线程首访 RobotStations 时阻塞 UI（表现为窗口假死）
         await Task.Run(() => _ = RobotMonitor.RobotStations.Points.Count);
+        foreach (var failed in RobotMonitor.RobotStations.FailedPoints)
+        {
+            systemLog.Log("机器人点位", $"点位不可达已丢弃：{failed}", "Warning");
+        }
 
         // 主窗口由 DI 提供；DataContext = MainViewModel（组合根装配，View 零业务）
         var mainWindow = _host.Services.GetRequiredService<MainWindow>();
