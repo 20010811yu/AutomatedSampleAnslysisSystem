@@ -6,9 +6,10 @@ using System.Windows.Media;
 namespace SpectroscopicAnalysis.Host.Views;
 
 /// <summary>
-/// 视觉面板窗口嵌入宿主（纯视觉行为，开发规范 3.3）：
-/// 创建占位 Win32 子窗口，把视觉面板进程（net48 WPF，承载 VmRenderControl）的窗口
-/// SetParent 为本占位窗口子窗口并随布局同步尺寸；宿主退出时解除嵌入不销毁面板窗口。
+/// 视觉面板窗口贴靠宿主（纯视觉行为，开发规范 3.3）：
+/// 面板窗口保持**独立顶层窗口**，不 SetParent（跨进程 reparent 会破坏 VmRenderControl 的 D3D 渲染，
+/// 实证：WPF 层小部件正常绘制、图像视图永远空白）——改为设置 GWL_HWNDPARENT 归属宿主主窗口
+/// （owned window：随宿主最小化/关闭自动联动），并在布局与宿主移动时把窗口精确贴到视口卡屏幕位置。
 /// </summary>
 public sealed class PanelEmbedHost : HwndHost
 {
@@ -20,9 +21,11 @@ public sealed class PanelEmbedHost : HwndHost
     private const int WsExNoActivate = 0x08000000;
     private const int GwlStyle = -16;
     private const int GwlExStyle = -20;
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern IntPtr SetParent(IntPtr hWndChild, IntPtr hWndNewParent);
+    private const int GwlHwndParent = -8; // GWL_HWNDPARENT：设置属主窗口（非父子挂靠，不破坏渲染）
+    private const int SwShowNa = 8; // 显示但不激活（不抢焦点）
+    private const int SwHide = 0;
+    private const int WmMove = 0x0003;
+    private const int WmWindowPosChanged = 0x0047;
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool MoveWindow(IntPtr hWnd, int x, int y, int width, int height, bool repaint);
@@ -33,76 +36,114 @@ public sealed class PanelEmbedHost : HwndHost
     [DllImport("user32.dll", SetLastError = true)]
     private static extern int SetWindowLong(IntPtr hWnd, int index, int newLong);
 
+    // x64 下设置 GWL_HWNDPARENT 必须经 SetWindowLongPtr（句柄宽度随位数），x86 回退 SetWindowLong
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr")]
+    private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int index, IntPtr newLong);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLong")]
+    private static extern IntPtr SetWindowLong32(IntPtr hWnd, int index, int newLong);
+
+    private static IntPtr SetWindowLongPtrWrapper(IntPtr hWnd, int index, IntPtr newLong)
+        => IntPtr.Size == 8 ? SetWindowLongPtr64(hWnd, index, newLong) : SetWindowLong32(hWnd, index, newLong.ToInt32());
+
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
     private IntPtr _placeholder;
     private IntPtr _panelHwnd;
-    private double _dpiScaleX = 1.0;
-    private double _dpiScaleY = 1.0;
+    private IntPtr _pendingPanelHwnd;
+    private IntPtr _ownerHwnd;
 
     protected override HandleRef BuildWindowCore(HandleRef hwndParent)
     {
-        // 占位窗口：供面板窗口 SetParent 挂靠（HwndHost 要求 BuildWindowCore 返回自建子窗口）
+        // 占位窗口：仅作贴靠位置锚点（面板窗口不挂进来，按其屏幕矩形同步位置）
         _placeholder = CreateWindowEx(0, "STATIC", string.Empty, WsChild | WsVisible,
             0, 0, 0, 0, hwndParent.Handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-        var dpi = VisualTreeHelper.GetDpi(this);
-        _dpiScaleX = dpi.DpiScaleX;
-        _dpiScaleY = dpi.DpiScaleY;
+
+        // 属主 = 宿主主窗口；监听宿主移动消息同步贴靠位置（移动不触发 WPF 布局，必须走消息钩子）
+        _ownerHwnd = hwndParent.Handle;
+        if (HwndSource.FromHwnd(_placeholder) is { } source)
+        {
+            source.AddHook(WndProcHook);
+        }
+
+        // 挂接请求早于占位窗口构建（导航当帧 AttachPanel 会静默让位），构建完成后补挂
+        if (_pendingPanelHwnd != IntPtr.Zero)
+        {
+            var pending = _pendingPanelHwnd;
+            _pendingPanelHwnd = IntPtr.Zero;
+            AttachPanel(pending);
+        }
         return new HandleRef(this, _placeholder);
+    }
+
+    /// <summary>宿主窗口移动/布局变化时同步面板贴靠位置（宿主拖动不触发 WPF 布局，必须经消息钩子）。</summary>
+    private IntPtr WndProcHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WmMove || msg == WmWindowPosChanged)
+        {
+            ResizePanelToPlaceholder();
+        }
+
+        return IntPtr.Zero;
     }
 
     protected override void DestroyWindowCore(HandleRef hwnd)
     {
         DetachPanel();
+        _pendingPanelHwnd = IntPtr.Zero;
         DestroyWindow(_placeholder);
         _placeholder = IntPtr.Zero;
     }
 
-    /// <summary>把视觉面板窗口挂到本占位窗口下（幂等；面板句柄来自桥接服务 ready 事件）。</summary>
+    /// <summary>把视觉面板窗口设为宿主属主并贴靠到本占位窗口的屏幕矩形（幂等）。</summary>
     public void AttachPanel(IntPtr panelHwnd)
     {
-        if (_placeholder == IntPtr.Zero || panelHwnd == IntPtr.Zero || panelHwnd == _panelHwnd)
+        if (panelHwnd == IntPtr.Zero || panelHwnd == _panelHwnd)
         {
+            return;
+        }
+
+        if (_placeholder == IntPtr.Zero)
+        {
+            // HwndHost 尚未进入可视化树（BuildWindowCore 未执行），记录待挂句柄，构建完成后补挂
+            _pendingPanelHwnd = panelHwnd;
             return;
         }
 
         _panelHwnd = panelHwnd;
 
-        // 顶层窗口样式 → 子窗口样式（去边框/弹窗属性，禁用激活抢焦点）
+        // 保持顶层窗口属性（去除弹窗/边框），设置属主并禁用激活抢焦点；绝不 SetParent（破坏 D3D 渲染）
         var style = GetWindowLong(panelHwnd, GwlStyle);
         style &= ~(WsPopup | WsCaption | WsThickFrame);
-        style |= WsChild | WsVisible;
         SetWindowLong(panelHwnd, GwlStyle, style);
         var exStyle = GetWindowLong(panelHwnd, GwlExStyle);
         SetWindowLong(panelHwnd, GwlExStyle, exStyle | WsExNoActivate);
+        SetWindowLongPtrWrapper(panelHwnd, GwlHwndParent, _ownerHwnd);
 
-        SetParent(panelHwnd, _placeholder);
-        ShowWindow(panelHwnd, 5 /* SW_SHOW */);
+        ShowWindow(panelHwnd, SwShowNa);
         ResizePanelToPlaceholder();
     }
 
-    /// <summary>宿主卸载/切页重建时解除嵌入（面板窗口还原为顶层，由桥接服务统一管理生命周期）。</summary>
+    /// <summary>宿主卸载/切页重建时解除贴靠（面板窗口隐藏，由桥接服务统一管理生命周期）。</summary>
     public void DetachPanel()
     {
         if (_panelHwnd != IntPtr.Zero)
         {
-            SetParent(_panelHwnd, IntPtr.Zero);
+            SetWindowLongPtrWrapper(_panelHwnd, GwlHwndParent, IntPtr.Zero);
+            ShowWindow(_panelHwnd, SwHide);
             _panelHwnd = IntPtr.Zero;
         }
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        var dpi = VisualTreeHelper.GetDpi(this);
-        _dpiScaleX = dpi.DpiScaleX;
-        _dpiScaleY = dpi.DpiScaleY;
         var result = base.ArrangeOverride(finalSize);
         ResizePanelToPlaceholder();
         return result;
     }
 
-    /// <summary>按占位窗口客户区尺寸同步面板窗口（设备像素）。</summary>
+    /// <summary>按占位窗口的屏幕矩形同步面板窗口位置与尺寸（面板是顶层窗口，须用屏幕坐标）。</summary>
     private void ResizePanelToPlaceholder()
     {
         if (_placeholder == IntPtr.Zero || _panelHwnd == IntPtr.Zero)
@@ -110,9 +151,9 @@ public sealed class PanelEmbedHost : HwndHost
             return;
         }
 
-        if (GetClientRect(_placeholder, out var rect))
+        if (GetWindowRect(_placeholder, out var rect))
         {
-            MoveWindow(_panelHwnd, 0, 0, rect.Right - rect.Left, rect.Bottom - rect.Top, true);
+            MoveWindow(_panelHwnd, rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top, true);
         }
     }
 
@@ -124,6 +165,9 @@ public sealed class PanelEmbedHost : HwndHost
         public int Right;
         public int Bottom;
     }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hWnd, out Rect rect);
 
     [DllImport("user32.dll")]
     private static extern bool GetClientRect(IntPtr hWnd, out Rect rect);
