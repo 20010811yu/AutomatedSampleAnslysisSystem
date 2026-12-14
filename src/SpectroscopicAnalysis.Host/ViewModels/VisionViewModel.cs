@@ -140,6 +140,23 @@ public sealed partial class VisionViewModel : ObservableObject, IPageLifecycle
         _visionService.StateChanged += () => _ui.Invoke(SyncFromService);
         // 自绘显示：面板回传帧（JPEG 字节）经调度器转成 UI 线程属性通知，View 层自行解码显示
         _visionService.FrameArrived += frame => _ui.Invoke(() => LatestFrame = frame);
+        // 多路输出：按键缓存帧并维护可选键列表（首个到达的键自动选中），转发给 View 层解码
+        _visionService.KeyedFrameArrived += (key, frame) => _ui.Invoke(() =>
+        {
+            Frames[key] = frame;
+            if (!FrameKeys.Contains(key))
+            {
+                FrameKeys.Add(key);
+                HasFrameKeys = true;
+            }
+
+            if (string.IsNullOrEmpty(SelectedFrameKey))
+            {
+                SelectedFrameKey = key;
+            }
+
+            KeyedFrameArrived?.Invoke(key, frame);
+        });
         SyncFromService();
     }
 
@@ -150,6 +167,31 @@ public sealed partial class VisionViewModel : ObservableObject, IPageLifecycle
         get => _latestFrame;
         private set => SetProperty(ref _latestFrame, value);
     }
+
+    /// <summary>多路输出帧缓存（键=流程输出图像键，UI 线程读写；View 层按键解码显示）。</summary>
+    public Dictionary<string, byte[]> Frames { get; } = new();
+
+    /// <summary>已到达的输出图像键列表（供视觉页切换选择）。</summary>
+    public System.Collections.ObjectModel.ObservableCollection<string> FrameKeys { get; } = new();
+
+    /// <summary>是否有输出图像键到达（控制切换器可见性）。</summary>
+    private bool _hasFrameKeys;
+    public bool HasFrameKeys
+    {
+        get => _hasFrameKeys;
+        private set => SetProperty(ref _hasFrameKeys, value);
+    }
+
+    /// <summary>当前显示的输出图像键（多路输出切换；null=未到达任何键）。</summary>
+    private string? _selectedFrameKey;
+    public string? SelectedFrameKey
+    {
+        get => _selectedFrameKey;
+        set => SetProperty(ref _selectedFrameKey, value);
+    }
+
+    /// <summary>键控帧到达事件（UI 线程转发，供 View 层解码缓存；含键与 JPEG 字节）。</summary>
+    public event Action<string, byte[]>? KeyedFrameArrived;
 
     /// <inheritdoc />
     public void OnNavigatedTo() => SyncFromService();

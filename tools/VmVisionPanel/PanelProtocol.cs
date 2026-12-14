@@ -58,6 +58,9 @@ public sealed class PanelCommand
         _body.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.String
             ? el.GetString()
             : null;
+
+    /// <summary>读取字符串数组参数（如 load 命令的 imageKeys）。</summary>
+    public List<string> StrList(string name) => PanelJson.StrListFromElement(_body, name);
 }
 
 /// <summary>宿主侧使用的宽松 JSON 读取器（供 VmPanelBridgeService 解析事件行）。</summary>
@@ -84,6 +87,24 @@ public static class PanelJson
 
     public static string? Str(Dictionary<string, JsonElement> map, string name) =>
         map.TryGetValue(name, out var el) && el.ValueKind == JsonValueKind.String ? el.GetString() : null;
+
+    /// <summary>从原始 JsonElement 对象体读取字符串数组（供 PanelCommand 使用）。</summary>
+    public static List<string> StrListFromElement(JsonElement body, string name)
+    {
+        var list = new List<string>();
+        if (body.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in el.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.String && item.GetString() is { } s && !string.IsNullOrWhiteSpace(s))
+                {
+                    list.Add(s);
+                }
+            }
+        }
+
+        return list;
+    }
 
     public static bool Bool(Dictionary<string, JsonElement> map, string name, bool fallback = false) =>
         map.TryGetValue(name, out var el) && el.ValueKind == JsonValueKind.True ? true

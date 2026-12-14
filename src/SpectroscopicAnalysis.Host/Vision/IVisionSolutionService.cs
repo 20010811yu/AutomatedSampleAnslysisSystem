@@ -35,6 +35,9 @@ public interface IVisionSolutionService
     /// <summary>自绘显示：收到面板进程回传的最新帧（JPEG 字节）时触发（面板 UI 线程，消费方自行调度）。</summary>
     event Action<byte[]>? FrameArrived;
 
+    /// <summary>自绘显示多路输出：收到某输出键的最新帧时触发（key=流程输出图像键，消费方自行调度）。</summary>
+    event Action<string, byte[]>? KeyedFrameArrived;
+
     /// <summary>异步加载指定 .sol 视觉方案，并刷新流程列表。</summary>
     Task<VisionOperationResult> LoadSolutionAsync(string solutionPath, string? password = null, CancellationToken cancellationToken = default);
 

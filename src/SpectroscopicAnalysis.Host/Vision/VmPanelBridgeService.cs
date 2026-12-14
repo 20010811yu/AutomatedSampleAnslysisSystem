@@ -84,6 +84,9 @@ public sealed class VmPanelBridgeService : IVisionSolutionService, IHostedServic
     /// <inheritdoc />
     public event Action<byte[]>? FrameArrived;
 
+    /// <summary>收到某输出键的最新帧（JPEG 字节）时触发；key 为流程输出图像键（多路输出时区分画面）。</summary>
+    public event Action<string, byte[]>? KeyedFrameArrived;
+
     /// <inheritdoc />
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -364,12 +367,14 @@ public sealed class VmPanelBridgeService : IVisionSolutionService, IHostedServic
                 break;
 
             case "frame":
-                // 自绘显示：面板回传的最新帧（JPEG base64）。解码转交订阅方（视觉页），失败仅记日志
+                // 自绘显示：面板回传的最新帧（JPEG base64）。带 key 为多路输出键控帧，无 key 视为默认单路
                 if (S(map, "data") is { } data && data.Length > 0)
                 {
                     try
                     {
                         var jpeg = Convert.FromBase64String(data);
+                        var key = S(map, "key") ?? "ImageData";
+                        KeyedFrameArrived?.Invoke(key, jpeg);
                         FrameArrived?.Invoke(jpeg);
                     }
                     catch (FormatException ex)
@@ -520,6 +525,7 @@ public sealed class VmPanelBridgeService : IVisionSolutionService, IHostedServic
             ["cmd"] = "load",
             ["path"] = solutionPath?.Trim() ?? string.Empty,
             ["password"] = password ?? string.Empty,
+            ["imageKeys"] = _options.FrameImageKeys.ToArray(), // 自绘显示：流程输出图像候选键名单
         }, precheck: null);
 
     /// <inheritdoc />

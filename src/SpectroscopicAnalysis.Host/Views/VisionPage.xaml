@@ -134,7 +134,19 @@
                 <!-- 自绘视口（WPF Image + 代码后置解码 JPEG 帧；窗口嵌入方案已废弃——跨进程 SetParent
                      破坏 VmRenderControl 的 D3D 渲染，画面由面板进程经管道回传 JPEG 帧） -->
                 <Grid Grid.Row="1">
-                    <Border x:Name="RenderHostBorder"
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- 多路输出切换（首个输出键到达后显示） -->
+                    <ComboBox Grid.Row="0"
+                              ItemsSource="{Binding FrameKeys}"
+                              SelectedItem="{Binding SelectedFrameKey}"
+                              Visibility="{Binding HasFrameKeys, Converter={StaticResource BoolToVisibility}}"
+                              Margin="0,0,0,8" MaxWidth="280" HorizontalAlignment="Left" />
+
+                    <Border Grid.Row="1"
                             Background="{DynamicResource Brush.Bg.Page}"
                             BorderBrush="{DynamicResource Brush.Border.Default}"
                             BorderThickness="1"
@@ -142,9 +154,11 @@
                             ClipToBounds="True">
                         <Image x:Name="FrameImage" Stretch="Uniform" />
                     </Border>
+                </Grid>
 
                     <!-- 控件初始化失败降级提示层（无加密狗/运行环境未就绪时友好展示，不阻塞其他页面） -->
-                    <Border Background="{DynamicResource Brush.Bg.Card}"
+                    <Border Grid.Row="1"
+                            Background="{DynamicResource Brush.Bg.Card}"
                             BorderBrush="{DynamicResource Brush.Border.Default}"
                             BorderThickness="1"
                             CornerRadius="8"
@@ -161,7 +175,6 @@
                                        HorizontalAlignment="Center" />
                         </StackPanel>
                     </Border>
-                </Grid>
             </Grid>
         </Border>
     </Grid>

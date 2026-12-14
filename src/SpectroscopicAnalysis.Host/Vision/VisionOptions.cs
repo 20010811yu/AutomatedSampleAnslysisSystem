@@ -1,5 +1,6 @@
 using System.IO;
 using SpectroscopicAnalysis.Host.LoggingAlarm;
+// Linq/集合表达式经 ImplicitUsings 全局引入
 
 namespace SpectroscopicAnalysis.Host.Vision;
 
@@ -28,6 +29,10 @@ public sealed class VisionOptions
     /// <summary>方案加载后默认绑定到渲染控件的流程名（留空则自动选首个流程）。</summary>
     public string DefaultProcedureName { get; set; } = string.Empty;
 
+    /// <summary>流程输出图像键列表（自绘显示；SDK 无输出枚举 API，按此候选名单逐个尝试取图回传，
+    /// 流程有多路输出图像时宿主按键切换显示；默认 ["ImageData"]，留空自动回退默认值）。</summary>
+    public List<string> FrameImageKeys { get; set; } = ["ImageData"];
+
     /// <summary>宿主启动时是否自动加载 <see cref="SolutionPath"/> 指定的方案。</summary>
     public bool AutoLoadOnStartup { get; set; }
 
@@ -43,6 +48,16 @@ public sealed class VisionOptions
         {
             throw new InvalidOperationException(
                 $"[{ErrorCodes.VisionSolutionLoadFailed}] Vision:VmInstallDir 含非法路径字符：{VmInstallDir}");
+        }
+
+        // 输出图像键候选名单清洗：去空白项；全空回退默认单键（避免面板侧空转）
+        FrameImageKeys = FrameImageKeys
+            .Where(k => !string.IsNullOrWhiteSpace(k))
+            .Select(k => k.Trim())
+            .ToList();
+        if (FrameImageKeys.Count == 0)
+        {
+            FrameImageKeys = ["ImageData"];
         }
     }
 }

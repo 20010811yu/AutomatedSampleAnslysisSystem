@@ -298,7 +298,7 @@ public partial class MainWindow : Window
         switch (msg.Cmd)
         {
             case "load":
-                await HandleLoadAsync(msg.Str("path"), msg.Str("password"));
+                await HandleLoadAsync(msg.Str("path"), msg.Str("password"), msg.StrList("imageKeys"));
                 break;
             case "closeSolution":
                 await HandleCloseAsync();
@@ -323,13 +323,16 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task HandleLoadAsync(string? path, string? password)
+    private async Task HandleLoadAsync(string? path, string? password, List<string>? imageKeys = null)
     {
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         {
             await SendAsync(new { ev = "loadResult", ok = false, message = "视觉方案文件不存在：" + path });
             return;
         }
+
+        // 自绘显示：流程输出图像候选键名单（宿主随 load 下发；缺省回退默认单键）
+        _frameImageKeys = imageKeys is { Count: > 0 } ? imageKeys : ["ImageData"];
 
         try
         {
@@ -581,6 +584,7 @@ public partial class MainWindow : Window
     private bool _solutionLoaded;
     private string? _continuousProcedure;
     private string? _boundProcedure;
+    private List<string> _frameImageKeys = ["ImageData"];
 
     /// <summary>连续运行帧回传定时器（UI 线程轮询流程最新输出图像，300ms ≈ 3fps，控制管道带宽）。</summary>
     private readonly DispatcherTimer _frameTimer = new(DispatcherPriority.Background)
@@ -588,7 +592,8 @@ public partial class MainWindow : Window
         Interval = TimeSpan.FromMilliseconds(300),
     };
 
-    /// <summary>取流程输出图像 → 限宽缩放 → JPEG → frame 事件（宿主自绘显示，失败仅记日志不打断流程）。</summary>
+    /// <summary>取流程输出图像 → 限宽缩放 → JPEG → frame 事件（宿主自绘显示，失败仅记日志不打断流程）。
+    /// 多路输出：按候选键名单逐个尝试 GetOutputImageV2，取到几路回传几路（各帧带 key）。</summary>
     private void TrySendFrame(string procedure)
     {
         try
@@ -600,26 +605,31 @@ public partial class MainWindow : Window
                 return;
             }
 
-            var imageBase = proc.ModuResult.GetOutputImageV2("ImageData");
-            if (imageBase is null)
+            var sentAny = false;
+            foreach (var key in _frameImageKeys)
             {
-                return;
+                try
+                {
+                    var imageBase = proc.ModuResult.GetOutputImageV2(key);
+                    if (imageBase is null)
+                    {
+                        continue;
+                    }
+
+                    using var bitmap = imageBase.ToBitmap();
+                    SendScaledFrame(procedure, key, bitmap);
+                    sentAny = true;
+                }
+                catch (Exception keyEx)
+                {
+                    // 单键失败不影响其他输出键（方案未配置该输出属正常）
+                    Dbg($"frame[{key}] skip: " + Describe(keyEx));
+                }
             }
 
-            using var bitmap = imageBase.ToBitmap();
-            if (bitmap.Width > 1600)
+            if (!sentAny)
             {
-                // 2448 宽原图整帧 JPEG 约 1MB+，限宽 1600 控制管道带宽（显示用途足够）
-                var scaled = new Bitmap(1600, (int)(bitmap.Height * 1600.0 / bitmap.Width));
-                using var g = Graphics.FromImage(scaled);
-                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
-                g.DrawImage(bitmap, 0, 0, scaled.Width, scaled.Height);
-                SendFramePayload(procedure, scaled);
-                scaled.Dispose();
-            }
-            else
-            {
-                SendFramePayload(procedure, bitmap);
+                Dbg("frame: no output image for keys [" + string.Join(",", _frameImageKeys) + "]");
             }
         }
         catch (Exception ex)
@@ -628,15 +638,33 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>位图限宽 1600 缩放后编码发送。</summary>
+    private void SendScaledFrame(string procedure, string key, Bitmap bitmap)
+    {
+        if (bitmap.Width > 1600)
+        {
+            // 2448 宽原图整帧 JPEG 约 1MB+，限宽 1600 控制管道带宽（显示用途足够）
+            using var scaled = new Bitmap(1600, (int)(bitmap.Height * 1600.0 / bitmap.Width));
+            using var g = Graphics.FromImage(scaled);
+            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+            g.DrawImage(bitmap, 0, 0, scaled.Width, scaled.Height);
+            SendFramePayload(procedure, key, scaled);
+        }
+        else
+        {
+            SendFramePayload(procedure, key, bitmap);
+        }
+    }
+
     /// <summary>位图编码 JPEG（质量 80）并经管道发送 frame 事件。</summary>
-    private void SendFramePayload(string procedure, Bitmap bitmap)
+    private void SendFramePayload(string procedure, string key, Bitmap bitmap)
     {
         using var stream = new MemoryStream();
         var encoder = ImageCodecInfo.GetImageEncoders()[GetJpegEncoderIndex()];
         var parameters = new EncoderParameters(1);
         parameters.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 80L);
         bitmap.Save(stream, encoder, parameters);
-        _ = SendAsync(new { ev = "frame", procedure, data = Convert.ToBase64String(stream.ToArray()) });
+        _ = SendAsync(new { ev = "frame", procedure, key, data = Convert.ToBase64String(stream.ToArray()) });
     }
 
     private static int GetJpegEncoderIndex()
