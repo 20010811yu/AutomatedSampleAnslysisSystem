@@ -13,7 +13,7 @@
     { "file": "base_column.stl", "joint": null },
     { "file": "upper_arm.stl", "joint": "J2" },
     { "file": "lower_arm.stl", "joint": "J3" },
-    { "file": "housing.stl", "joint": "J3" },
+    { "file": "housing.stl", "joint": "J1" },
     { "file": "wrist_tubular.stl", "joint": "J4" },
     { "file": "wrist_tilt.stl", "joint": "J5" },
     { "file": "wrist_disk.stl", "joint": "J6" }
