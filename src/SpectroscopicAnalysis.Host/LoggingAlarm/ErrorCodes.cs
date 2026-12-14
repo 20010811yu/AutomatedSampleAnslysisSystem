@@ -5,6 +5,10 @@ namespace SpectroscopicAnalysis.Host.LoggingAlarm;
 /// </summary>
 public static class ErrorCodes
 {
+    // 1xxx 机器人/物料
+    /// <summary>1002 样品未检测到（视觉表面识别/选点未检测到样品）。</summary>
+    public const int SampleNotDetected = 1002;
+
     // 5xxx 数据与业务校验
     /// <summary>[Deprecated] 5003 样品入库校验失败（表单校验/编号或架位重复/厚度约束）。
     /// 填写类错误属用户输入问题，不再进错误链（仅 UI 提示，2026-11-20）；保留码段防复用。</summary>
@@ -72,6 +76,19 @@ public static class ErrorCodes
 
     /// <summary>4013 GNR 命令被拒绝（响应 RESPONSE ≠ 1：拒绝/未知样品/未知方法/未知标样/错误）。</summary>
     public const int GnrCommandRejected = 4013;
+
+    // 4xxx 视觉（海康 VM）
+    /// <summary>4020 视觉连接失败（海康 VM 方案不可用/在线状态异常）。</summary>
+    public const int VisionConnectFailed = 4020;
+
+    /// <summary>4021 视觉请求超时或重试耗尽（表面识别/激发点规划单次执行超时上限取集中配置）。</summary>
+    public const int VisionRequestTimeout = 4021;
+
+    /// <summary>4022 视觉方案加载失败（海康 VM 方案文件缺失/加载异常）。</summary>
+    public const int VisionSolutionLoadFailed = 4022;
+
+    /// <summary>4023 视觉结果解析失败（识别/选点结果结构不符或无有效点位）。</summary>
+    public const int VisionResultParseFailed = 4023;
 
     // 9xxx 系统/急停
     /// <summary>9001 急停（按钮/PLC 信号/通信中断升级）。</summary>
