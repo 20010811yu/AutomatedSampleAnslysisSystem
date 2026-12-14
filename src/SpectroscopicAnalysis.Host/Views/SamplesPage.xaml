@@ -349,6 +349,7 @@
                             <DataGridTextColumn Header="牌号" Binding="{Binding AlloyType}" Width="0.9*" MinWidth="40" ElementStyle="{StaticResource GridCellText}" />
                             <DataGridTextColumn Header="当前/初始厚度 (mm)" Binding="{Binding ThicknessText}" Width="1.5*" MinWidth="80" ElementStyle="{StaticResource GridCellText}" />
                             <DataGridTextColumn Header="最小厚度" Binding="{Binding MinThicknessText}" Width="0.8*" MinWidth="50" ElementStyle="{StaticResource GridCellText}" />
+                            <DataGridTextColumn Header="直径 (mm)" Binding="{Binding DiameterText}" FontFamily="Consolas" Width="0.7*" MinWidth="55" ElementStyle="{StaticResource GridCellText}" />
                             <DataGridTextColumn Header="使用次数" Binding="{Binding UsageText}" Width="0.7*" MinWidth="50" ElementStyle="{StaticResource GridCellText}" />
                             <DataGridTemplateColumn Header="状态">
                                 <DataGridTemplateColumn.CellTemplate>
@@ -693,6 +694,7 @@
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="SampleID" Binding="{Binding SampleId}" FontFamily="Consolas" Width="1.2*" MinWidth="70" ElementStyle="{StaticResource GridCellText}" />
                             <DataGridTextColumn Header="牌号" Binding="{Binding AlloyType}" Width="0.7*" MinWidth="40" ElementStyle="{StaticResource GridCellText}" />
+                            <DataGridTextColumn Header="直径 (mm)" Binding="{Binding DiameterText}" FontFamily="Consolas" Width="0.7*" MinWidth="55" ElementStyle="{StaticResource GridCellText}" />
                                                         <DataGridTemplateColumn Header="状态" Width="1*" MinWidth="70">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
@@ -1244,7 +1246,7 @@
                                             <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
                                         <Grid.Resources>
                                             <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Caption}">
@@ -1282,9 +1284,11 @@
                                         <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding Detail.RackPositionText}" Style="{StaticResource SctOnlyValue}" FontFamily="Consolas" />
                                         <TextBlock Grid.Row="3" Grid.Column="0" Text="关联方法" Style="{StaticResource Text.Caption}" Margin="0,4" />
                                         <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding Detail.MethodText}" Style="{StaticResource DetailValue}" />
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="直径 (mm)" Style="{StaticResource Text.Caption}" Margin="0,4" />
+                                        <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding Detail.DiameterText}" Style="{StaticResource DetailValue}" FontFamily="Consolas" />
 
                                         <!-- 失败原因（生产样分析失败时显示，红色；空值隐藏） -->
-                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="失败原因">
+                                        <TextBlock Grid.Row="5" Grid.Column="0" Text="失败原因">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Caption}">
                                                     <Setter Property="Margin" Value="0,4" />
@@ -1296,7 +1300,7 @@
                                                 </Style>
                                             </TextBlock.Style>
                                         </TextBlock>
-                                        <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding Detail.FailureReasonText}">
+                                        <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding Detail.FailureReasonText}">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Base}">
                                                     <Setter Property="Margin" Value="12,4,0,4" />
@@ -1312,19 +1316,19 @@
                                                 </Style>
                                             </TextBlock.Style>
                                         </TextBlock>
-                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="当前/初始厚度" Style="{StaticResource SctOnlyCaption}" />
-                                        <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding Detail.ThicknessText}" Style="{StaticResource SctOnlyValue}" FontFamily="Consolas" />
-                                        <TextBlock Grid.Row="5" Grid.Column="0" Text="最小厚度" Style="{StaticResource SctOnlyCaption}" />
-                                        <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding Detail.MinThicknessText}" Style="{StaticResource SctOnlyValue}" FontFamily="Consolas" />
-                                        <TextBlock Grid.Row="6" Grid.Column="0" Text="使用次数" Style="{StaticResource SctOnlyCaption}" />
-                                        <TextBlock Grid.Row="6" Grid.Column="1" Text="{Binding Detail.UsageText}" Style="{StaticResource SctOnlyValue}" FontFamily="Consolas" />
-                                        <TextBlock Grid.Row="7" Grid.Column="0" Text="上次使用" Style="{StaticResource SctOnlyCaption}" />
-                                        <TextBlock Grid.Row="7" Grid.Column="1" Text="{Binding Detail.LastUseText}" Style="{StaticResource SctOnlyValue}" FontFamily="Consolas" />
-                                        <TextBlock Grid.Row="8" Grid.Column="0" Text="上次测高" Style="{StaticResource SctOnlyCaption}" />
-                                        <TextBlock Grid.Row="8" Grid.Column="1" Text="{Binding Detail.LastHeightText}" Style="{StaticResource SctOnlyValue}" FontFamily="Consolas" />
+                                        <TextBlock Grid.Row="5" Grid.Column="0" Text="当前/初始厚度" Style="{StaticResource SctOnlyCaption}" />
+                                        <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding Detail.ThicknessText}" Style="{StaticResource SctOnlyValue}" FontFamily="Consolas" />
+                                        <TextBlock Grid.Row="6" Grid.Column="0" Text="最小厚度" Style="{StaticResource SctOnlyCaption}" />
+                                        <TextBlock Grid.Row="6" Grid.Column="1" Text="{Binding Detail.MinThicknessText}" Style="{StaticResource SctOnlyValue}" FontFamily="Consolas" />
+                                        <TextBlock Grid.Row="7" Grid.Column="0" Text="使用次数" Style="{StaticResource SctOnlyCaption}" />
+                                        <TextBlock Grid.Row="7" Grid.Column="1" Text="{Binding Detail.UsageText}" Style="{StaticResource SctOnlyValue}" FontFamily="Consolas" />
+                                        <TextBlock Grid.Row="8" Grid.Column="0" Text="上次使用" Style="{StaticResource SctOnlyCaption}" />
+                                        <TextBlock Grid.Row="8" Grid.Column="1" Text="{Binding Detail.LastUseText}" Style="{StaticResource SctOnlyValue}" FontFamily="Consolas" />
+                                        <TextBlock Grid.Row="9" Grid.Column="0" Text="上次测高" Style="{StaticResource SctOnlyCaption}" />
+                                        <TextBlock Grid.Row="9" Grid.Column="1" Text="{Binding Detail.LastHeightText}" Style="{StaticResource SctOnlyValue}" FontFamily="Consolas" />
                                         <!-- 启用状态（SCT 管理页"禁用标样"只翻转 IsActive，本行让档案详情同步可见；已停用红色提示） -->
-                                        <TextBlock Grid.Row="9" Grid.Column="0" Text="启用状态" Style="{StaticResource SctOnlyCaption}" />
-                                        <TextBlock Grid.Row="9" Grid.Column="1" Text="{Binding Detail.ActiveText}">
+                                        <TextBlock Grid.Row="10" Grid.Column="0" Text="启用状态" Style="{StaticResource SctOnlyCaption}" />
+                                        <TextBlock Grid.Row="10" Grid.Column="1" Text="{Binding Detail.ActiveText}">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock" BasedOn="{StaticResource SctOnlyValue}">
                                                     <Style.Triggers>

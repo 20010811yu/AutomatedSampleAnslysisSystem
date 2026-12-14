@@ -5,10 +5,11 @@
 ## 一、样品注册（`src/SpectroscopicAnalysis.Host/SampleManager/SampleRegistrationService.cs`）
 
 - **牌号复用（生产样/检查样/控样）**：注册表单（`RegisterSampleDialogWindow.xaml` / `SampleRegisterFormViewModel.cs`）三类样品共用「铝锭类型（纯铝/铸造铝/变形铝）+ 牌号」二级联动下拉（数据源 `CompositionStandards.GradeChoicesFor`），必选并自动合成 `"类别-牌号"` 写入 `AlloyType`；**例外——纯铝（原铝）生产样分析前牌号未知**：`SampleRegisterFormViewModel.IsRawAluminumProduction == true` 时牌号下拉替换为只读提示「原铝未知牌号，分析测得元素含量后对照判定标准表自动定级」，`AlloyType` 自动置裸 `"纯铝"` 免选牌号；服务端 `ValidateForm` 统一校验（纯铝生产样 `requireSpecificRawGrade: false` 放行裸 `"纯铝"`，检查样/控样 `requireSpecificRawGrade: true` 仍必填具体牌号）与铸造铝代号合法性；标准样（`SettingUp`）不关联牌号（数据库触发器 `trg_SCT_Sample_AlloyType_Allowed` / `_Update` 强制拦截，存量升级自动移除旧版 `TypeStdOnly` 触发器）。
+- **样品直径必填（全类型）**：注册表单（`RegisterSampleDialogWindow.xaml` / `SampleRegisterFormViewModel.cs`）与注册服务 `ValidateForm` 对生产样/标准样/检查样/控样统一校验「样品直径 (mm)*」（须为大于 0 的有限数值），分别持久化至 `Production_Sample.Diameter` 与 `SCT_Sample.Diameter`（单位 mm；存量库经 `DbInitializer.EnsureCreated` 自动幂等补列，旧行保留 NULL、展示为 "—"）。
 - **初始厚度非必填**：填了须 >0 且 > 最小厚度；留空合法。SCT 样必填架位、最小厚度、最大使用次数。
 - **已填初始厚度** → `CurrentThickness = InitialThickness`，状态 `Normal`、激活。
 - **未填初始厚度** → 存 **0 哨兵**（展示显示 "—"），状态置 `NeedMeasure`、不激活，并**自动入队 HeightMeasure 测高任务**（reason 用专用前缀 `ReasonRegistrationMeasure`，定义于 `SctStrategy/SctTask.cs:28`）。
-- **孪生样品**：检查样兼任控样时同批创建 `-T` 后缀孪生档案（常量 `TwinIdSuffix`），同架位、`PairSampleId` 互指，检查样本体与孪生档案**共同写入选定牌号**；孪生复制主样状态（未填厚度同样 NeedMeasure）。
+- **孪生样品**：检查样兼任控样时同批创建 `-T` 后缀孪生档案（常量 `TwinIdSuffix`），同架位、`PairSampleId` 互指，检查样本体与孪生档案**共同写入选定牌号与样品直径**；孪生复制主样状态（未填厚度同样 NeedMeasure）。
 - **认证标准值录入（检查样/控样）**：注册弹窗（`RegisterSampleDialogWindow.xaml` `CertValueRow` / `SampleRegisterFormViewModel.ElementValueInputs`）针对 `Control`/`TypeStd` 展示 **Al + 9 元素（Si/Fe/Cu/Mg/Zn/Mn/Ti/V/Ga）** 标准值与可选不确定度录入区（可全留空，填了须满足标准值 ∈ (0,100]、不确定度 ≥ 0 且不可只填不确定度）；注册服务 `ValidateAndParseCertifiedValues` 二次校验后，在样品入库后经 `ISctCertifiedValueRepository.ReplaceBySampleId`（`Data/Repositories/SctCertifiedValueRepository.cs`）单事务写入 `SCT_CertifiedValue`。**兼任孪生（`-T`）不重复写行**，与检查样本体共享同一套标准值——样品档案详情面板（`ViewModels/SamplesViewModel.cs` `RefreshDetailAsync`）经 `GetBySampleIdOrPair(sampleId, pairSampleId)` 回退查询并在标题旁提示「（与孪生档案 xxx 共用）」。
 
 ## 二、测高触发（`src/SpectroscopicAnalysis.Host/SctStrategy/SctStrategyEngine.cs`）

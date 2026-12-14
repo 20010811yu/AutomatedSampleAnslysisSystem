@@ -30,6 +30,9 @@ public sealed class SampleRegisterForm
     /// <summary>最小厚度文本（SCT 样必填，>0）。</summary>
     public string MinThickness { get; set; } = string.Empty;
 
+    /// <summary>样品直径文本（mm；所有类型样品必填，>0）。</summary>
+    public string Diameter { get; set; } = string.Empty;
+
     /// <summary>最大使用次数文本（SCT 样必填，≥1）。</summary>
     public string MaxUsageCount { get; set; } = string.Empty;
 

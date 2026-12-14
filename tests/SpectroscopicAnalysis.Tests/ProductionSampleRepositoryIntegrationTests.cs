@@ -254,4 +254,78 @@ public sealed class ProductionSampleRepositoryIntegrationTests : IDisposable
             }
         }
     }
+
+    [Fact]
+    public void Diameter_插入分页往返与存量库迁移补齐()
+    {
+        var today = DateTime.Today;
+        _repo.Insert(new ProductionSample
+        {
+            SampleId = "P-DIA-1",
+            AlloyType = "纯铝",
+            AssociatedMethod = "GB/T 7999-A",
+            Diameter = 50.25,
+            Status = ProductionStatus.Pending,
+            CreatedTime = today,
+        });
+
+        var fromAll = Assert.Single(_repo.GetAll(), p => p.SampleId == "P-DIA-1");
+        Assert.Equal(50.25, fromAll.Diameter);
+        var fromPage = Assert.Single(_repo.GetPage(today, null, null, 20), p => p.SampleId == "P-DIA-1");
+        Assert.Equal(50.25, fromPage.Diameter);
+
+        // 存量旧库（含 RackPosition 列触发 MigrateDropProductionRackColumn 换位重建，且缺 Diameter 列）：
+        // EnsureCreated 须在表重建之后补齐 Diameter 列，避免重建覆盖新列（Status 用新值避免叠加旧状态约束迁移）
+        var dbPath = Path.Combine(Path.GetTempPath(), "prd_repo_test", $"{Guid.NewGuid():N}.db");
+        Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
+        try
+        {
+            var legacyDb = new Db(dbPath);
+            using (var conn = legacyDb.Open())
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = """
+                    CREATE TABLE Production_Sample (
+                        SampleID TEXT PRIMARY KEY,
+                        SampleType TEXT NOT NULL DEFAULT 'Production' CHECK (SampleType = 'Production'),
+                        AlloyType TEXT,
+                        RackPosition TEXT,
+                        AssociatedMethod TEXT,
+                        Status TEXT NOT NULL DEFAULT 'PendingAnalysis' CHECK (Status IN ('PendingAnalysis','Completed')),
+                        CreatedTime TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                        Remark TEXT,
+                        FailureReason TEXT);
+                    INSERT INTO Production_Sample (SampleID, AlloyType, RackPosition, AssociatedMethod, Status, CreatedTime)
+                    VALUES ('PRD-OLD-1', '纯铝', 'P01', 'GB/T 7999-A', 'PendingAnalysis', '2026-01-01 08:00:00');
+                    """;
+                cmd.ExecuteNonQuery();
+            }
+
+            new DbInitializer(legacyDb).EnsureCreated();
+
+            var repo = new ProductionSampleRepository(legacyDb);
+            var legacy = Assert.Single(repo.GetAll(), p => p.SampleId == "PRD-OLD-1");
+            Assert.Null(legacy.Diameter);
+
+            repo.Insert(new ProductionSample
+            {
+                SampleId = "PRD-NEW-1",
+                AlloyType = "铸造铝-ZL101-S",
+                AssociatedMethod = "GB/T 7999-A",
+                Diameter = 60.0,
+                Status = ProductionStatus.Pending,
+                CreatedTime = today,
+            });
+            var inserted = Assert.Single(repo.GetAll(), p => p.SampleId == "PRD-NEW-1");
+            Assert.Equal(60.0, inserted.Diameter);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(dbPath))
+            {
+                File.Delete(dbPath);
+            }
+        }
+    }
 }

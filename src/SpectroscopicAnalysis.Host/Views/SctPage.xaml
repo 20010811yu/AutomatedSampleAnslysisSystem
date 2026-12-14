@@ -389,6 +389,7 @@
                         <DataGridTextColumn Header="架位" Binding="{Binding RackPosition}" Width="0.7*" MinWidth="50" ElementStyle="{StaticResource GridCellText}" />
                         <DataGridTextColumn Header="厚度 当前/初始" Binding="{Binding ThicknessText}" FontFamily="Consolas" Width="1.1*" MinWidth="75" ElementStyle="{StaticResource GridCellText}" />
                         <DataGridTextColumn Header="最小厚度" Binding="{Binding MinThicknessText}" FontFamily="Consolas" Width="0.8*" MinWidth="55" ElementStyle="{StaticResource GridCellText}" />
+                        <DataGridTextColumn Header="直径 (mm)" Binding="{Binding DiameterText}" FontFamily="Consolas" Width="0.7*" MinWidth="55" ElementStyle="{StaticResource GridCellText}" />
                         <DataGridTextColumn Header="使用次数" Binding="{Binding UsageText}" FontFamily="Consolas" Width="0.8*" MinWidth="55" ElementStyle="{StaticResource GridCellText}" />
                         <DataGridTemplateColumn Header="状态" Width="1.2*" MinWidth="80">
                             <DataGridTemplateColumn.CellTemplate>

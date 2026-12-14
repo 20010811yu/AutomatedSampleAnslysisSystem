@@ -27,6 +27,7 @@ public sealed class DbInitializer
             InitialThickness    REAL NOT NULL,
             CurrentThickness    REAL NOT NULL,
             MinThickness        REAL NOT NULL,
+            Diameter            REAL,
             UsageCount          INTEGER NOT NULL DEFAULT 0,
             MaxUsageCount       INTEGER NOT NULL,
             Status              TEXT NOT NULL CHECK (Status IN ('Normal','NeedMeasure','Warning','Disabled')),
@@ -103,6 +104,7 @@ public sealed class DbInitializer
             AlloyType        TEXT,
             RackPosition     TEXT,
             AssociatedMethod TEXT,
+            Diameter         REAL,
             Status           TEXT NOT NULL DEFAULT 'PendingAnalysis' CHECK (Status IN ('PendingAnalysis','Completed')),
             CreatedTime      TEXT NOT NULL DEFAULT (datetime('now','localtime')),
             Remark           TEXT,
@@ -276,6 +278,9 @@ public sealed class DbInitializer
         // 生产样状态机改版（Normal/Analyzing/Failed → PendingAnalysis，失败改记 FailureReason）：
         // 旧表 Status 带 4 值 CHECK 约束无法直接改，需重建表迁移（幂等：仅旧约束存在时执行）
         MigrateProductionStatusCheck(conn, tx);
+        // 样品直径列（单位 mm；存量库幂等补齐；须在 Production_Sample 重建迁移之后执行防覆盖）
+        AddColumnIfMissing(conn, tx, "SCT_Sample", "Diameter", "REAL");
+        AddColumnIfMissing(conn, tx, "Production_Sample", "Diameter", "REAL");
         // 控制限仅允许关联检查样：清理存量库中挂在非 Control 样上的控制限（幂等）
         using (var clean = conn.CreateCommand())
         {

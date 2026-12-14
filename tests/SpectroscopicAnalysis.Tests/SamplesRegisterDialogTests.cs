@@ -62,6 +62,7 @@ public sealed class SamplesRegisterDialogTests
                         form.SampleType = SampleType.SettingUp;
             form.RackPosition = "D01";
             form.MinThickness = "6.0";
+            form.Diameter = "50";
             form.MaxUsageCount = "40";
             form.InitialThickness = "15.5";
             await form.ConfirmCommand.ExecuteAsync(null);
@@ -92,6 +93,7 @@ public sealed class SamplesRegisterDialogTests
             form.RackPosition = "D01";
             form.InitialThickness = "15.5";
             form.MinThickness = "6.0";
+            form.Diameter = "50";
             form.MaxUsageCount = "40";
             await form.ConfirmCommand.ExecuteAsync(null);
         };

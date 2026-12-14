@@ -65,6 +65,7 @@ public sealed class SampleRegistrationService : ISampleRegistrationService
                 InitialThickness = sample.InitialThickness,
                 CurrentThickness = sample.CurrentThickness,
                 MinThickness = sample.MinThickness,
+                Diameter = sample.Diameter,
                 UsageCount = 0,
                 MaxUsageCount = sample.MaxUsageCount,
                 // 孪生随主样：未填初始厚度同样置需测高（首次使用前强制测高）
@@ -189,6 +190,16 @@ public sealed class SampleRegistrationService : ISampleRegistrationService
         if (string.IsNullOrWhiteSpace(form.SampleId))
         {
             return "样品编号不能为空";
+        }
+        // 样品直径（mm）：所有类型样品统一必填，须为大于 0 的有限数值
+        if (string.IsNullOrWhiteSpace(form.Diameter))
+        {
+            return "请填写样品直径";
+        }
+        if (!double.TryParse(form.Diameter.Trim(), out var diameter)
+            || double.IsNaN(diameter) || double.IsInfinity(diameter) || diameter <= 0)
+        {
+            return "样品直径必须为大于 0 的数值";
         }
         if (form.SampleType == SampleType.Production)
         {
@@ -339,6 +350,7 @@ public sealed class SampleRegistrationService : ISampleRegistrationService
         AlloyType = form.AlloyType!.Trim(),             // 校验已确保非空
         AssociatedMethod = form.AnalysisMethod!.Trim(), // 校验已确保非空
         RackPosition = form.RackPosition?.Trim(),       // 校验已确保非空
+        Diameter = double.Parse(form.Diameter.Trim()),  // 校验已确保 > 0
         Status = ProductionStatus.Pending,
         CreatedTime = DateTime.Now,
     };
@@ -361,6 +373,7 @@ public sealed class SampleRegistrationService : ISampleRegistrationService
             InitialThickness = hasInitial ? init : 0,
             CurrentThickness = hasInitial ? init : 0, // 已填：当前厚度 = 初始厚度；未填：0=厚度未知
             MinThickness = double.Parse(form.MinThickness),
+            Diameter = double.Parse(form.Diameter.Trim()),
             UsageCount = 0,
             MaxUsageCount = int.Parse(form.MaxUsageCount),
             Status = hasInitial ? SampleStatus.Normal : SampleStatus.NeedMeasure,

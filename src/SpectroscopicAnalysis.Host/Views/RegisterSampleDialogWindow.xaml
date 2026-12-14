@@ -246,6 +246,18 @@
                         </StackPanel>
                     </Grid>
                 </StackPanel>
+                <!-- 公共字段：样品直径（mm，所有类型样品必填） -->
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" SharedSizeGroup="Label" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="样品直径 (mm)*" Style="{StaticResource Text.Caption}" Width="110" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                        <TextBox Text="{Binding Diameter, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock Text="{Binding DiameterError}" Style="{StaticResource FieldError}" />
+                    </StackPanel>
+                </Grid>
                 <!-- 仅检查样：兼任控样（勾选后同事务创建孪生档案，与检查样本体共用同架位、同牌号、同标准值） -->
                 <StackPanel Orientation="Vertical" Margin="0,0,0,8" Style="{StaticResource ControlRow}">
                     <CheckBox Content="兼任控样（同一物理样品，将同时创建孪生档案：编号 -T 后缀、同架位、同牌号、共享标准值）"

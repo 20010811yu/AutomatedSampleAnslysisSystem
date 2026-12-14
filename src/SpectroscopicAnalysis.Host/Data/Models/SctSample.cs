@@ -43,6 +43,8 @@ public sealed class SctSample
     public double InitialThickness { get; set; }
     public double CurrentThickness { get; set; }
     public double MinThickness { get; set; }
+    /// <summary>样品直径（mm；表级可空兼容存量数据，注册表单必填 > 0）。</summary>
+    public double? Diameter { get; set; }
     public int UsageCount { get; set; }
     public int MaxUsageCount { get; set; }
     public string Status { get; set; } = SampleStatus.Normal;

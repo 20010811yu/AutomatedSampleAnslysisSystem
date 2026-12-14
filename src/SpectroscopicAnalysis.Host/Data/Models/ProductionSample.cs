@@ -24,6 +24,8 @@ public sealed class ProductionSample
     public string? AlloyType { get; set; }
     public string? RackPosition { get; set; }
     public string? AssociatedMethod { get; set; }
+    /// <summary>样品直径（mm；表级可空兼容存量数据，注册表单必填 > 0）。</summary>
+    public double? Diameter { get; set; }
     public string Status { get; set; } = ProductionStatus.Pending;
     public DateTime? CreatedTime { get; set; }
     public string? Remark { get; set; }

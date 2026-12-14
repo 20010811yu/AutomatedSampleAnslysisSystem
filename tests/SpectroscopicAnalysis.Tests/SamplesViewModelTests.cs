@@ -400,6 +400,53 @@ public sealed class SamplesViewModelTests
     }
 
     [Fact]
+    public async Task Load_直径展示映射_SCT与生产样及详情面板()
+    {
+        var sctRepo = new FakeSampleRepository();
+        var sctWithDia = Make("SUS-DIA", SampleType.SettingUp);
+        sctWithDia.Diameter = 50.25;
+        var sctNoDia = Make("SUS-NODIA", SampleType.SettingUp);
+        sctNoDia.Diameter = null;
+        sctRepo.Store.Add(sctWithDia);
+        sctRepo.Store.Add(sctNoDia);
+
+        var prodRepo = new FakeProductionSampleRepository();
+        prodRepo.Store.Add(new ProductionSample
+        {
+            SampleId = "PRD-DIA", AlloyType = "纯铝", RackPosition = "P01",
+            AssociatedMethod = "GB/T 7999-A",
+            Diameter = 45.0, Status = ProductionStatus.Pending, CreatedTime = DateTime.Today,
+        });
+        prodRepo.Store.Add(new ProductionSample
+        {
+            SampleId = "PRD-NODIA", AlloyType = "纯铝", RackPosition = "P02",
+            AssociatedMethod = "GB/T 7999-A",
+            Diameter = null, Status = ProductionStatus.Pending, CreatedTime = DateTime.Today,
+        });
+
+        var vm = new SamplesViewModel(
+            sctRepo, prodRepo, new FakeCertifiedValueRepository(), new FakeControlLimitRepository(),
+            new FakeCoefficientRepository(), new FakeOperationLogRepository(), new FakeSctStrategyEngine(),
+            new FakeSampleRegistrationService(), new FakeUiDispatcher(), new FakeDialogService(), new FakeErrorCollector());
+
+        await vm.LoadCommand.ExecuteAsync(null);
+        var sctRow1 = vm.SctSamples.Single(r => r.SampleId == "SUS-DIA");
+        var sctRow2 = vm.SctSamples.Single(r => r.SampleId == "SUS-NODIA");
+        Assert.Equal("50.25", sctRow1.DiameterText);
+        Assert.Equal("—", sctRow2.DiameterText);
+        vm.SelectedRow = sctRow1;
+        Assert.Equal("50.25", vm.Detail!.DiameterText);
+
+        await vm.SetTableCommand.ExecuteAsync(SamplesViewModel.TableProductionSample);
+        var prodRow1 = vm.ProductionRows.Single(r => r.SampleId == "PRD-DIA");
+        var prodRow2 = vm.ProductionRows.Single(r => r.SampleId == "PRD-NODIA");
+        Assert.Equal("45.0", prodRow1.DiameterText);
+        Assert.Equal("—", prodRow2.DiameterText);
+        vm.SelectedRow = prodRow1;
+        Assert.Equal("45.0", vm.Detail!.DiameterText);
+    }
+
+    [Fact]
     public async Task SetFilter_按类型过滤()
     {
         var vm = CreateWith(

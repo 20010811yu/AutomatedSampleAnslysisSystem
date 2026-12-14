@@ -8,7 +8,7 @@ namespace SpectroscopicAnalysis.Host.Data.Repositories;
 public sealed class ProductionSampleRepository : IProductionSampleRepository
 {
     private const string SelectColumns =
-        "SampleID, SampleType, AlloyType, RackPosition, AssociatedMethod, Status, CreatedTime, Remark, FailureReason";
+        "SampleID, SampleType, AlloyType, RackPosition, AssociatedMethod, Status, CreatedTime, Remark, FailureReason, Diameter";
 
     private readonly Db _db;
 
@@ -129,8 +129,8 @@ public sealed class ProductionSampleRepository : IProductionSampleRepository
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             INSERT OR IGNORE INTO Production_Sample (SampleID, SampleType, AlloyType, RackPosition,
-                AssociatedMethod, Status, CreatedTime, Remark, FailureReason)
-            VALUES ($id, $type, $alloy, $rack, $method, $status,
+                AssociatedMethod, Diameter, Status, CreatedTime, Remark, FailureReason)
+            VALUES ($id, $type, $alloy, $rack, $method, $diameter, $status,
                 COALESCE($created, datetime('now','localtime')), $remark, $failure)
             """;
         Fill(cmd, sample);
@@ -311,6 +311,7 @@ public sealed class ProductionSampleRepository : IProductionSampleRepository
         cmd.Parameters.AddWithValue("$alloy", (object?)sample.AlloyType ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$rack", (object?)sample.RackPosition ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$method", (object?)sample.AssociatedMethod ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$diameter", (object?)sample.Diameter ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$status", sample.Status);
         cmd.Parameters.AddWithValue("$created", (object?)FormatTime(sample.CreatedTime) ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$remark", (object?)sample.Remark ?? DBNull.Value);
@@ -328,6 +329,7 @@ public sealed class ProductionSampleRepository : IProductionSampleRepository
         CreatedTime = ParseTime(r, 6),
         Remark = r.IsDBNull(7) ? null : r.GetString(7),
         FailureReason = r.IsDBNull(8) ? null : r.GetString(8),
+        Diameter = r.IsDBNull(9) ? null : r.GetDouble(9),
     };
 
     private static string? FormatTime(DateTime? time) =>

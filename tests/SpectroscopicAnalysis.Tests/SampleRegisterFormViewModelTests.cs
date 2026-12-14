@@ -140,12 +140,14 @@ public sealed class SampleRegisterFormViewModelTests
                 vm.RackPosition = "A-04";
         vm.InitialThickness = "8";
         vm.MinThickness = "5";
+        vm.Diameter = "50";
         vm.MaxUsageCount = "3";
 
         await vm.ConfirmCommand.ExecuteAsync(null);
 
         Assert.Null(vm.SampleIdError);              // 字段级校验全部通过
         Assert.Null(vm.RackPositionError);
+        Assert.Null(vm.DiameterError);
         Assert.Equal("服务端错误", vm.RegisterError);   // 服务端错误（如查重）回填汇总区
         Assert.False(vm.Confirmed);
     }
@@ -158,6 +160,7 @@ public sealed class SampleRegisterFormViewModelTests
                 vm.AnalysisMethod = "GB/T 7999-A";
         vm.SelectedGrade = "3003";   // 生产样牌号必选（合成 AlloyType="纯铝-3003"）
         vm.RackPosition = "C-01";   // 生产样架位必选
+        vm.Diameter = "50";          // 样品直径必填（mm）
 
         await vm.ConfirmCommand.ExecuteAsync(null);
 
@@ -170,12 +173,15 @@ public sealed class SampleRegisterFormViewModelTests
         var vm = CreateVm();
         vm.SampleIdError = "请填写样品编号";
         vm.ThicknessError = "初始厚度必须大于 0 的数值";
+        vm.DiameterError = "请填写样品直径";
 
         vm.SampleId = "P-9";
         vm.InitialThickness = "10";
+        vm.Diameter = "45.5";
 
         Assert.Null(vm.SampleIdError);
         Assert.Null(vm.ThicknessError);
+        Assert.Null(vm.DiameterError);
     }
 
     [Fact]
@@ -189,6 +195,7 @@ public sealed class SampleRegisterFormViewModelTests
                 vm.AnalysisMethod = "GB/T 7999-A";
         vm.SelectedGrade = "3003";   // 生产样牌号必选（合成 AlloyType="纯铝-3003"）
         vm.RackPosition = "C-01";   // 生产样架位必选
+        vm.Diameter = "50";          // 样品直径必填（mm）
         await vm.ConfirmCommand.ExecuteAsync(null);     // 成功 → Confirmed=true 通知
         vm.CancelCommand.Execute(null);                 // 取消 → Confirmed=false 通知
 
@@ -212,6 +219,7 @@ public sealed class SampleRegisterFormViewModelTests
         vm.SampleId = "P-RAW-1";
         vm.AnalysisMethod = "GB/T 7999-A";
         vm.RackPosition = "P01";
+        vm.Diameter = "50";
         var validate = vm.GetType().GetMethod("ValidateFields", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
         Assert.True((bool)validate.Invoke(vm, null)!);
         Assert.Null(vm.AlloyTypeError);
@@ -287,5 +295,51 @@ public sealed class SampleRegisterFormViewModelTests
         vm.SampleType = SpectroscopicAnalysis.Host.Data.Models.SampleType.Control;
         vm.SctRackPositions = [];
         Assert.Equal("SCT 货架已满（A01–E05 全部占用），请先清理架位后再注册", vm.RackFullHint);
+    }
+
+    [Theory]
+    [InlineData(SampleType.Production, "", "请填写样品直径")]
+    [InlineData(SampleType.Production, "0", "样品直径必须为大于 0 的数值")]
+    [InlineData(SampleType.Production, "-10", "样品直径必须为大于 0 的数值")]
+    [InlineData(SampleType.SettingUp, "", "请填写样品直径")]
+    [InlineData(SampleType.SettingUp, "abc", "样品直径必须为大于 0 的数值")]
+    [InlineData(SampleType.Control, "NaN", "样品直径必须为大于 0 的数值")]
+    public async Task Confirm_样品直径为空或非法_就地提示且不提交(string sampleType, string diameter, string expectedError)
+    {
+        var submitted = false;
+        var vm = new SampleRegisterFormViewModel(_ =>
+        {
+            submitted = true;
+            return Task.FromResult<string?>(null);
+        })
+        {
+            SampleType = sampleType,
+            SampleId = "S-D1",
+            AnalysisMethod = "GB/T 7999-A",
+            RackPosition = "A01",
+            InitialThickness = "12",
+            MinThickness = "5",
+            MaxUsageCount = "50",
+            Diameter = diameter,
+        };
+        if (sampleType == SampleType.Control)
+        {
+            vm.SelectedGrade = "Al99.70";
+        }
+
+        await vm.ConfirmCommand.ExecuteAsync(null);
+
+        Assert.False(submitted);
+        Assert.Equal(expectedError, vm.DiameterError);
+        Assert.False(vm.Confirmed);
+    }
+
+    [Fact]
+    public void ToForm_包含样品直径原文()
+    {
+        var vm = CreateVm();
+        vm.Diameter = "52.5";
+
+        Assert.Equal("52.5", vm.ToForm().Diameter);
     }
 }

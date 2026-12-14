@@ -29,6 +29,8 @@ public sealed partial class SampleRowItem : ObservableObject
     public required string AssociatedMethodText { get; init; }
     public required string ThicknessText { get; init; }
     public required string MinThicknessText { get; init; }
+    /// <summary>样品直径展示（mm，空值显示 "—"）。</summary>
+    public string DiameterText { get; init; } = "—";
     public required string UsageText { get; init; }
     public required string Status { get; init; }
     public required string StatusText { get; init; }
@@ -49,6 +51,8 @@ public sealed class ProductionRowItem
     public string? AlloyType { get; init; }
     public string? RackPosition { get; init; }
     public required string MethodText { get; init; }
+    /// <summary>样品直径展示（mm，空值显示 "—"）。</summary>
+    public string DiameterText { get; init; } = "—";
     /// <summary>原始状态枚举串（视图 DataTrigger 切换徽章颜色）。</summary>
     public required string Status { get; init; }
     public required string StatusText { get; init; }
@@ -158,6 +162,8 @@ public sealed class SampleDetailItem
     public required string ActiveText { get; init; }
     public required string RackPositionText { get; init; }
     public required string MethodText { get; init; }
+    /// <summary>样品直径展示（mm，空值显示 "—"，SCT 样与生产样共用）。</summary>
+    public string DiameterText { get; init; } = "—";
     public required string ThicknessText { get; init; }
     public required string MinThicknessText { get; init; }
     public required string UsageText { get; init; }
@@ -907,6 +913,7 @@ public sealed partial class SamplesViewModel : ObservableObject, IPageLifecycle
         ActiveText = s.IsActive ? "启用" : "已停用",
         RackPositionText = s.RackPosition ?? "—",
         MethodText = string.IsNullOrEmpty(s.AssociatedMethodText) ? "—" : s.AssociatedMethodText,
+        DiameterText = s.DiameterText,
         ThicknessText = s.ThicknessText,
         MinThicknessText = s.MinThicknessText,
         UsageText = s.UsageText,
@@ -929,6 +936,7 @@ public sealed partial class SamplesViewModel : ObservableObject, IPageLifecycle
         ActiveText = "启用",
         RackPositionText = p.RackPosition ?? "—",
         MethodText = p.MethodText,
+        DiameterText = p.DiameterText,
         ThicknessText = "—",
         MinThicknessText = "—",
         UsageText = "—",
@@ -1367,6 +1375,7 @@ public sealed partial class SamplesViewModel : ObservableObject, IPageLifecycle
         AlloyType = p.AlloyType,
         RackPosition = p.RackPosition,
         MethodText = p.AssociatedMethod ?? "—",
+        DiameterText = FormatDiameter(p.Diameter),
         Status = p.Status,
         StatusText = p.Status == ProductionStatus.Completed
             ? "✓ 已完成"
@@ -2271,6 +2280,7 @@ public sealed partial class SamplesViewModel : ObservableObject, IPageLifecycle
         // 厚度未知（新注册未填初始厚度，存 0 哨兵）显示 "—"
         ThicknessText = s.CurrentThickness > 0 ? $"{s.CurrentThickness:0.0#} / {s.InitialThickness:0.0#}" : "—",
         MinThicknessText = $"{s.MinThickness:0.0#}",
+        DiameterText = FormatDiameter(s.Diameter),
         UsageText = $"{s.UsageCount}/{s.MaxUsageCount}",
         Status = s.Status,
         // 档案状态列只展示三种业务状态：正常 / 需测高 / 过薄（Warning 引擎从不写入，归一为正常展示）
@@ -2285,4 +2295,8 @@ public sealed partial class SamplesViewModel : ObservableObject, IPageLifecycle
         LastHeightFullText = s.LastHeightCheckTime?.ToString("yyyy-MM-dd HH:mm:ss") ?? "—",
         LastUseFullText = s.LastUseTime?.ToString("yyyy-MM-dd HH:mm:ss") ?? "—",
     };
+
+    /// <summary>样品直径展示格式化（mm，与厚度展示口径一致；空值或非正数显示 "—"）。</summary>
+    private static string FormatDiameter(double? diameter) =>
+        diameter is > 0 ? $"{diameter.Value:0.0#}" : "—";
 }

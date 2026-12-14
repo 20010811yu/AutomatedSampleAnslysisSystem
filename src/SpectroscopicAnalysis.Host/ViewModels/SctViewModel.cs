@@ -24,6 +24,8 @@ public sealed class SctRowItem
     public string? RackPosition { get; init; }
     public required string ThicknessText { get; init; }
     public required string MinThicknessText { get; init; }
+    /// <summary>样品直径展示（mm，空值显示 "—"）。</summary>
+    public string DiameterText { get; init; } = "—";
     public required string UsageText { get; init; }
     /// <summary>原始状态枚举串（视图 DataTrigger 切换徽章颜色）。</summary>
     public required string Status { get; init; }
@@ -1241,6 +1243,7 @@ public sealed partial class SctViewModel : ObservableObject, IPageLifecycle
         // 厚度未知（新注册未填初始厚度，存 0 哨兵）显示 "—"
         ThicknessText = s.CurrentThickness > 0 ? $"{s.CurrentThickness:0.0#} / {s.InitialThickness:0.0#}" : "—",
         MinThicknessText = $"{s.MinThickness:0.0#}",
+        DiameterText = s.Diameter is > 0 ? $"{s.Diameter.Value:0.0#}" : "—",
         UsageText = $"{s.UsageCount}/{s.MaxUsageCount}",
         Status = s.Status,
         StatusText = s.Status switch

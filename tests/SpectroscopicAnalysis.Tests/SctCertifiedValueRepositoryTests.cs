@@ -111,6 +111,7 @@ public sealed class SctCertifiedValueRepositoryTests
             SelectedGrade = "Al99.70",
             RackPosition = "A02",
             MinThickness = "5",
+            Diameter = "50",
             MaxUsageCount = "50",
         };
 

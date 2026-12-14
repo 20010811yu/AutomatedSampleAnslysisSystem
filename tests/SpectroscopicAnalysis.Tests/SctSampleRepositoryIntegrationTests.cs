@@ -255,6 +255,69 @@ public sealed class SctSampleRepositoryIntegrationTests : IDisposable
         }
     }
 
+    [Fact]
+    public void Diameter_插入更新往返与存量库迁移补齐()
+    {
+        // 新库 Insert / GetById / Update / GetAll 往返
+        var sample = new SctSample
+        {
+            SampleId = "IT-DIA-1", SampleType = SampleType.SettingUp,
+            RackPosition = "D01", InitialThickness = 12, CurrentThickness = 12, MinThickness = 6,
+            Diameter = 50.5, MaxUsageCount = 50, Status = SampleStatus.Normal,
+        };
+        _repo.Insert(sample);
+        Assert.Equal(50.5, _repo.GetById("IT-DIA-1")!.Diameter);
+        Assert.Contains(_repo.GetAll(), s => s.SampleId == "IT-DIA-1" && s.Diameter == 50.5);
+
+        sample.Diameter = 48.25;
+        _repo.Update(sample);
+        Assert.Equal(48.25, _repo.GetById("IT-DIA-1")!.Diameter);
+
+        // 存量旧库（缺 Diameter 列）：EnsureCreated 自动补列，历史行读出为 null，新行可正常写直径
+        var dbPath = Path.Combine(Path.GetTempPath(), "sct_repo_test", $"{Guid.NewGuid():N}.db");
+        try
+        {
+            var legacyDb = new Db(dbPath);
+            using (var conn = legacyDb.Open())
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = """
+                    CREATE TABLE SCT_Sample (
+                        SampleID TEXT PRIMARY KEY, SampleType TEXT NOT NULL, AlloyType TEXT, RackPosition TEXT,
+                        AssociatedMethod TEXT, PairSampleId TEXT,
+                        InitialThickness REAL NOT NULL, CurrentThickness REAL NOT NULL, MinThickness REAL NOT NULL,
+                        UsageCount INTEGER NOT NULL DEFAULT 0, MaxUsageCount INTEGER NOT NULL,
+                        Status TEXT NOT NULL, LastUseTime TEXT, LastHeightCheckTime TEXT,
+                        IsActive INTEGER NOT NULL DEFAULT 1,
+                        CreatedTime TEXT NOT NULL DEFAULT (datetime('now','localtime')));
+                    INSERT INTO SCT_Sample (SampleID, SampleType, RackPosition, InitialThickness, CurrentThickness, MinThickness, MaxUsageCount, Status)
+                    VALUES ('LEGACY-SCT', 'SettingUp', 'A01', 12, 12, 6, 50, 'Normal');
+                    """;
+                cmd.ExecuteNonQuery();
+            }
+
+            new DbInitializer(legacyDb).EnsureCreated();
+
+            var repo = new SctSampleRepository(legacyDb);
+            Assert.Null(repo.GetById("LEGACY-SCT")!.Diameter);
+            repo.Insert(new SctSample
+            {
+                SampleId = "NEW-SCT", SampleType = SampleType.Control, AlloyType = "纯铝-Al99.70",
+                RackPosition = "A02", InitialThickness = 15, CurrentThickness = 15, MinThickness = 6,
+                Diameter = 55.0, MaxUsageCount = 60, Status = SampleStatus.Normal,
+            });
+            Assert.Equal(55.0, repo.GetById("NEW-SCT")!.Diameter);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            if (File.Exists(dbPath))
+            {
+                File.Delete(dbPath);
+            }
+        }
+    }
+
     public void Dispose()
     {
         try

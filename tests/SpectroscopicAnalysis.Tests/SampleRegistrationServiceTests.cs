@@ -23,6 +23,7 @@ public sealed class SampleRegistrationServiceTests
                 AnalysisMethod = "GB/T 7999-A",
         AlloyType = alloy,
         RackPosition = "C-01",
+        Diameter = "50",
     };
 
     private static SampleRegisterForm MakeSctForm(string type, string id = "SUS-001", string alloy = "") => new()
@@ -33,6 +34,7 @@ public sealed class SampleRegistrationServiceTests
         RackPosition = "A-01",
         InitialThickness = "10",
         MinThickness = "5",
+        Diameter = "50",
         MaxUsageCount = "50",
     };
 
@@ -534,6 +536,7 @@ public sealed class SampleRegistrationServiceTests
             RackPosition = "A01",
             InitialThickness = "12",
             MinThickness = "5",
+            Diameter = "50",
             MaxUsageCount = "50",
         };
 
@@ -541,5 +544,54 @@ public sealed class SampleRegistrationServiceTests
 
         Assert.Equal("纯铝检查样/控样请选择具体牌号", error);
         Assert.Empty(_samples.Store);
+    }
+
+    [Theory]
+    [InlineData(SampleType.Production, "", "请填写样品直径")]
+    [InlineData(SampleType.Production, "0", "样品直径必须为大于 0 的数值")]
+    [InlineData(SampleType.Production, "-5.5", "样品直径必须为大于 0 的数值")]
+    [InlineData(SampleType.SettingUp, "", "请填写样品直径")]
+    [InlineData(SampleType.SettingUp, "abc", "样品直径必须为大于 0 的数值")]
+    public async Task 样品直径_为空或非正数被拒且不进错误链(string type, string diameter, string expectedError)
+    {
+        var form = type == SampleType.Production
+            ? MakeProductionForm()
+            : MakeSctForm(type);
+        form.Diameter = diameter;
+
+        var error = await Create().RegisterAsync(form);
+
+        Assert.Equal(expectedError, error);
+        Assert.Empty(_production.Store);
+        Assert.Empty(_samples.Store);
+        Assert.Empty(_errors.Collected);
+    }
+
+    [Fact]
+    public async Task 样品直径_生产样批量与检查样孪生同步落库()
+    {
+        var service = Create();
+
+        // 生产样注册：直径随档案落库（架位须各不相同，P 空间查重）
+        var prodForm = MakeProductionForm(alloy: "纯铝");
+        prodForm.Diameter = "48.5";
+        Assert.Null(await service.RegisterAsync(prodForm));
+        Assert.Equal(48.5, _production.Store.Single().Diameter);
+
+        var second = MakeProductionForm(id: "P-002", alloy: "纯铝");
+        second.RackPosition = "C-02";
+        second.Diameter = "48.5";
+        Assert.Null(await service.RegisterAsync(second));
+        Assert.Equal(48.5, _production.Store.Last().Diameter);
+
+        // 检查样兼任控样：孪生档案复制本体直径（同一物理样品）
+        var ctlForm = MakeSctForm(SampleType.Control, "CTL-DIA-1", alloy: "纯铝-Al99.70");
+        ctlForm.Diameter = "52.5";
+        ctlForm.RegisterAsTypeStdTwin = true;
+        Assert.Null(await service.RegisterAsync(ctlForm));
+        var main = _samples.Store.Single(s => s.SampleId == "CTL-DIA-1");
+        var twin = _samples.Store.Single(s => s.SampleId == "CTL-DIA-1-T");
+        Assert.Equal(52.5, main.Diameter);
+        Assert.Equal(52.5, twin.Diameter);
     }
 }

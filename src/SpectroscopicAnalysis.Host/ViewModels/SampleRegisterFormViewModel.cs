@@ -219,6 +219,10 @@ public sealed partial class SampleRegisterFormViewModel : ObservableObject
     [ObservableProperty]
     private string _minThickness = string.Empty;
 
+    /// <summary>样品直径文本（mm；所有类型样品必填，须为大于 0 的数值）。</summary>
+    [ObservableProperty]
+    private string _diameter = string.Empty;
+
     [ObservableProperty]
     private string _maxUsageCount = string.Empty;
 
@@ -235,6 +239,9 @@ public sealed partial class SampleRegisterFormViewModel : ObservableObject
 
     [ObservableProperty]
     private string? _thicknessError;
+
+    [ObservableProperty]
+    private string? _diameterError;
 
     [ObservableProperty]
     private string? _maxUsageCountError;
@@ -277,6 +284,7 @@ public sealed partial class SampleRegisterFormViewModel : ObservableObject
     partial void OnRackPositionChanged(string? value) => RackPositionError = null;
     partial void OnInitialThicknessChanged(string value) => ThicknessError = null;
     partial void OnMinThicknessChanged(string value) => ThicknessError = null;
+    partial void OnDiameterChanged(string value) => DiameterError = null;
     partial void OnMaxUsageCountChanged(string value) => MaxUsageCountError = null;
     partial void OnAlloyTypeChanged(string? value) => AlloyTypeError = null;
 
@@ -327,6 +335,19 @@ public sealed partial class SampleRegisterFormViewModel : ObservableObject
         if (string.IsNullOrWhiteSpace(SampleId))
         {
             SampleIdError = "请填写样品编号";
+            valid = false;
+        }
+
+        // 样品直径（mm）：所有样品类型统一必填，须为大于 0 的有限数值
+        if (string.IsNullOrWhiteSpace(Diameter))
+        {
+            DiameterError = "请填写样品直径";
+            valid = false;
+        }
+        else if (!double.TryParse(Diameter.Trim(), out var diameter)
+                 || double.IsNaN(diameter) || double.IsInfinity(diameter) || diameter <= 0)
+        {
+            DiameterError = "样品直径必须为大于 0 的数值";
             valid = false;
         }
 
@@ -440,6 +461,7 @@ public sealed partial class SampleRegisterFormViewModel : ObservableObject
         RackPosition = RackPosition,
         InitialThickness = InitialThickness,
         MinThickness = MinThickness,
+        Diameter = Diameter,
         MaxUsageCount = MaxUsageCount,
         CertifiedValues = AllowsCertifiedValues(SampleType)
             ? ElementValueInputs.Select(r => new CertifiedValueInput

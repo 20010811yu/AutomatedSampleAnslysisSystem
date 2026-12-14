@@ -68,6 +68,8 @@ public sealed class SeedBulkTests
             Assert.True(total > 85_000, $"全表总量={total}");
             Assert.Equal(0L, CountWhere("Production_Sample", "Status NOT IN ('PendingAnalysis','Completed')"));
             Assert.Equal(0, CountWhere("SCT_Sample", "SampleType = 'Production'"));
+            Assert.Equal(0L, CountWhere("SCT_Sample", "Diameter IS NULL OR Diameter <= 0"));
+            Assert.Equal(0L, CountWhere("Production_Sample", "Diameter IS NULL OR Diameter <= 0"));
 
             // 幂等：再次注入不增量
             seed.SeedDemo();

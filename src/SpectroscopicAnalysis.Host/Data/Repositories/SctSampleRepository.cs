@@ -9,7 +9,7 @@ public sealed class SctSampleRepository : ISctSampleRepository
 {
     private const string SelectColumns =
         "SampleID, SampleType, AlloyType, RackPosition, AssociatedMethod, PairSampleId, InitialThickness, CurrentThickness, " +
-        "MinThickness, UsageCount, MaxUsageCount, Status, LastUseTime, LastHeightCheckTime, IsActive, CreatedTime";
+        "MinThickness, UsageCount, MaxUsageCount, Status, LastUseTime, LastHeightCheckTime, IsActive, CreatedTime, Diameter";
 
     private readonly Db _db;
 
@@ -48,9 +48,9 @@ public sealed class SctSampleRepository : ISctSampleRepository
         cmd.Transaction = tx;
         cmd.CommandText = """
             INSERT INTO SCT_Sample (SampleID, SampleType, AlloyType, RackPosition, AssociatedMethod, PairSampleId,
-                InitialThickness, CurrentThickness, MinThickness, UsageCount, MaxUsageCount,
+                InitialThickness, CurrentThickness, MinThickness, Diameter, UsageCount, MaxUsageCount,
                 Status, LastUseTime, LastHeightCheckTime, IsActive, CreatedTime)
-            VALUES ($id, $type, $alloy, $rack, $method, $pair, $initThk, $curThk, $minThk, $usage, $maxUsage,
+            VALUES ($id, $type, $alloy, $rack, $method, $pair, $initThk, $curThk, $minThk, $diameter, $usage, $maxUsage,
                 $status, $lastUse, $lastHeight, $active, COALESCE($created, datetime('now','localtime')))
             """;
         Fill(cmd, sample);
@@ -69,6 +69,7 @@ public sealed class SctSampleRepository : ISctSampleRepository
                 SampleType = $type, AlloyType = $alloy, RackPosition = $rack,
                 AssociatedMethod = $method, PairSampleId = $pair,
                 InitialThickness = $initThk, CurrentThickness = $curThk, MinThickness = $minThk,
+                Diameter = $diameter,
                 UsageCount = $usage, MaxUsageCount = $maxUsage, Status = $status,
                 LastUseTime = $lastUse, LastHeightCheckTime = $lastHeight, IsActive = $active
             WHERE SampleID = $id
@@ -159,6 +160,7 @@ public sealed class SctSampleRepository : ISctSampleRepository
         cmd.Parameters.AddWithValue("$initThk", sample.InitialThickness);
         cmd.Parameters.AddWithValue("$curThk", sample.CurrentThickness);
         cmd.Parameters.AddWithValue("$minThk", sample.MinThickness);
+        cmd.Parameters.AddWithValue("$diameter", (object?)sample.Diameter ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$usage", sample.UsageCount);
         cmd.Parameters.AddWithValue("$maxUsage", sample.MaxUsageCount);
         cmd.Parameters.AddWithValue("$status", sample.Status);
@@ -189,6 +191,7 @@ public sealed class SctSampleRepository : ISctSampleRepository
             LastHeightCheckTime = ParseTime(r, 13),
             IsActive = r.GetInt64(14) != 0,
             CreatedTime = ParseTime(r, 15),
+            Diameter = r.IsDBNull(16) ? null : r.GetDouble(16),
         };
         return s;
     }

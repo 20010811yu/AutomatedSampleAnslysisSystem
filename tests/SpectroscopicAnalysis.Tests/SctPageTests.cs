@@ -577,4 +577,19 @@ public sealed class SctPageTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public async Task Load_标样库直径展示映射()
+    {
+        var withDia = MakeSample("SUS-D1");
+        withDia.Diameter = 52.5;
+        var withoutDia = MakeSample("SUS-D2");
+        withoutDia.Diameter = null;
+
+        var (vm, _, _, _, _) = Create(new[] { withDia, withoutDia });
+        await vm.LoadCommand.ExecuteAsync(null);
+
+        Assert.Equal("52.5", vm.SctSamples.Single(r => r.SampleId == "SUS-D1").DiameterText);
+        Assert.Equal("—", vm.SctSamples.Single(r => r.SampleId == "SUS-D2").DiameterText);
+    }
 }
