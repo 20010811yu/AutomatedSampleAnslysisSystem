@@ -12,5 +12,6 @@
          窗口出生定位在屏幕外：句柄需先于嵌入创建并上报宿主，若按默认位置显示会在桌面闪现独立窗口，
          嵌入时由宿主 MoveWindow 移入占位窗口，无需用户感知本进程窗口位置。 -->
 
-    <release:VmRenderControl x:Name="Render" />
+    <!-- 视觉风格与 VisionMaster 官方软件一致：深色底 + 网格（控件自身外观属性，非外部覆盖） -->
+    <release:VmRenderControl x:Name="Render" Background="#FF101418" />
 </Window>
