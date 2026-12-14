@@ -65,7 +65,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private bool _isMaintenanceMode;
 
-    /// <summary>导航项（静态六项，无需变更通知；首项为二级分组）。</summary>
+    /// <summary>导航项（静态七项，无需变更通知；首项为二级分组）。</summary>
     public ReadOnlyObservableCollection<NavItem> NavItems { get; }
 
     private readonly SctStrategy.ISctStrategyEngine _sctEngine;
@@ -78,6 +78,7 @@ public sealed partial class MainViewModel : ObservableObject
         CoefficientsViewModel coefficients,
         DebugViewModel debug,
         SettingsViewModel settings,
+        VisionViewModel vision,
         Vision.IEzCad2Controller ezCad2,
         SctStrategy.ISctStrategyEngine sctEngine,
         Ui.IUiDispatcher ui)
@@ -100,6 +101,7 @@ public sealed partial class MainViewModel : ObservableObject
             samplesNav,
             new() { Title = "SCT 管理", Target = sct },
             new() { Title = "系数管理", Target = coefficients },
+            new() { Title = "视觉", Target = vision },
             new() { Title = "调试", Target = debug },
             new() { Title = "设置", Target = settings },
         };

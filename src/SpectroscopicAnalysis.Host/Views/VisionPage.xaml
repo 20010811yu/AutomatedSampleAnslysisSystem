@@ -1,0 +1,199 @@
+<UserControl x:Class="SpectroscopicAnalysis.Host.Views.VisionPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- 视觉页：海康 VM 方案状态 + 手动表面识别/激发点规划 + 规划坐标展示；
+         设备交互全部经 IVisionService，样式全走 Themes 资源，Grid+Star 弹性布局 -->
+    <UserControl.Resources>
+        <!-- 在线状态点：在线绿 / 离线灰（不写元素本地 Fill，确保 Style DataTrigger 生效） -->
+        <Style x:Key="VisionStatusDot" TargetType="Ellipse" BasedOn="{StaticResource StatusDot}">
+            <Setter Property="Fill" Value="{DynamicResource Brush.Status.Idle}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsOnline}" Value="True">
+                    <Setter Property="Fill" Value="{DynamicResource Brush.Status.Running}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 在线状态文字：颜色+文字双表达（默认值由 Style Setter 提供，避免本地值压掉 Trigger） -->
+        <Style x:Key="VisionStatusText" TargetType="TextBlock" BasedOn="{StaticResource Text.Body}">
+            <Setter Property="Text" Value="离线" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsOnline}" Value="True">
+                    <Setter Property="Text" Value="在线" />
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.Status.Running}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 在线徽章底色：在线浅绿 / 离线浅灰 -->
+        <Style x:Key="VisionStatusBadge" TargetType="Border" BasedOn="{StaticResource Badge.Base}">
+            <Setter Property="Background" Value="{DynamicResource Brush.Badge.Idle.Bg}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsOnline}" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource Brush.Badge.Running.Bg}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 只读坐标结果行：遵循界面规范 5.2（无选中高亮、无行头竖线、使用 DataGridCellsPresenter） -->
+        <Style x:Key="VisionPointRow" TargetType="DataGridRow" BasedOn="{StaticResource GridRow}">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="DataGridRow">
+                        <Border Background="Transparent" BorderThickness="0" SnapsToDevicePixels="True">
+                            <SelectiveScrollingGrid>
+                                <SelectiveScrollingGrid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </SelectiveScrollingGrid.ColumnDefinitions>
+                                <DataGridCellsPresenter Grid.Column="1"
+                                                        ItemsPanel="{TemplateBinding ItemsPanel}"
+                                                        SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+                            </SelectiveScrollingGrid>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="Transparent" />
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
+                    <Setter Property="BorderBrush" Value="Transparent" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="16">
+
+            <!-- ① 视觉方案状态卡 -->
+            <Border Style="{StaticResource Card}" Margin="{DynamicResource Spacing.CardGap}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0">
+                        <TextBlock Text="海康 VM 视觉方案状态" Style="{StaticResource Text.CardTitle}" Margin="0,0,0,8" />
+                        <TextBlock Text="负责样品表面识别与激发点坐标规划；测高沿用既有链路，不经视觉相机。"
+                                   Style="{StaticResource Text.Caption}" TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <Grid Grid.Row="1" Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Grid Grid.Column="0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="方案状态" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,4,12,4" />
+                            <Border Grid.Row="0" Grid.Column="1" Style="{StaticResource VisionStatusBadge}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,4,0,4">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Style="{StaticResource VisionStatusDot}" VerticalAlignment="Center" />
+                                    <TextBlock Style="{StaticResource VisionStatusText}" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="表面识别" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,4,12,4" />
+                            <TextBlock Grid.Row="1" Grid.Column="1"
+                                       Text="{Binding SurfaceResultText}"
+                                       Style="{StaticResource Text.Body}" VerticalAlignment="Center" Margin="0,4,0,4"
+                                       TextTrimming="CharacterEllipsis" />
+                        </Grid>
+
+                        <Grid Grid.Column="1" Margin="12,0,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="最近规划时间" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,4,12,4" />
+                            <TextBlock Grid.Row="0" Grid.Column="1"
+                                       Text="{Binding LastPlanTimeText}"
+                                       Style="{StaticResource Text.Mono}" VerticalAlignment="Center" Margin="0,4,0,4" />
+                        </Grid>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- ② 手动触发操作卡 -->
+            <Border Style="{StaticResource Card}" Margin="{DynamicResource Spacing.CardGap}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0">
+                        <TextBlock Text="视觉手动触发" Style="{StaticResource Text.CardTitle}" Margin="0,0,0,8" />
+                        <TextBlock Text="手动执行表面识别或激发点规划以校验视觉返回结果；执行异常自动上报至报警面板。"
+                                   Style="{StaticResource Text.Caption}" TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,12,0,0">
+                        <Button Content="表面识别" Command="{Binding RecognizeCommand}"
+                                Style="{StaticResource PrimaryBtn}" IsEnabled="{Binding IsNotBusy}" />
+                        <Button Content="激发点规划" Command="{Binding PlanSparksCommand}"
+                                Style="{StaticResource PrimaryBtn}" Margin="8,0,0,0" IsEnabled="{Binding IsNotBusy}" />
+                        <TextBlock Text="{Binding LastStatus}" Style="{StaticResource Text.Caption}"
+                                   VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- ③ 激发点规划结果卡 -->
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="激发点规划坐标" Style="{StaticResource Text.CardTitle}" Margin="0,0,0,8" />
+                    <TextBlock Text="样品坐标系下规划的激发点位（单位：mm），只读展示。"
+                               Style="{StaticResource Text.Caption}" Margin="0,0,0,8" />
+
+                    <!-- 空态 -->
+                    <TextBlock Text="暂无激发点规划结果（点击上方「激发点规划」触发）"
+                               Style="{StaticResource Text.Caption}" Margin="0,4"
+                               Visibility="{Binding HasPoints, Converter={StaticResource BoolToVisibility.Inverse}}" />
+
+                    <!-- 坐标表：只读、垂直居中左对齐、无选中高亮（界面规范 5.2） -->
+                    <DataGrid ItemsSource="{Binding PointRows}"
+                              Visibility="{Binding HasPoints, Converter={StaticResource BoolToVisibility}}"
+                              AutoGenerateColumns="False" IsReadOnly="True"
+                              CanUserAddRows="False" CanUserSortColumns="False"
+                              CanUserResizeColumns="True" CanUserResizeRows="False"
+                              HeadersVisibility="Column" GridLinesVisibility="None"
+                              BorderThickness="0" Background="Transparent"
+                              RowBackground="Transparent" AlternatingRowBackground="Transparent"
+                              RowStyle="{StaticResource VisionPointRow}"
+                              CellStyle="{StaticResource GridCell}"
+                              ColumnHeaderStyle="{StaticResource GridColumnHeader}"
+                              FontSize="{DynamicResource FontSize.Body}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="序号" Binding="{Binding IndexText}" Width="0.6*" MinWidth="60"
+                                                ElementStyle="{StaticResource GridCellText}" />
+                            <DataGridTextColumn Header="X 坐标 (mm)" Binding="{Binding XText}" FontFamily="Consolas" Width="1*" MinWidth="100"
+                                                ElementStyle="{StaticResource GridCellText}" />
+                            <DataGridTextColumn Header="Y 坐标 (mm)" Binding="{Binding YText}" FontFamily="Consolas" Width="1*" MinWidth="100"
+                                                ElementStyle="{StaticResource GridCellText}" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </StackPanel>
+            </Border>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

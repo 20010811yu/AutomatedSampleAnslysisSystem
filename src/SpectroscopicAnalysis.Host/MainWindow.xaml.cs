@@ -80,6 +80,7 @@ public partial class MainWindow : Window
         DebugViewModel => new DebugPage(),
         SpectrometerDebugViewModel => new SpectrometerDebugPage(),
         SettingsViewModel => new SettingsPage(),
+        VisionViewModel => new VisionPage(),
         _ => throw new ArgumentException($"未登记的页面 ViewModel：{viewModel.GetType().Name}"),
     };
 }
