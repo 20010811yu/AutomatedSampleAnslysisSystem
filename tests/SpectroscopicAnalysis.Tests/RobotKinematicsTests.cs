@@ -40,7 +40,8 @@ public class RobotKinematicsTests
     [Fact]
     public void SolveReach_可达点_法兰精确落在目标()
     {
-        var target = (X: 560.0, Y: 180.0, Z: 420.0);
+        // 目标侧向 |y|≤137（底座 ±15° 限幅可达域，见 RobotKinematics.J1LimitDeg）
+        var target = (X: 560.0, Y: 100.0, Z: 420.0);
         var pose = RobotKinematics.SolveReach(target.X, target.Y, target.Z, new RobotPose(0, 20, 10, 0, 30, 0));
         Assert.NotNull(pose);
 
@@ -56,6 +57,37 @@ public class RobotKinematicsTests
         // 半径 3000mm 远超模型可达域，应解算失败而非给出错位姿态
         var pose = RobotKinematics.SolveReach(3000.0, 0.0, 500.0, RobotPose.Home);
         Assert.Null(pose);
+    }
+
+    [Fact]
+    public void SolveReach_侧向超出底座限幅_返回Null()
+    {
+        // |y|=180 超出底座 ±15° 限幅的侧向可达域（≈137mm），应拒绝而非解出超限姿态
+        var pose = RobotKinematics.SolveReach(560.0, 180.0, 420.0, new RobotPose(0, 20, 10, 0, 30, 0));
+        Assert.Null(pose);
+    }
+
+    /// <summary>底座限幅验收：全部点位工作/接近姿态 |J1| ≤ 15°（底座近固定，方位差异由其余关节补偿）。</summary>
+    [Fact]
+    public void RobotStations_全部点位_底座J1不超限幅()
+    {
+        foreach (var station in RobotStations.Points)
+        {
+            if (station.MarkerX == 0 && station.MarkerY == 0 && station.MarkerZ == 0)
+            {
+                continue; // 原点
+            }
+
+            Assert.True(Math.Abs(station.Work.J1) <= RobotKinematics.J1LimitDeg + 1e-6,
+                $"工位 {station.Name} Work J1={station.Work.J1:F2}° 超出 ±{RobotKinematics.J1LimitDeg}° 限幅");
+            Assert.True(Math.Abs(station.Transit.J1) <= RobotKinematics.J1LimitDeg + 1e-6,
+                $"工位 {station.Name} Transit J1={station.Transit.J1:F2}° 超出 ±{RobotKinematics.J1LimitDeg}° 限幅");
+            if (station.Pre is not null)
+            {
+                Assert.True(Math.Abs(station.Pre.Value.J1) <= RobotKinematics.J1LimitDeg + 1e-6,
+                    $"工位 {station.Name} Pre J1={station.Pre.Value.J1:F2}° 超出 ±{RobotKinematics.J1LimitDeg}° 限幅");
+            }
+        }
     }
 
     /// <summary>核心验收：全部工位的工作/接近姿态法兰落点与标记（含悬停高度）误差 < 0.001mm。</summary>

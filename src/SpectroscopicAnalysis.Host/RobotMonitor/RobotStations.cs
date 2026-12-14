@@ -25,10 +25,10 @@ public sealed record StationPoint(
 
 /// <summary>
 /// 机器人虚拟工位库：按钮名 → 场景坐标 + 姿态组。
-/// 布局围绕机器人（面向 +X）按方位角展开：抓取位 / SCT放置位 / 光谱仪位 / 归档位 / 铣削位；
-/// 半径与高度按臂展 FK 可达域取值（570-640mm，300-560mm）。
-/// 工作/接近姿态在静态初始化时由标记坐标经 IK 精确解算（seed 取 fk_tool 网格搜索的历史近似值，
-/// 用于锁定肘部构型分支），保证法兰盘精确落在标记上（<see cref="RobotKinematics"/>）。
+/// 布局收拢在机器人正前方小扇形（|y|≤45，半径 480-620mm，高度 300-560mm），
+/// 底座 J1 被限幅在 ±15° 内近固定，方位/高低差异由大臂/小臂/腕部姿态协助补偿（<see cref="RobotKinematics.J1LimitDeg"/>）。
+/// 工作/接近姿态在静态初始化时由标记坐标经 IK 精确解算（seed 取腕部弯曲构型，
+/// 锁定肘部构型分支），保证法兰盘精确落在标记上（<see cref="RobotKinematics"/>）。
 /// </summary>
 public static class RobotStations
 {
@@ -78,15 +78,17 @@ public static class RobotStations
         const double wristJ4 = 15.0;
         const double wristJ6 = 30.0;
 
-        // 标记坐标为布局真值；seed 为腕部弯曲构型初值（仅作 IK 迭代起点）
+        // 标记坐标为布局真值；seed 为腕部弯曲构型初值（仅作 IK 迭代起点）。
+        // 全部收拢在正前方小扇形（|y|≤45、半径 480-620，底座 J1 限幅 ±15°，见 RobotKinematics.J1LimitDeg）：
+        // 方位差异由大臂/小臂/腕部姿态协助补偿，底座近固定。
         (string Name, double Mx, double My, double Mz, double Dwell)[] defs =
         [
             ("原点", 0.0, 0.0, 0.0, 0.0),
-            ("抓取位", 489, -327, 320, 0.8),
-            ("铣削位", 432, 369, 430, 1.0),
-            ("光谱仪位", 552, 92, 500, 1.2),
-            ("SCT放置位", 621, -128, 560, 1.2),
-            ("归档位", 547, 249, 301, 0.8),
+            ("抓取位", 490, -45, 320, 0.8),
+            ("铣削位", 560, 45, 430, 1.0),
+            ("光谱仪位", 615, -30, 500, 1.2),
+            ("SCT放置位", 600, 45, 560, 1.2),
+            ("归档位", 510, 20, 301, 0.8),
         ];
 
         var points = new List<StationPoint>(defs.Length + 50);
@@ -114,44 +116,37 @@ public static class RobotStations
     }
 
     /// <summary>解算单个点位的工作/接近（/预接近）姿态：标记真值 → IK 精确反解，不可达即抛异常拒绝静默错位。
-    /// 腕部装饰角按 (15,30)→(8,20)→(0,0) 降级尝试——个别点位（如 y=0 附近低层）在满装饰角下不可达，
-    /// 此时以零装饰角保证到点精度优先（该点腕部 J4/J6 不参与变换）。</summary>
+    /// 各姿态独立按 (15,30)→(8,20)→(0,0) 装饰角降级尝试（个别角落姿态满装饰角会把 J1 顶到限幅边界不收敛）；
+    /// 不同姿态装饰角不同时，段间插值对 J4/J6 平滑过渡，无跳变。</summary>
     private static StationPoint SolveStation(string name, double mx, double my, double mz, double dwell,
         double wristJ4, double wristJ6, double? preX = null, double? preY = null, double? preZ = null)
     {
-        // 各姿态独立用通用种子解算（链式用上一姿态作 seed 会锁死坏分支导致不收敛）
-        foreach (var (j4, j6) in new[] { (wristJ4, wristJ6), (8.0, 20.0), (0.0, 0.0) })
+        RobotPose? SolvePose(double px, double py, double pz)
         {
-            var seed = new RobotPose(0, 35, 20, j4, 75, j6);
-            var work = RobotKinematics.SolveReach(mx, my, mz, seed, j4: j4, j6: j6);
-            if (work is null)
+            foreach (var (j4, j6) in new[] { (wristJ4, wristJ6), (8.0, 20.0), (0.0, 0.0) })
             {
-                continue;
-            }
-
-            var transit = RobotKinematics.SolveReach(mx, my, mz + TransitHoverHeight, seed, j4: j4, j6: j6);
-            if (transit is null)
-            {
-                continue;
-            }
-
-            var workOk = work.Value;
-            var transitOk = transit.Value;
-            RobotPose? pre = null;
-            if (preX.HasValue)
-            {
-                var p = RobotKinematics.SolveReach(preX.Value, preY!.Value, preZ!.Value, seed, j4: j4, j6: j6);
-                if (p is null)
+                var seed = new RobotPose(0, 35, 20, j4, 75, j6);
+                var p = RobotKinematics.SolveReach(px, py, pz, seed, j4: j4, j6: j6);
+                if (p is not null)
                 {
-                    continue;
+                    return p.Value;
                 }
-
-                pre = p.Value;
             }
 
-            return new StationPoint(name, transitOk, workOk, dwell, mx, my, mz, pre);
+            return null;
         }
 
-        throw new InvalidOperationException($"点位「{name}」姿态反解失败：({mx:F0},{my:F0},{mz:F0}) 超出可达域");
+        var work = SolvePose(mx, my, mz)
+            ?? throw new InvalidOperationException($"点位「{name}」工作姿态反解失败：({mx:F0},{my:F0},{mz:F0}) 超出可达域");
+        var transit = SolvePose(mx, my, mz + TransitHoverHeight)
+            ?? throw new InvalidOperationException($"点位「{name}」接近姿态反解失败：({mx:F0},{my:F0},{mz + TransitHoverHeight:F0}) 超出可达域");
+        RobotPose? pre = null;
+        if (preX.HasValue)
+        {
+            pre = SolvePose(preX.Value, preY!.Value, preZ!.Value)
+                ?? throw new InvalidOperationException($"点位「{name}」预接近姿态反解失败：({preX.Value:F0},{preY.Value:F0}) 超出可达域");
+        }
+
+        return new StationPoint(name, transit, work, dwell, mx, my, mz, pre);
     }
 }

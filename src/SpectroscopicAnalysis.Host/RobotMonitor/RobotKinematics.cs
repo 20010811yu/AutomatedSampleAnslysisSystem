@@ -12,6 +12,13 @@ public static class RobotKinematics
     /// <summary>装配位姿（全零关节角）下的法兰盘中心（wrist_disk 中心，世界系 mm）。</summary>
     private static readonly double[] FlangeHome = [530.5, 0.0, 889.1];
 
+    /// <summary>
+    /// 底座 J1 限幅（度）：演示场景底座近固定，侧向目标由大臂/小臂/腕部姿态协助到达。
+    /// 本臂 J2–J5 同平面、J4/J6 仅滚转，侧向可达域 ≈ 530.5·sin(J1)，±15° 时约 ±137mm——
+    /// 货架/工位布局（见 RackLayout/RobotStations）必须收拢在该侧向范围内，超限目标解算返回 null。
+    /// </summary>
+    public const double J1LimitDeg = 15.0;
+
     /// <summary>关节装配位姿轴定义：pivot 为转轴过点，direction 为转轴方向（与 rig.json 一致）。</summary>
     private static readonly (double[] Pivot, double[] Axis)[] Joints =
     [
@@ -104,21 +111,27 @@ public static class RobotKinematics
     public static RobotPose? SolveReach(double x, double y, double z, in RobotPose seed,
         double j4 = 0.0, double j6 = 0.0)
     {
-        // 初值：J1 取 asin(y/530.5) 的最近分支（装配位姿法兰在 +X 轴，y≈530.5·sin(J1)），其余取 seed
+        // 初值：J1 取 atan2(y,x) 夹取到限幅窗口（底座近固定，方位差由其余关节姿态补偿），其余取 seed
         const double flangeHomeX = 530.5;
         if (Math.Abs(y) > flangeHomeX)
         {
             return null;
         }
 
-        var j1Base = Math.Asin(y / flangeHomeX) * 180.0 / Math.PI;
-        // 多初值重试：J4/J6 非零时 Y 不再只由 J1 决定，asin 估计可能偏离，多分支+seed 兜底
+        // 快速拒绝：目标侧向超出限幅可达域（530.5·sin(J1Limit)≈137mm，留 5mm 裕量），避免落入慢速网格兜底
+        if (Math.Abs(y) > flangeHomeX * Math.Sin(J1LimitDeg * Math.PI / 180.0) + 5.0)
+        {
+            return null;
+        }
+
+        var j1Base = Math.Clamp(Math.Atan2(y, x) * 180.0 / Math.PI, -J1LimitDeg, J1LimitDeg);
+        // 多初值重试：J4/J6 非零时 Y 不只由 J1 决定，方位角估计可能偏离，多分支+seed 兜底
         double[] j1Candidates =
         [
             NormalizeAngle(j1Base),
-            NormalizeAngle(180.0 - j1Base),
             NormalizeAngle(seed.J1),
-            NormalizeAngle(j1Base * 0.5),
+            NormalizeAngle(Math.Clamp(j1Base * 2.0, -J1LimitDeg, J1LimitDeg)),
+            NormalizeAngle(-j1Base),
         ];
         var q = new[] { j1Base, seed.J2, seed.J3, seed.J5 };
         var seedQ = new[] { j1Base, seed.J2, seed.J3, seed.J5 };
@@ -201,6 +214,9 @@ public static class RobotKinematics
                 {
                     q[k] -= dq[k];
                 }
+
+                // J1 硬限幅：迭代投影回底座窗口（其余关节补偿姿态差异）
+                q[0] = Math.Clamp(q[0], -J1LimitDeg, J1LimitDeg);
             }
 
             var final = Residual(q, wAngle);
@@ -222,7 +238,7 @@ public static class RobotKinematics
         double[] bestQ = [0, 0, 0, 0];
         void ScanGrid(double step, double span)
         {
-            for (var j1 = bestQ[0] - span; j1 <= bestQ[0] + span; j1 += step)
+            for (var j1 = Math.Clamp(bestQ[0] - span, -J1LimitDeg, J1LimitDeg); j1 <= Math.Clamp(bestQ[0] + span, -J1LimitDeg, J1LimitDeg); j1 += step)
             {
                 for (var j2 = bestQ[1] - span; j2 <= bestQ[1] + span; j2 += step)
                 {
@@ -243,20 +259,30 @@ public static class RobotKinematics
             }
         }
 
-        // 全域粗扫（步长 30°）
-        ScanGrid(30.0, 180.0);
-
-        // 最优点邻域两级细化（±30° 内 5°，±5° 内 1°）
-        ScanGrid(5.0, 30.0);
-        ScanGrid(1.0, 5.0);
-
-        // 兜底路径：阻尼梯级重试（大阻尼→小阻尼），折叠构型附近雅可比病态时逐级收紧
-        foreach (var damping in new[] { 1e-2, 1e-3, 1e-5, 1e-7 })
+        // 全域粗扫（步长 30°）+ 多轮渐进精修：每轮网格细化后立即牛顿精修，失败则把最优点
+        // 作为下一轮网格中心再缩窗口细化（限幅后解空间窄，单轮网格+精修会有收敛空洞）
+        var refineSpan = 60.0;
+        for (var round = 0; round < 4; round++)
         {
-            if (Iterate(0.0, 1e-6, 100, damping))
+            ScanGrid(30.0, 180.0);
+            ScanGrid(5.0, refineSpan);
+            ScanGrid(1.0, 5.0);
+            ScanGrid(0.2, 1.0);
+
+            // 把 q 重置为网格最优点再精修（否则用上一候选的陈旧 q 迭代，极易失败）
+            q[0] = Math.Clamp(bestQ[0], -J1LimitDeg, J1LimitDeg);
+            q[1] = bestQ[1];
+            q[2] = bestQ[2];
+            q[3] = bestQ[3];
+            foreach (var damping in new[] { 1e-2, 1e-3, 1e-5, 1e-7 })
             {
-                return new RobotPose(NormalizeAngle(q[0]), q[1], q[2], j4, q[3], j6);
+                if (Iterate(0.0, 1e-6, 100, damping))
+                {
+                    return new RobotPose(NormalizeAngle(q[0]), q[1], q[2], j4, q[3], j6);
+                }
             }
+
+            refineSpan = Math.Max(10.0, refineSpan / 2.0);
         }
 
         return null;

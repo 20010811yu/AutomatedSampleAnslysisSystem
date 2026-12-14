@@ -220,20 +220,12 @@ public partial class Robot3DViewport
             ?? (TryFindResource("Brush.Text.Secondary") as Brush) ?? Brushes.SlateGray;
         var racksRoot = new ModelVisual3D();
 
-        foreach (var (label, isRightRack) in new[] { ("货架1", true), ("货架2", false) })
+        foreach (var (label, rack) in new[] { ("货架1", 0), ("货架2", 1) })
         {
+            // 两货架前后两排并列正前方（深度 X 见 RackLayout.PostXAt，与抓取点位同一真值）
             var rackGroup = new ModelVisual3D();
-
-            // 货架 1（右侧）：正前方布局绕 Z 旋转 -90° 后平移（与 RackLayout.ToRightRack 点位变换一致）
-            if (isRightRack)
-            {
-                var group = new Transform3DGroup();
-                group.Children.Add(new RotateTransform3D(
-                    new AxisAngleRotation3D(new Vector3D(0, 0, 1), RackLayout.RightRackRotateDeg), new Point3D(0, 0, 0)));
-                group.Children.Add(new TranslateTransform3D(
-                    RackLayout.RightRackTranslateX, RackLayout.RightRackTranslateY, 0));
-                rackGroup.Transform = group;
-            }
+            var postX = RackLayout.PostXAt(rack);
+            var plateCenterX = RackLayout.PlateCenterXAt(rack);
 
             // 货架标签（最外侧列立柱顶；随组变换自动落到实际位置）
             rackGroup.Children.Add(new TextVisual3D
@@ -242,7 +234,7 @@ public partial class Robot3DViewport
                 Foreground = labelBrush,
                 Height = 44,
                 Position = new Point3D(
-                    RackLayout.PostX, RackLayout.ColumnY(RackLayout.ColumnCount - 1), RackLayout.PostHeight + 50),
+                    postX, RackLayout.ColumnY(RackLayout.ColumnCount - 1), RackLayout.PostHeight + 50),
                 TextDirection = new Vector3D(1, 0, 0),
                 UpDirection = new Vector3D(0, 0, 1),
             });
@@ -255,7 +247,7 @@ public partial class Robot3DViewport
                 rackGroup.Children.Add(new ModelVisual3D
                 {
                     Content = CreateBoxModel(
-                        new Point3D(RackLayout.PostX, y, RackLayout.PostHeight / 2), 40, 40, RackLayout.PostHeight, _markerIdleBrush),
+                        new Point3D(postX, y, RackLayout.PostHeight / 2), 40, 40, RackLayout.PostHeight, _markerIdleBrush),
                 });
 
                 for (var l = 0; l < RackLayout.LevelCount; l++)
@@ -265,15 +257,15 @@ public partial class Robot3DViewport
                     rackGroup.Children.Add(new ModelVisual3D
                     {
                         Content = CreateBoxModel(
-                            new Point3D(RackLayout.PlateCenterX, y, plateZ),
+                            new Point3D(plateCenterX, y, plateZ),
                             RackLayout.PlateLengthX, RackLayout.PlateWidthY, RackLayout.PlateThickness, bracketBrush),
                     });
                     // U 形挡块（托板外端立沿，防止样品滑出）
                     rackGroup.Children.Add(new ModelVisual3D
                     {
                         Content = CreateBoxModel(
-                            new Point3D(RackLayout.PlateCenterX - RackLayout.PlateLengthX / 2.0 + 20, y, plateZ + RackLayout.PlateThickness / 2.0 + 27),
-                            36, RackLayout.PlateWidthY - 20, 55, bracketBrush),
+                            new Point3D(plateCenterX - RackLayout.PlateLengthX / 2.0 + 20, y, plateZ + RackLayout.PlateThickness / 2.0 + 27),
+                            36, RackLayout.PlateWidthY - 8, 55, bracketBrush),
                     });
                 }
             }
