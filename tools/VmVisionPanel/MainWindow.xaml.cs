@@ -54,6 +54,22 @@ public partial class MainWindow : Window
         _ = Task.Run(ParentWatchLoopAsync);
     }
 
+    /// <summary>轻量链路追踪：面板是独立进程且窗口隐藏，SDK 加载失败/命令异常无法经 UI 暴露，
+    /// 落盘到 %TEMP%\vmpanel_debug.log 供排查（异常兜底与关键命令保留）。</summary>
+    internal static void Dbg(string message)
+    {
+        try
+        {
+            File.AppendAllText(
+                Path.Combine(Path.GetTempPath(), "vmpanel_debug.log"),
+                DateTime.Now.ToString("HH:mm:ss.fff") + " " + message + "\n");
+        }
+        catch
+        {
+            // 诊断日志失败不影响主链路
+        }
+    }
+
     /// <summary>连接宿主管道并循环处理命令（断开即退出进程，由宿主负责生命周期）。</summary>
     private async Task LinkLoopAsync(IntPtr hwnd)
     {
@@ -70,6 +86,10 @@ public partial class MainWindow : Window
                 catch (TimeoutException)
                 {
                     // 服务端尚未就绪，短暂等待后重试
+                }
+                catch (Exception ex)
+                {
+                    Dbg("connect error " + attempt + ": " + ex.GetType().Name + " " + ex.Message);
                 }
             }
 
@@ -169,6 +189,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        Dbg("cmd=" + msg.Cmd);
         switch (msg.Cmd)
         {
             case "load":
@@ -190,16 +211,16 @@ public partial class MainWindow : Window
                 await HandleStopContinuousAsync();
                 break;
             case "zoomIn":
-                SafeView(() => Render.EnlargeView());
+                SafeView("zoomIn", () => Render.EnlargeView());
                 break;
             case "zoomOut":
-                SafeView(() => Render.ShrinkView());
+                SafeView("zoomOut", () => Render.ShrinkView());
                 break;
             case "resetView":
-                SafeView(() => Render.InitViewSize());
+                SafeView("resetView", () => Render.InitViewSize());
                 break;
             case "clearDisplay":
-                SafeView(() => Render.ClearDisplayView());
+                SafeView("clearDisplay", () => Render.ClearDisplayView());
                 break;
             case "exit":
                 Application.Current.Shutdown(0);
@@ -276,6 +297,8 @@ public partial class MainWindow : Window
         {
             if (!_solutionLoaded)
             {
+                // 宿主 BindProcedureAsync 等待 bindResult 应答（10s 超时），失败也必须回执
+                _ = SendAsync(new { ev = "bindResult", ok = false, message = "方案未加载，无法绑定流程" });
                 return;
             }
 
@@ -283,6 +306,7 @@ public partial class MainWindow : Window
             {
                 Render.ModuleSource = null;
                 Render.ClearDisplayView();
+                _ = SendAsync(new { ev = "bindResult", ok = true, message = "已清除流程绑定" });
                 return;
             }
 
@@ -290,11 +314,16 @@ public partial class MainWindow : Window
             {
                 Render.ModuleSource = module;
                 Render.InitViewSize();
+                _ = SendAsync(new { ev = "bindResult", ok = true, message = "流程绑定成功：" + procedure });
+            }
+            else
+            {
+                _ = SendAsync(new { ev = "bindResult", ok = false, message = "方案中未找到流程：" + procedure });
             }
         }
         catch (Exception ex)
         {
-            _ = SendAsync(new { ev = "error", message = "绑定流程渲染源失败：" + Describe(ex) });
+            _ = SendAsync(new { ev = "bindResult", ok = false, message = "绑定流程渲染源失败：" + Describe(ex) });
         }
     }
 
@@ -382,15 +411,17 @@ public partial class MainWindow : Window
         }
     }
 
-    private void SafeView(Action action)
+    /// <summary>执行视图操作并回执 viewResult（宿主按 10s 超时等待应答，成功也必须回复）。</summary>
+    private async void SafeView(string cmd, Action action)
     {
         try
         {
             action();
+            await SendAsync(new { ev = "viewResult", ok = true, cmd, message = "视图操作完成" });
         }
         catch (Exception ex)
         {
-            _ = SendAsync(new { ev = "error", message = "视图操作失败：" + Describe(ex) });
+            await SendAsync(new { ev = "viewResult", ok = false, cmd, message = "视图操作失败：" + Describe(ex) });
         }
     }
 

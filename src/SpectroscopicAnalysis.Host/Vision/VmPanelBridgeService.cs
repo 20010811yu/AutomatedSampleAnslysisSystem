@@ -354,6 +354,15 @@ public sealed class VmPanelBridgeService : IVisionSolutionService, IHostedServic
                 CompletePending("runOnceResult", B(map, "ok"), S(map, "message") ?? "流程执行完成");
                 break;
 
+            case "bindResult":
+                CompletePending("bindResult", B(map, "ok"), S(map, "message") ?? (B(map, "ok") ? "流程绑定成功" : "流程绑定失败"));
+                RaiseStateChanged();
+                break;
+
+            case "viewResult":
+                CompletePending("viewResult", B(map, "ok"), S(map, "message") ?? "视图操作完成");
+                break;
+
             case "continuousState":
                 lock (_stateLock)
                 {
