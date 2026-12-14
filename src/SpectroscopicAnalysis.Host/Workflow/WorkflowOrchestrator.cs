@@ -143,7 +143,19 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
     /// <inheritdoc />
     public async Task StopAsync(CancellationToken ct)
     {
-        _cts?.Cancel();
+        // CTS 可能已被 DisposeAsync 释放（宿主先 Stop 后 Dispose 的时序下 Cancel 不得再触达已释放实例）
+        if (_cts is not null)
+        {
+            try
+            {
+                _cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // 已释放 = 主循环已停止，直接走等待收尾
+            }
+        }
+
         if (_loop is not null)
         {
             try
@@ -178,8 +190,10 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
-        _cts?.Dispose();
+        // 先停主循环再释放 CTS（顺序不可倒置：StopAsync 内部要 Cancel）
         await StopAsync(CancellationToken.None);
+        _cts?.Dispose();
+        _cts = null;
     }
 
     // ==================== 主循环 ====================

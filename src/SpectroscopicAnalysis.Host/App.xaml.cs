@@ -233,6 +233,10 @@ public partial class App
         Workflow.TaskState.ValidateTransitions();
         _ = _host.Services.GetRequiredService<Workflow.IWorkflowOrchestrator>().StartAsync(CancellationToken.None);
 
+        // 机器人点位库后台预热：56 点位 IK 解算较重（含限幅兜底网格），必须在后台线程完成，
+        // 避免主线程首访 RobotStations 时阻塞 UI（表现为窗口假死）
+        await Task.Run(() => _ = RobotMonitor.RobotStations.Points.Count);
+
         // 主窗口由 DI 提供；DataContext = MainViewModel（组合根装配，View 零业务）
         var mainWindow = _host.Services.GetRequiredService<MainWindow>();
         mainWindow.DataContext = _host.Services.GetRequiredService<ViewModels.MainViewModel>();

@@ -259,15 +259,13 @@ public static class RobotKinematics
             }
         }
 
-        // 全域粗扫（步长 30°）+ 多轮渐进精修：每轮网格细化后立即牛顿精修，失败则把最优点
-        // 作为下一轮网格中心再缩窗口细化（限幅后解空间窄，单轮网格+精修会有收敛空洞）
-        var refineSpan = 60.0;
-        for (var round = 0; round < 4; round++)
+        // 全域粗扫（步长 30°）一次 + 多轮渐进精修：宽窗口用粗步长（代价 ~ (2·span/step)^4，
+        // 宽窗口细步长会到数十万次 FK 评估导致点位库初始化卡 UI 数十秒），逐级缩窗加密后立即牛顿精修，
+        // 失败则进入下一轮（限幅后解空间窄，单轮网格+精修会有收敛空洞）
+        ScanGrid(30.0, 180.0);
+        foreach (var (refineStep, refineSpan) in new[] { (10.0, 60.0), (5.0, 20.0), (1.0, 5.0), (0.2, 1.0) })
         {
-            ScanGrid(30.0, 180.0);
-            ScanGrid(5.0, refineSpan);
-            ScanGrid(1.0, 5.0);
-            ScanGrid(0.2, 1.0);
+            ScanGrid(refineStep, refineSpan);
 
             // 把 q 重置为网格最优点再精修（否则用上一候选的陈旧 q 迭代，极易失败）
             q[0] = Math.Clamp(bestQ[0], -J1LimitDeg, J1LimitDeg);
@@ -281,8 +279,6 @@ public static class RobotKinematics
                     return new RobotPose(NormalizeAngle(q[0]), q[1], q[2], j4, q[3], j6);
                 }
             }
-
-            refineSpan = Math.Max(10.0, refineSpan / 2.0);
         }
 
         return null;
