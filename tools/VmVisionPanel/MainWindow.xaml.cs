@@ -606,30 +606,44 @@ public partial class MainWindow : Window
             }
 
             var sentAny = false;
-            foreach (var key in _frameImageKeys)
+            var triedKeys = new List<string>();
+            // 候选键 = 配置名单 + 常见默认名（方案输出名各异时提高命中率；重复键自动去重）
+            var candidates = new List<string>(_frameImageKeys);
+            foreach (var common in new[] { "ImageData", "ImageData1", "Image", "输出图像", "输出图像1" })
+            {
+                if (!candidates.Contains(common))
+                {
+                    candidates.Add(common);
+                }
+            }
+
+            foreach (var key in candidates)
             {
                 try
                 {
                     var imageBase = proc.ModuResult.GetOutputImageV2(key);
                     if (imageBase is null)
                     {
+                        triedKeys.Add(key + "(null)");
                         continue;
                     }
 
                     using var bitmap = imageBase.ToBitmap();
                     SendScaledFrame(procedure, key, bitmap);
+                    triedKeys.Add(key + "(OK)");
                     sentAny = true;
                 }
                 catch (Exception keyEx)
                 {
                     // 单键失败不影响其他输出键（方案未配置该输出属正常）
+                    triedKeys.Add(key + "(缺)");
                     Dbg($"frame[{key}] skip: " + Describe(keyEx));
                 }
             }
 
             if (!sentAny)
             {
-                Dbg("frame: no output image for keys [" + string.Join(",", _frameImageKeys) + "]");
+                Dbg("frame: no output image, tried: " + string.Join(",", triedKeys));
             }
         }
         catch (Exception ex)
