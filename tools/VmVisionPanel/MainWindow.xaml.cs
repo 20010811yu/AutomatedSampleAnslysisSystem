@@ -45,7 +45,28 @@ public partial class MainWindow : Window
 
         if (string.IsNullOrWhiteSpace(_pipeName))
         {
-            Application.Current.Shutdown(1);
+            // 独立自检模式：--standalone [--sol 方案路径]——不经宿主，窗口直接显示在屏幕上，
+            // 自行加载方案并对首个流程连续运行，用于隔离排查 VmRenderControl 自身渲染问题
+            for (var i = 0; i < args.Length - 1; i++)
+            {
+                if (string.Equals(args[i], "--sol", StringComparison.OrdinalIgnoreCase))
+                {
+                    _standaloneSolutionPath = args[i + 1];
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(_standaloneSolutionPath))
+            {
+                WindowStartupLocation = WindowStartupLocation.CenterScreen;
+                Width = 1280;
+                Height = 720;
+                WindowState = WindowState.Normal;
+                _ = RunStandaloneAsync(_standaloneSolutionPath!);
+            }
+            else
+            {
+                Application.Current.Shutdown(1);
+            }
             return;
         }
 
@@ -69,6 +90,33 @@ public partial class MainWindow : Window
             // 诊断日志失败不影响主链路
         }
     }
+
+    /// <summary>独立自检：加载方案并连续运行首个流程（画面直接显示在本窗口，不经管道与宿主）。</summary>
+    private async Task RunStandaloneAsync(string path)
+    {
+        try
+        {
+            await Task.Delay(500); // 等窗口完成首次布局
+            Dbg("standalone: load " + path);
+            VmSolution.Load(path, string.Empty);
+            _solutionLoaded = true;
+            var list = VmSolution.Instance.GetAllProcedureList();
+            if (list.nNum > 0 && VmSolution.Instance[list.astProcessInfo[0].strProcessName] is VmProcedure proc)
+            {
+                Render.ModuleSource = proc;
+                Render.InitViewSize();
+                proc.ContinuousRunEnable = true;
+                Dbg("standalone: continuous run " + list.astProcessInfo[0].strProcessName);
+            }
+        }
+        catch (Exception ex)
+        {
+            Dbg("standalone error: " + Describe(ex));
+            Title = "自检失败：" + Describe(ex);
+        }
+    }
+
+    private string? _standaloneSolutionPath;
 
     /// <summary>连接宿主管道并循环处理命令（断开即退出进程，由宿主负责生命周期）。</summary>
     private async Task LinkLoopAsync(IntPtr hwnd)
