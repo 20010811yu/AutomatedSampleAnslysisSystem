@@ -493,15 +493,9 @@ public sealed class VmPanelBridgeService : IVisionSolutionService, IHostedServic
             return new VisionOperationResult(false, "请先加载视觉方案");
         }
 
-        await _opLock.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            return await action().ConfigureAwait(false);
-        }
-        finally
-        {
-            _opLock.Release();
-        }
+        // 注意：此处不可再获取 _opLock——内部 RunOpAsync 自己会取锁，SemaphoreSlim 不可重入，
+        // 双重取锁会自死锁（表现为"采图中"永远不结束、命令发不出去）
+        return await action().ConfigureAwait(false);
     }
 
     /// <inheritdoc />

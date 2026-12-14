@@ -220,7 +220,7 @@ public partial class App
         // 视觉模块启动提示：面板进程由 VmPanelBridgeService 随宿主拉起（VisionMaster SDK 仅支持 Framework 进程内运行）
         var visionOptions = _host.Services.GetRequiredService<Vision.VisionOptions>();
         var visionStartHint = visionOptions.AutoLoadOnStartup && !string.IsNullOrWhiteSpace(visionOptions.SolutionPath)
-            ? $"海康 VM 视觉模块已接入（面板进程桥接），正在后台自动加载方案：{visionOptions.SolutionPath}"
+            ? $"海康 VM 视觉模块已接入（面板进程桥接），启动期同步加载方案（加载完成后才启动 PLC 连接）：{visionOptions.SolutionPath}"
             : "海康 VM 视觉模块已接入（面板进程桥接），可在左侧「视觉」页选择 .sol 方案并实时预览相机图像";
         systemLog.Log("海康VM", visionStartHint);
 
