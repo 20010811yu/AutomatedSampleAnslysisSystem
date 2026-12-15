@@ -22,6 +22,12 @@
     <Using Remove="System.Windows.Forms" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <!-- VisionMaster 安装目录（可被环境变量/命令行 -p 覆盖；与主工程一致默认本机安装路径）。
+         必须先于下方引用 ItemGroup 定义——MSBuild 顺序求值，属性后置会导致 HintPath 求值时为空 -->
+    <VisionMasterDir Condition="'$(VisionMasterDir)' == ''">D:\VisionMaster4.4.0</VisionMasterDir>
+  </PropertyGroup>
+
   <ItemGroup>
     <!-- 海康 VisionMaster 4.4.0 SDK（仅 .NET Framework 进程内运行；Private=False 运行时经 GAC/安装目录解析） -->
     <Reference Include="VM.Core">
@@ -49,10 +55,5 @@
       <Private>False</Private>
     </Reference>
   </ItemGroup>
-
-  <PropertyGroup>
-    <!-- VisionMaster 安装目录（可被环境变量/命令行 -p 覆盖；与主工程一致默认本机安装路径） -->
-    <VisionMasterDir Condition="'$(VisionMasterDir)' == ''">D:\新建文件夹\VisionMaster4.4.0</VisionMasterDir>
-  </PropertyGroup>
 
 </Project>
