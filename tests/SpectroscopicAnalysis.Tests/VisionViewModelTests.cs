@@ -34,6 +34,12 @@ internal sealed class FakeVisionSolutionService : IVisionSolutionService
     public bool PanelAvailable { get; set; } = true;
 
     public event Action? StateChanged;
+    public event Action<byte[]>? FrameArrived;
+    public event Action<string, byte[]>? KeyedFrameArrived;
+
+    // 测试辅助：触发帧事件（保持事件被引用，消除 CS0067）
+    internal void RaiseFrame(byte[] frame) => FrameArrived?.Invoke(frame);
+    internal void RaiseKeyedFrame(string key, byte[] frame) => KeyedFrameArrived?.Invoke(key, frame);
 
     private VisionOperationResult Ok(string message) => new(true, message);
     private VisionOperationResult Fail(string message) => new(false, message);
@@ -234,36 +240,40 @@ public sealed class VisionViewModelTests
     }
 
     [Fact]
-    public async Task 关闭方案_清空流程并下发清空画面命令()
+    public async Task 关闭方案_清空流程与画面()
     {
         var (vm, service, _, _, _) = CreateVm();
         vm.SolutionPath = @"C:\Solutions\demo.sol";
         await vm.LoadSolutionCommand.ExecuteAsync(null);
+        service.RaiseFrame([1, 2, 3]);
+        Assert.NotNull(vm.LatestFrame);
 
         await vm.CloseSolutionCommand.ExecuteAsync(null);
 
         Assert.False(vm.IsSolutionLoaded);
         Assert.Empty(vm.Procedures);
         Assert.Null(vm.SelectedProcedure);
-        Assert.Contains("clearDisplay", service.ViewCommands);
+        Assert.Null(vm.LatestFrame); // 关闭方案同时清空自绘视口
     }
 
     [Fact]
-    public async Task 视图命令_经桥接服务下发到面板进程()
+    public async Task 视图命令_宿主本地缩放与清空()
     {
-        var (vm, service, _, _, _) = CreateVm();
-        vm.SolutionPath = @"C:\Solutions\demo.sol";
-        await vm.LoadSolutionCommand.ExecuteAsync(null);
-        service.ViewCommands.Clear();
+        var (vm, _, _, _, _) = CreateVm();
 
-        await vm.ZoomInCommand.ExecuteAsync(null);
-        await vm.ZoomOutCommand.ExecuteAsync(null);
-        await vm.ResetViewCommand.ExecuteAsync(null);
-        await vm.ClearDisplayCommand.ExecuteAsync(null);
+        vm.ZoomInCommand.Execute(null);
+        Assert.Equal(1.25, vm.ViewScale);
 
-        Assert.Equal(["zoomIn", "zoomOut", "resetView", "clearDisplay"], service.ViewCommands);
+        vm.ZoomOutCommand.Execute(null);
+        Assert.Equal(1.0, vm.ViewScale);
+
+        vm.ZoomInCommand.Execute(null);
+        vm.ResetViewCommand.Execute(null);
+        Assert.Equal(1.0, vm.ViewScale);
+
+        vm.ClearDisplayCommand.Execute(null);
+        Assert.Null(vm.LatestFrame);
     }
-
     [Fact]
     public void 渲染嵌入失败_展示降级错误并走4020错误链与VM日志()
     {
