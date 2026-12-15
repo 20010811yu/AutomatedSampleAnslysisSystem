@@ -30,19 +30,22 @@ public partial class App
         var currentId = Environment.ProcessId;
         var exeName = Environment.ProcessPath is { } path ? System.IO.Path.GetFileNameWithoutExtension(path) : null;
 
-        foreach (var process in System.Diagnostics.Process.GetProcesses())
-        {
-            if (process.Id == currentId)
-            {
-                continue;
-            }
+        // 只按进程名精确查询（Process.GetProcesses 全量枚举并逐个读 MainWindowHandle 非常慢，可达数秒，
+        // 是启动期可感知的卡顿来源；同名进程通常只有个位数）
+        var candidates = exeName != null
+            ? System.Diagnostics.Process.GetProcessesByName(exeName)
+            : System.Diagnostics.Process.GetProcesses()
+                .Where(p => p.ProcessName.Contains("SpectroscopicAnalysis", StringComparison.OrdinalIgnoreCase))
+                .ToArray();
 
-            var nameMatches = exeName != null
-                ? string.Equals(process.ProcessName, exeName, StringComparison.OrdinalIgnoreCase)
-                : process.ProcessName.Contains("SpectroscopicAnalysis", StringComparison.OrdinalIgnoreCase);
-            if (nameMatches && process.MainWindowHandle != IntPtr.Zero)
+        foreach (var process in candidates)
+        {
+            using (process)
             {
-                return true;
+                if (process.Id != currentId && process.MainWindowHandle != IntPtr.Zero)
+                {
+                    return true;
+                }
             }
         }
 
@@ -208,9 +211,16 @@ public partial class App
             Log.CloseAndFlush();
         };
 
+        // 先显示窗口再启动宿主：托管服务串行启动中 VmPanelBridgeService.StartAsync 会同步等待视觉面板
+        // 冷启动（PanelConnectTimeoutMs 最长 60s）并等待 .sol 方案加载完成（设备启动时序约束保留在宿主内部），
+        // 若在窗口显示前 await Host.Start，这段数十秒里窗口不出现，表现为"双击后长时间无反应"
+        var mainWindow = _host.Services.GetRequiredService<MainWindow>();
+        mainWindow.DataContext = _host.Services.GetRequiredService<ViewModels.MainViewModel>();
+        mainWindow.Show();
+
         // 在后台线程启动宿主：部分托管服务启动路径会经 UiDispatcher.Invoke 回 UI 线程
         // （如 EzCad2Launcher.Launch→SetOnline），若在 UI 线程同步 Start 则双方互等死锁，
-        // 表现为窗口不出现、进程僵住
+        // 表现为窗口不出现、进程僵住；窗口已显示，UI 线程消息循环空闲，互等不会再发生
         await Task.Run(_host.Start);
 
         // 全流程日志开场：应用启动 + 设备网关模式（Stub；PLC/GNR 真实实现接入后自动为真实链路）
@@ -239,12 +249,6 @@ public partial class App
         Workflow.TaskState.ValidateTransitions();
         _ = _host.Services.GetRequiredService<Workflow.IWorkflowOrchestrator>().StartAsync(CancellationToken.None);
 
-        // 主窗口由 DI 提供；DataContext = MainViewModel（组合根装配，View 零业务）
-        var mainWindow = _host.Services.GetRequiredService<MainWindow>();
-        mainWindow.DataContext = _host.Services.GetRequiredService<ViewModels.MainViewModel>();
-        // 先显示窗口再做重后台任务：机器人点位预热（数秒级）与种子写入都在后台线程执行，
-        // 若 Show 前 await 预热完成，窗口会迟迟不出现（表现为双击后无反应）
-        mainWindow.Show();
         Log.Information("上位机启动完成");
 
         // 机器人点位库后台预热：56 点位 IK 解算较重（含限幅兜底网格），必须在后台线程完成，
