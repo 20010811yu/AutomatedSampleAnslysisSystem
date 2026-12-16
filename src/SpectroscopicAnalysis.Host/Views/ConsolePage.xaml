@@ -440,6 +440,7 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <DockPanel Grid.Row="0" Margin="0,0,0,8" LastChildFill="False">
                         <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Caption}" VerticalAlignment="Center"
@@ -449,6 +450,23 @@
                     </DockPanel>
                     <!-- 3D 视口需显式高度（页面为纵向滚动布局，StackPanel 不约束子项高度） -->
                     <views:Robot3DViewport Grid.Row="1" DataContext="{Binding Robot}" Height="460" />
+                    <!-- 虚拟点位按钮行：点击后机器人以多关节联动动画平滑运动到对应姿态（运动规则见 docs/ABB IRB1200 运动规则图解） -->
+                    <DockPanel Grid.Row="2" Margin="0,8,0,0" LastChildFill="False">
+                        <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Caption}" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Brush.Text.Secondary}"
+                                   Text="{Binding Robot.CurrentActionText}" />
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="点位A" Margin="0,0,8,0" Padding="12,5"
+                                    Command="{Binding Robot.MoveToPointACommand}"
+                                    Style="{StaticResource SecondaryBtn}" />
+                            <Button Content="点位B" Margin="0,0,8,0" Padding="12,5"
+                                    Command="{Binding Robot.MoveToPointBCommand}"
+                                    Style="{StaticResource SecondaryBtn}" />
+                            <Button Content="回原点" Padding="12,5"
+                                    Command="{Binding Robot.MoveToHomeCommand}"
+                                    Style="{StaticResource SecondaryBtn}" />
+                        </StackPanel>
+                    </DockPanel>
                 </Grid>
             </Border>
 

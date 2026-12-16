@@ -163,7 +163,7 @@ public partial class App
                 // 视觉页（海康 VM 对接：表面识别 + 激发点规划；真实互操作落地前由仿真实现承担）
                 services.AddSingleton<Vision.IVisionService, Vision.VisionSimulator>();
                 services.AddSingleton<ViewModels.VisionViewModel>();
-                // 机器人三维监控（主控台子 VM：状态编排动画 + 手动点位按钮；渲染在 Robot3DViewport View 层）
+                // 机器人三维监控（主控台子 VM：姿态动画 + 虚拟点位按钮，运动规则见 docs/ABB IRB1200 运动规则图解；渲染在 Robot3DViewport View 层）
                 services.AddSingleton<ViewModels.RobotAnimationViewModel>();
                 // 激光打标：打标文本内容读取服务（页面经接口消费，后续打标指令下发在同接口扩展）
                 services.AddSingleton<Vision.ILaserMarkingService, Vision.LaserMarkingService>();
