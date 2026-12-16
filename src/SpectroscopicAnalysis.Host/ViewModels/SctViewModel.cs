@@ -1203,7 +1203,15 @@ public sealed partial class SctViewModel : ObservableObject, IPageLifecycle
             return;
         }
 
-        _strategyEngine.SubmitTask(SctTaskType.HeightMeasure, SelectedSample.SampleId, "人工测高触发");
+        // 禁用样不放开人工测高：测高合格会被引擎回喂意外恢复启用，语义不对；
+        // Normal 样放行（真正执行测高流程刷新厚度/测高时间），NeedMeasure 样照常
+        if (!SelectedSample.IsActive || SelectedSample.Status == SampleStatus.Disabled)
+        {
+            TriggerError = $"样品 {SelectedSample.SampleId} 已禁用，不能触发测高，请先恢复样品";
+            return;
+        }
+
+        _strategyEngine.SubmitTask(SctTaskType.HeightMeasure, SelectedSample.SampleId, SctTaskType.ReasonManualHeightMeasure);
         _ui.Invoke(() =>
         {
             PolicySavedMessage = $"✓ 测高任务已提交队列（{SelectedSample.SampleId}）";

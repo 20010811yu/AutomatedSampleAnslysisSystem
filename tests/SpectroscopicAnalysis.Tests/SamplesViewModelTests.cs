@@ -48,6 +48,22 @@ internal sealed class FakeSampleRepository : ISctSampleRepository
         Store.RemoveAll(s => s.SampleId == sampleId);
     }
 
+    /// <summary>DeletePairWithChildren 调用记录（供断言）；语义与真实仓储一致：级联删除孪生双方。</summary>
+    public List<string> DeletedPairWithChildren { get; } = new();
+
+    public void DeletePairWithChildren(string sampleId)
+    {
+        DeletedPairWithChildren.Add(sampleId);
+        // 与真实仓储语义一致：按 PairSampleId 互指级联删除孪生双方
+        var self = Store.FirstOrDefault(s => s.SampleId == sampleId);
+        var pairId = self?.PairSampleId;
+        Store.RemoveAll(s => s.SampleId == sampleId);
+        if (!string.IsNullOrEmpty(pairId) && pairId != sampleId)
+        {
+            Store.RemoveAll(s => s.SampleId == pairId);
+        }
+    }
+
     /// <summary>激发后持久化（与真实仓储语义一致：次数+1、厚度、状态、上次使用时间；兼任孪生次数/上次使用时间拉平）。</summary>
     public void UpdateAfterSpark(string sampleId, double currentThickness, string status, DateTime usedAt)
     {

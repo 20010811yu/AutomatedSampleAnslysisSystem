@@ -369,10 +369,14 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
         switch (task.TaskType)
         {
             case SctTaskType.HeightMeasure:
-                // 队列去重兜底：样品已在别处闭环（内联前置测高/人工测高登记恢复 Normal，或已 Disabled）→ 跳过不重复测高
+                // 队列去重兜底：非人工触发的测高任务，样品已在别处闭环（内联前置测高/人工测高登记恢复 Normal，
+                // 或已 Disabled）→ 跳过不重复测高；
+                // 人工测高触发（SCT 管理页"测高"按钮）对 Normal 样有效：真正执行测高流程刷新厚度/测高时间
                 var measureTarget = _samples.GetAll().FirstOrDefault(s =>
                     string.Equals(s.SampleId, task.SampleId, StringComparison.Ordinal));
-                if (measureTarget is null || measureTarget.Status != SampleStatus.NeedMeasure)
+                if (measureTarget is not null
+                    && measureTarget.Status != SampleStatus.NeedMeasure
+                    && !task.Reason.StartsWith(SctTaskType.ReasonManualHeightMeasure, StringComparison.Ordinal))
                 {
                     WriteTrace(task.SampleId, SctTaskType.HeightMeasure, "样品已无需测高，跳过", "Success");
                     _systemLog.Log(LogCategoryOf(task.TaskType), $"样品 {task.SampleId} 已无需测高，任务跳过");

@@ -27,6 +27,9 @@ public sealed class SampleRegisterForm
     /// <summary>货架位置（SCT 样必填，全库唯一）。</summary>
     public string? RackPosition { get; set; }
 
+    /// <summary>样品直径文本（SCT 样必填，mm，>0）。</summary>
+    public string Diameter { get; set; } = string.Empty;
+
     /// <summary>初始厚度文本（SCT 样非必填；填了须 >0 且 > 最小厚度，留空则注册后强制先测高）。</summary>
     public string InitialThickness { get; set; } = string.Empty;
 

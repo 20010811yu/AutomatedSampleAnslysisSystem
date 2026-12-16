@@ -110,6 +110,46 @@ public sealed class SctSampleRepository : ISctSampleRepository
         tx.Commit();
     }
 
+    /// <summary>
+    /// 单事务级联删除本体 + 兼任孪生（PairSampleId 互指，同一物理样品双角色档案，任一方删除对方同步删除）。
+    /// 子表（控制限/标准值）双方一并清理；孪生不存在（PairSampleId 为空）时退化为仅删本体。
+    /// 操作日志保留（审计追溯）。
+    /// </summary>
+    public void DeletePairWithChildren(string sampleId)
+    {
+        using var conn = _db.Open();
+        using var tx = conn.BeginTransaction();
+        // 先读孪生编号（删除前取，避免先删本体后取不到）
+        string? pairId;
+        using (var get = conn.CreateCommand())
+        {
+            get.Transaction = tx;
+            get.CommandText = "SELECT PairSampleId FROM SCT_Sample WHERE SampleID = $id";
+            get.Parameters.AddWithValue("$id", sampleId);
+            pairId = get.ExecuteScalar() as string;
+        }
+
+        var ids = new List<string> { sampleId };
+        if (!string.IsNullOrEmpty(pairId) && pairId != sampleId)
+        {
+            ids.Add(pairId);
+        }
+
+        foreach (var table in new[] { "ControlLimit", "SCT_CertifiedValue", "SCT_Sample" })
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            var inList = string.Join(", ", ids.Select((_, i) => $"$id{i}"));
+            cmd.CommandText = $"DELETE FROM {table} WHERE SampleID IN ({inList})";
+            for (var i = 0; i < ids.Count; i++)
+            {
+                cmd.Parameters.AddWithValue($"$id{i}", ids[i]);
+            }
+            cmd.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
+
     /// <summary>激发后持久化（事务）：次数 +1、当前厚度、状态、上次使用时间。</summary>
     public void UpdateAfterSpark(string sampleId, double currentThickness, string status, DateTime usedAt)
     {

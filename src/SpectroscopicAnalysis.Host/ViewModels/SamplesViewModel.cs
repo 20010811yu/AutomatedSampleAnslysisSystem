@@ -26,6 +26,8 @@ public sealed partial class SampleRowItem : ObservableObject
     /// <summary>启停用标志（详情面板"启用状态"展示；false=SCT 管理页人工停用，不参与选样）。</summary>
     public required bool IsActive { get; init; }
     public string? RackPosition { get; init; }
+    /// <summary>样品直径文本（mm；0 哨兵=未采集显示 "—"）。</summary>
+    public required string DiameterText { get; init; }
     public required string AssociatedMethodText { get; init; }
     public required string ThicknessText { get; init; }
     public required string MinThicknessText { get; init; }
@@ -160,6 +162,8 @@ public sealed class SampleDetailItem
     /// <summary>启用状态文案（SCT 样展示"启用/已停用"；生产样恒"启用"且视图隐藏）。</summary>
     public required string ActiveText { get; init; }
     public required string RackPositionText { get; init; }
+    /// <summary>样品直径文本（mm；生产样恒 "—"，视图隐藏）。</summary>
+    public required string DiameterText { get; init; }
     public required string MethodText { get; init; }
     /// <summary>样品直径展示（mm，空值显示 "—"，SCT 样与生产样共用）。</summary>
     public string DiameterText { get; init; } = "—";
@@ -911,6 +915,7 @@ public sealed partial class SamplesViewModel : ObservableObject, IPageLifecycle
         AlloyTypeText = s.AlloyType ?? "—",
         ActiveText = s.IsActive ? "启用" : "已停用",
         RackPositionText = s.RackPosition ?? "—",
+        DiameterText = s.DiameterText,
         MethodText = string.IsNullOrEmpty(s.AssociatedMethodText) ? "—" : s.AssociatedMethodText,
         DiameterText = s.DiameterText,
         ThicknessText = s.ThicknessText,
@@ -2191,23 +2196,37 @@ public sealed partial class SamplesViewModel : ObservableObject, IPageLifecycle
         DeleteError = null;
         if (parameter is SampleRowItem row)
         {
-            if (!_dialogs.Confirm("删除样品", $"确认删除样品「{row.SampleId}」？\n将级联删除其标准值与控制限（操作日志保留）。"))
+            // 兼任孪生（PairSampleId 互指，同一物理样品双角色）：任一方删除对方同步级联删除，
+            // 避免残留悬空档案（孪生标准值靠 PairSampleId 回退主样，主样删除后回退源即丢失）
+            var pairHint = string.IsNullOrEmpty(row.PairSampleId)
+                ? string.Empty
+                : $"\n该样品与兼任孪生档案「{row.PairSampleId}」为同一物理样品，将一并删除。";
+            if (!_dialogs.Confirm("删除样品", $"确认删除样品「{row.SampleId}」？\n将级联删除其标准值与控制限（操作日志保留）。{pairHint}"))
             {
                 return;
             }
 
             var snapshot = row;
+            var pairId = snapshot.PairSampleId;
             try
             {
                 await Task.Run(() =>
                 {
-                    _samples.DeleteWithChildren(snapshot.SampleId);
+                    // 单事务删除本体 + 孪生（含双方控制限/标准值；孪生不存在时仅删本体）
+                    _samples.DeletePairWithChildren(snapshot.SampleId);
                     // 队列联动：档案已删，排队中的关联任务一并移除（置已取消留痕；执行中/已终结不受影响）
                     _strategyEngine.RemoveQueuedTasksBySample(snapshot.SampleId);
+                    if (!string.IsNullOrEmpty(pairId))
+                    {
+                        _strategyEngine.RemoveQueuedTasksBySample(pairId);
+                    }
                 });
                 _ui.Invoke(() =>
                 {
-                    _allSctRows = _allSctRows.Where(r => !ReferenceEquals(r, snapshot)).ToList();
+                    // 台账同步移除本体与孪生行（孪生行可能不在当前加载页，按编号过滤兜底）
+                    _allSctRows = _allSctRows
+                        .Where(r => !ReferenceEquals(r, snapshot) && r.SampleId != pairId)
+                        .ToList();
                     // 删除成功即清空当前表搜索关键词：被删样多为按关键词定位，保留过滤会残留空视图（恢复完整列表）
                     SearchText = string.Empty;
                     ApplyFilter(FilterKey);
@@ -2271,6 +2290,8 @@ public sealed partial class SamplesViewModel : ObservableObject, IPageLifecycle
         PairSampleId = s.PairSampleId,
         IsActive = s.IsActive,
         RackPosition = s.RackPosition,
+        // 直径 0 哨兵（存量库补列默认值）显示 "—"
+        DiameterText = s.Diameter > 0 ? $"{s.Diameter:0.0#}" : "—",
         AssociatedMethodText = s.AssociatedMethod ?? string.Empty,
         // 厚度未知（新注册未填初始厚度，存 0 哨兵）显示 "—"
         ThicknessText = s.CurrentThickness > 0 ? $"{s.CurrentThickness:0.0#} / {s.InitialThickness:0.0#}" : "—",
