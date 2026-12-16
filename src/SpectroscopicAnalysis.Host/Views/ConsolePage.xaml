@@ -440,7 +440,6 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <DockPanel Grid.Row="0" Margin="0,0,0,8" LastChildFill="False">
                         <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Caption}" VerticalAlignment="Center"
@@ -450,22 +449,6 @@
                     </DockPanel>
                     <!-- 3D 视口需显式高度（页面为纵向滚动布局，StackPanel 不约束子项高度） -->
                     <views:Robot3DViewport Grid.Row="1" DataContext="{Binding Robot}" Height="460" />
-                    <!-- 手动点位按钮行（点击后机器人动画移动至对应点位） -->
-                    <ItemsControl Grid.Row="2" ItemsSource="{Binding Robot.Stations}" Margin="0,8,0,0">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <WrapPanel Orientation="Horizontal" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Button Content="{Binding}" Margin="0,0,8,4" Padding="12,5"
-                                        Command="{Binding DataContext.Robot.MoveToPointCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                        CommandParameter="{Binding}"
-                                        Style="{StaticResource SecondaryBtn}" />
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
                 </Grid>
             </Border>
 

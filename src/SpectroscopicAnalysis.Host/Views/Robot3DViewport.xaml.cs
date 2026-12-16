@@ -12,7 +12,7 @@ namespace SpectroscopicAnalysis.Host.Views;
 /// <summary>
 /// 机器人三维视口（纯视觉控件，开发规范 3.3：code-behind 仅纯视觉行为）。
 /// 启动时异步加载 Assets/Robot 的 rig.json + STL 分件（tools/robot-assets 管线产物），
-/// 按关节链构建嵌套 ModelVisual3D（FK 由 WPF 变换层级自然组合）；订阅 VM 关节角逐帧应用旋转。
+/// 按关节链构建嵌套 ModelVisual3D（FK 由 WPF 变换层级自然组合）；加载后应用 VM 原点关节角（静态展示）。
 /// </summary>
 public partial class Robot3DViewport
 {
@@ -65,7 +65,6 @@ public partial class Robot3DViewport
         }
 
         _sceneReady = true; // 提前置位防并发重入（加载期间 Loaded 再次触发不会二次构建）
-        vm.PropertyChanged += OnViewModelPropertyChanged;
         BuildRacks();
         if (!await LoadRobotAsync())
         {
@@ -184,22 +183,6 @@ public partial class Robot3DViewport
         }
 
         return null;
-    }
-
-    /// <summary>VM 关节角变化 → 应用到关节链（每帧 6 次角度赋值，代价可忽略）。</summary>
-    private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
-    {
-        if (sender is not RobotAnimationViewModel vm)
-        {
-            return;
-        }
-
-        if (e.PropertyName == nameof(RobotAnimationViewModel.JointAngles))
-        {
-            ApplyJointAngles(vm.JointAngles);
-        }
-
-        // ActiveStationName 变化不再处理：工位标记已移除，按钮/徽标仍由 VM 状态驱动
     }
 
     /// <summary>

@@ -1,12 +1,10 @@
 namespace SpectroscopicAnalysis.Host.RobotMonitor;
 
 /// <summary>
-/// 货架布局定义（3D 示意与抓取点位共用，装配位姿世界系 mm）。
-/// 两货架前后两排并列在机器人【正前方】小扇形内（列沿 Y 展开 ±50mm、深度沿 X 分两排），
-/// 使全部货位方位角落在底座 J1 限幅窗口（±15°，见 <see cref="RobotKinematics.J1LimitDeg"/>）内：
-/// 货架 1（A01–E05）近排（抓取点 x≈420）、货架 2（P01–P25）远排（抓取点 x≈580）。
+/// 货架布局定义（3D 示意用，装配位姿世界系 mm）。
+/// 两货架前后两排并列在机器人【正前方】小扇形内（列沿 Y 展开 ±50mm、深度沿 X 分两排）：
+/// 货架 1（A01–E05）近排、货架 2（P01–P25）远排。
 /// 均为垂直立柱 + 水平悬臂托板 + 外端 U 形挡块，托板朝向机器人。
-/// 抓取点位 = 托板中心上方（法兰末端贴合样品），由 <see cref="RobotKinematics.SolveReach"/> 精确反解。
 /// </summary>
 public static class RackLayout
 {

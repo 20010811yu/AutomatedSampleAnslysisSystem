@@ -22,7 +22,8 @@ public sealed class ConsoleViewModelTests
         return new ConsoleViewModel(errors ?? new FakeErrorCollector(), new SystemLogCollector(),
             samples ?? new FakeSampleRepository(), production ?? new FakeProductionSampleRepository(),
             policy ?? new FakeSctPolicyStore(),
-            new FakeUiDispatcher(), new LaserMarkingViewModel(new FakeLaserMarkingService(), new MainViewModelTests.FakeEzCad2Controller(), new FakeUiDispatcher()), new RobotAnimationViewModel(orchestrator ?? new FakeWorkflowOrchestrator(), new FakeUiDispatcher()),
+            new FakeUiDispatcher(), new LaserMarkingViewModel(new FakeLaserMarkingService(), new MainViewModelTests.FakeEzCad2Controller(), new FakeUiDispatcher()),
+            new RobotAnimationViewModel(),
             orchestrator ?? new FakeWorkflowOrchestrator(), notifier ?? new SampleDataChangeNotifier());
     }
 
@@ -186,9 +187,19 @@ public sealed class ConsoleViewModelTests
             SampleId = "TS-004", SampleType = SampleType.SettingUp,
             AlloyType = "AL", RackPosition = "A03", Status = SampleStatus.NeedMeasure,
         });
-        // 生产样不再绑定架位（Production_Sample 无货架列）：无需构造生产样占用
+        var production = new FakeProductionSampleRepository();
+        production.Store.Add(new ProductionSample
+        {
+            SampleId = "P-100", RackPosition = "P03",
+            Status = ProductionStatus.Pending,
+        });
+        production.Store.Add(new ProductionSample
+        {
+            SampleId = "P-101", RackPosition = "P14",
+            Status = ProductionStatus.Completed,
+        });
 
-        var vm = CreateVm(samples: samples, production: new FakeProductionSampleRepository());
+        var vm = CreateVm(samples: samples, production: production);
         vm.OnNavigatedTo();
         vm.RefreshRack();                           // 货架查询为后台任务，同步再刷一轮保证确定性
 
@@ -208,14 +219,19 @@ public sealed class ConsoleViewModelTests
         Assert.Equal(1, vm.RackOutOfRangeCount);                                 // B12 示意外
         Assert.Equal(25, vm.RackTotalCount);
 
-        // 分析样货架：生产样无架位，示意恒为空位（卡片保留展示）
+        // 分析样货架：待分析=黄、已完成=绿（独立编号 P01–P25，行标签 1–5）
         Assert.Equal(5, vm.ProductionRows.Count);
         Assert.All(vm.ProductionRows, r => Assert.Equal(5, r.Slots.Count));
-        Assert.All(vm.ProductionRows.SelectMany(r => r.Slots),
-            s => Assert.Equal(RackSlotItem.StateEmpty, s.SlotState));
-        Assert.Equal("P03", vm.ProductionRows[0].Slots[2].PositionCode);   // 编号示意仍在
+        Assert.Equal(RackSlotItem.StatePending, vm.ProductionRows[0].Slots[2].SlotState);          // P03 待分析
+        Assert.Equal("P03", vm.ProductionRows[0].Slots[2].PositionCode);
+        Assert.Equal("P-100", vm.ProductionRows[0].Slots[2].SampleIdText);
+        Assert.Equal("待分析", vm.ProductionRows[0].Slots[2].StateText);
+        Assert.Equal("P-100（待分析）", vm.ProductionRows[0].Slots[2].ToolTipText);
+        Assert.Equal(RackSlotItem.StateCompleted, vm.ProductionRows[2].Slots[3].SlotState);        // P14 已完成
+        Assert.Equal("已完成", vm.ProductionRows[2].Slots[3].StateText);
+        Assert.Equal(RackSlotItem.StateEmpty, vm.ProductionRows[0].Slots[0].SlotState);            // P01 空位
 
-        Assert.Equal(0, vm.ProdOccupiedCount);
+        Assert.Equal(2, vm.ProdOccupiedCount);
         Assert.Equal(0, vm.ProdOutOfRangeCount);
     }
 
