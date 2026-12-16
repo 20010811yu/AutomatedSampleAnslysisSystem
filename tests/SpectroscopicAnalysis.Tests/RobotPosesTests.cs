@@ -103,4 +103,35 @@ public sealed class RobotPosesTests
         Assert.Equal("前往原点…", vm.CurrentActionText);
         Assert.True(vm.IsMoving);
     }
+
+    [Fact]
+    public void 速度折算_倍速越高时长越短()
+    {
+        var slow = RobotAnimationViewModel.ComputeDurationSeconds(90, 0.5);
+        var std = RobotAnimationViewModel.ComputeDurationSeconds(90, 1.0);
+        var fast = RobotAnimationViewModel.ComputeDurationSeconds(90, 2.0);
+
+        Assert.True(slow > std);
+        Assert.True(std > fast);
+        // 1× 下 90° 恰为 1s（未触上下限）
+        Assert.Equal(1.0, std, 6);
+    }
+
+    [Fact]
+    public void 速度折算_夹取上下限与非法系数兜底()
+    {
+        // 大角度触 3s 上限；小角度触 0.6s 下限；非法系数按 1× 处理
+        Assert.Equal(3.0, RobotAnimationViewModel.ComputeDurationSeconds(2000, 1.0), 6);
+        Assert.Equal(0.6, RobotAnimationViewModel.ComputeDurationSeconds(10, 1.0), 6);
+        Assert.Equal(RobotAnimationViewModel.ComputeDurationSeconds(90, 1.0),
+                     RobotAnimationViewModel.ComputeDurationSeconds(90, -1.0));
+    }
+
+    [Fact]
+    public void 速度档位_默认标准且选项齐全()
+    {
+        var vm = new RobotAnimationViewModel(new FakeUiDispatcher());
+        Assert.Equal("1× 标准", vm.SelectedSpeed);
+        Assert.Equal(3, vm.SpeedOptions.Count);
+    }
 }
