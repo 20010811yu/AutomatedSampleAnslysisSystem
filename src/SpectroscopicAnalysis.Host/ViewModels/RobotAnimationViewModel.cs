@@ -17,28 +17,29 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     /// <summary>动画推进周期（秒）：40ms ≈ 25fps，动画平滑且 CPU 开销极低。</summary>
     private static readonly TimeSpan TickInterval = TimeSpan.FromMilliseconds(40);
 
-    /// <summary>插值时长下限/上限（秒）：按最大轴角增量以 90°/s×速度系数 折算后夹在此区间。</summary>
-    private const double MinDurationSeconds = 0.6;
-    private const double MaxDurationSeconds = 3.0;
+    /// <summary>插值时长下限/上限（秒）：按最大轴角增量以 90°/s×速度百分比 折算后夹在此区间。</summary>
+    private const double MinDurationSeconds = 0.5;
+    private const double MaxDurationSeconds = 15.0;
     private const double BaseDegreesPerSecond = 90.0;
 
-    /// <summary>速度档位选项（倍速标签，UI 绑定用）。</summary>
-    public ObservableCollection<string> SpeedOptions { get; } = ["0.5× 慢速", "1× 标准", "2× 快速"];
+    /// <summary>速度档位选项（正常速度百分比，10% 步进至 150%）。</summary>
+    public ObservableCollection<string> SpeedOptions { get; } =
+        new(Enumerable.Range(1, 15).Select(i => $"{i * 10}%"));
 
-    /// <summary>当前速度档位（默认标准 1×）。</summary>
+    /// <summary>当前速度档位（正常速度百分比，默认 100%）。</summary>
     [ObservableProperty]
-    private string _selectedSpeed = "1× 标准";
+    private string _selectedSpeed = "100%";
 
-    /// <summary>标签 → 倍速系数（解析失败按 1×）。</summary>
+    /// <summary>百分比标签 → 倍速系数（如 "30%" → 0.3；解析失败按 100%）。</summary>
     private static double FactorOf(string option)
     {
-        if (option.StartsWith("0.5")) return 0.5;
-        if (option.StartsWith("2")) return 2.0;
-        return 1.0;
+        var text = option.TrimEnd('%');
+        return double.TryParse(text, out var pct) && pct > 0 ? pct / 100.0 : 1.0;
     }
 
     /// <summary>
-    /// 折算插值时长：最大轴角增量 ÷（基准角速度 90°/s × 倍速系数），夹取到 [0.6, 3.0] 秒。
+    /// 折算插值时长：最大轴角增量 ÷（基准角速度 90°/s × 百分比系数），夹取到 [0.5, 15] 秒
+    /// （10% 慢速档下 90° 约需 10s，上限保证慢速档不被截断）。
     /// </summary>
     public static double ComputeDurationSeconds(double maxDeltaDegrees, double factor)
     {

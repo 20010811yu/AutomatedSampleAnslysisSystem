@@ -25,9 +25,6 @@ public partial class Robot3DViewport
         public JointNode? Child { get; set; }
     }
 
-    /// <summary>货架/标记空闲刷（主题资源，加载时取一次）。</summary>
-    private Brush? _markerIdleBrush;
-
     private JointNode? _chainHead;
 
     public Robot3DViewport()
@@ -49,7 +46,6 @@ public partial class Robot3DViewport
             FarPlaneDistance = 30000,
         };
         GroundGrid.Fill = (TryFindResource("Brush.Border.Default") as Brush) ?? Brushes.LightGray;
-        _markerIdleBrush = (TryFindResource("Brush.Text.Disabled") as Brush) ?? Brushes.LightGray;
 
         if (DataContext is not RobotAnimationViewModel vm)
         {
@@ -66,7 +62,6 @@ public partial class Robot3DViewport
 
         _sceneReady = true; // 提前置位防并发重入（加载期间 Loaded 再次触发不会二次构建）
         vm.PropertyChanged += OnViewModelPropertyChanged;   // 订阅关节角逐帧刷新（姿态动画渲染）
-        BuildRacks();
         if (!await LoadRobotAsync())
         {
             _sceneReady = false; // 加载失败允许下次挂载时重试
@@ -154,7 +149,7 @@ public partial class Robot3DViewport
                 robotRoot.Content = staticGroup;
             }
 
-            // 不清空 RobotRoot：货架已在加载前构建（BuildRacks），场景由 _sceneReady 保证只构建一次
+            // 不清空 RobotRoot：场景由 _sceneReady 保证只构建一次
             RobotRoot.Children.Add(robotRoot);
             LoadingHint.Visibility = Visibility.Collapsed;
             return true;
@@ -193,133 +188,6 @@ public partial class Robot3DViewport
         {
             ApplyJointAngles(vm.JointAngles);
         }
-    }
-
-    /// <summary>
-    /// 构建货架三维示意（参照设备实照侧面/正面图：垂直立柱 + 水平悬臂托板 + 外端 U 形挡块）。
-    /// 布局与抓取点位共用 <see cref="RackLayout"/>：货架 2（P01–P25）在机器人正前方（+X），
-    /// 货架 1（A01–E05）在机器人右侧（-Y，正前方布局绕 Z 旋转 -90° 后平移，与点位变换一致）。
-    /// 本期为静态示意，占用状态高亮留待后续接入 RackDirectory。
-    /// </summary>
-    private void BuildRacks()
-    {
-        if (_markerIdleBrush is null)
-        {
-            return;
-        }
-
-        var labelBrush = (TryFindResource("Brush.Text.Secondary") as Brush) ?? Brushes.Gray;
-        var bracketBrush = (TryFindResource("Brush.Border.Strong") as Brush)
-            ?? (TryFindResource("Brush.Text.Secondary") as Brush) ?? Brushes.SlateGray;
-        var racksRoot = new ModelVisual3D();
-
-        foreach (var (label, rack) in new[] { ("货架1", 0), ("货架2", 1) })
-        {
-            // 两货架前后两排并列正前方（深度 X 见 RackLayout.PostXAt，与抓取点位同一真值）
-            var rackGroup = new ModelVisual3D();
-            var postX = RackLayout.PostXAt(rack);
-            var plateCenterX = RackLayout.PlateCenterXAt(rack);
-
-            // 货架标签（最外侧列立柱顶；随组变换自动落到实际位置）
-            rackGroup.Children.Add(new TextVisual3D
-            {
-                Text = label,
-                Foreground = labelBrush,
-                Height = 44,
-                Position = new Point3D(
-                    postX, RackLayout.ColumnY(RackLayout.ColumnCount - 1), RackLayout.PostHeight + 50),
-                TextDirection = new Vector3D(1, 0, 0),
-                UpDirection = new Vector3D(0, 0, 1),
-            });
-
-            for (var c = 0; c < RackLayout.ColumnCount; c++)
-            {
-                var y = RackLayout.ColumnY(c);
-
-                // 垂直立柱
-                rackGroup.Children.Add(new ModelVisual3D
-                {
-                    Content = CreateBoxModel(
-                        new Point3D(postX, y, RackLayout.PostHeight / 2), 40, 40, RackLayout.PostHeight, _markerIdleBrush),
-                });
-
-                for (var l = 0; l < RackLayout.LevelCount; l++)
-                {
-                    var plateZ = RackLayout.LevelZ(l);
-                    // 水平悬臂托板（样品放置面，抓取点在其中心上方）
-                    rackGroup.Children.Add(new ModelVisual3D
-                    {
-                        Content = CreateBoxModel(
-                            new Point3D(plateCenterX, y, plateZ),
-                            RackLayout.PlateLengthX, RackLayout.PlateWidthY, RackLayout.PlateThickness, bracketBrush),
-                    });
-                    // U 形挡块（托板外端立沿，防止样品滑出）
-                    rackGroup.Children.Add(new ModelVisual3D
-                    {
-                        Content = CreateBoxModel(
-                            new Point3D(plateCenterX - RackLayout.PlateLengthX / 2.0 + 20, y, plateZ + RackLayout.PlateThickness / 2.0 + 27),
-                            36, RackLayout.PlateWidthY - 8, 55, bracketBrush),
-                    });
-                }
-            }
-
-            racksRoot.Children.Add(rackGroup);
-        }
-
-        RobotRoot.Children.Add(racksRoot);
-    }
-
-    /// <summary>生成中心对齐的轴对齐长方体网格模型（网格冻结；材质共享刷便于高亮换色）。</summary>
-    private static GeometryModel3D CreateBoxModel(Point3D center, double sizeX, double sizeY, double sizeZ, Brush brush)
-    {
-        var hx = sizeX / 2;
-        var hy = sizeY / 2;
-        var hz = sizeZ / 2;
-        var x0 = center.X - hx;
-        var x1 = center.X + hx;
-        var y0 = center.Y - hy;
-        var y1 = center.Y + hy;
-        var z0 = center.Z - hz;
-        var z1 = center.Z + hz;
-
-        var mesh = new MeshGeometry3D();
-        Point3D p(double x, double y, double z) => new(x, y, z);
-        void AddQuad(Point3D a, Point3D b, Point3D c, Point3D d)
-        {
-            mesh.Positions.Add(a);
-            mesh.Positions.Add(b);
-            mesh.Positions.Add(c);
-            mesh.Positions.Add(d);
-            var baseIndex = mesh.Positions.Count - 4;
-            mesh.TriangleIndices.Add(baseIndex);
-            mesh.TriangleIndices.Add(baseIndex + 1);
-            mesh.TriangleIndices.Add(baseIndex + 2);
-            mesh.TriangleIndices.Add(baseIndex);
-            mesh.TriangleIndices.Add(baseIndex + 2);
-            mesh.TriangleIndices.Add(baseIndex + 3);
-        }
-
-        // 六个面（外向绕序）
-        AddQuad(p(x0, y0, z1), p(x1, y0, z1), p(x1, y1, z1), p(x0, y1, z1));   // 顶
-        AddQuad(p(x0, y1, z0), p(x1, y1, z0), p(x1, y0, z0), p(x0, y0, z0));   // 底
-        AddQuad(p(x0, y0, z0), p(x1, y0, z0), p(x1, y0, z1), p(x0, y0, z1));   // -Y
-        AddQuad(p(x1, y1, z0), p(x0, y1, z0), p(x0, y1, z1), p(x1, y1, z1));   // +Y
-        AddQuad(p(x1, y0, z0), p(x1, y1, z0), p(x1, y1, z1), p(x1, y0, z1));   // +X
-        AddQuad(p(x0, y1, z0), p(x0, y0, z0), p(x0, y0, z1), p(x0, y1, z1));   // -X
-
-        var model = new GeometryModel3D
-        {
-            Geometry = mesh,
-            Material = new DiffuseMaterial { Brush = brush },
-            BackMaterial = new DiffuseMaterial { Brush = brush },
-        };
-        // 只冻结几何（解除线程亲和），材质保持可写以支持高亮换色
-        if (mesh.CanFreeze)
-        {
-            mesh.Freeze();
-        }
-
-        return model;
     }
 
     private void ApplyJointAngles(double[] angles)

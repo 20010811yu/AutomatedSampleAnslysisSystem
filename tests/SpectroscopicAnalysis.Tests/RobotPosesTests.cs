@@ -105,33 +105,39 @@ public sealed class RobotPosesTests
     }
 
     [Fact]
-    public void 速度折算_倍速越高时长越短()
+    public void 速度折算_百分比越高时长越短()
     {
-        var slow = RobotAnimationViewModel.ComputeDurationSeconds(90, 0.5);
-        var std = RobotAnimationViewModel.ComputeDurationSeconds(90, 1.0);
-        var fast = RobotAnimationViewModel.ComputeDurationSeconds(90, 2.0);
+        var slow = RobotAnimationViewModel.ComputeDurationSeconds(90, 0.1);   // 10%
+        var std = RobotAnimationViewModel.ComputeDurationSeconds(90, 1.0);    // 100%
+        var fast = RobotAnimationViewModel.ComputeDurationSeconds(90, 1.5);   // 150%
 
         Assert.True(slow > std);
         Assert.True(std > fast);
-        // 1× 下 90° 恰为 1s（未触上下限）
+        // 100% 下 90° 恰为 1s
         Assert.Equal(1.0, std, 6);
+        // 10% 慢速档：90° 需 10s（上限 15s 内不截断）
+        Assert.Equal(10.0, slow, 6);
+        // 150%：90° 约需 0.667s（高于 0.5s 下限不截断）
+        Assert.Equal(90.0 / 135.0, fast, 6);
     }
 
     [Fact]
     public void 速度折算_夹取上下限与非法系数兜底()
     {
-        // 大角度触 3s 上限；小角度触 0.6s 下限；非法系数按 1× 处理
-        Assert.Equal(3.0, RobotAnimationViewModel.ComputeDurationSeconds(2000, 1.0), 6);
-        Assert.Equal(0.6, RobotAnimationViewModel.ComputeDurationSeconds(10, 1.0), 6);
+        // 大角度触 15s 上限；小角度触 0.5s 下限；非法系数按 100% 处理
+        Assert.Equal(15.0, RobotAnimationViewModel.ComputeDurationSeconds(2000, 1.0), 6);
+        Assert.Equal(0.5, RobotAnimationViewModel.ComputeDurationSeconds(10, 1.0), 6);
         Assert.Equal(RobotAnimationViewModel.ComputeDurationSeconds(90, 1.0),
                      RobotAnimationViewModel.ComputeDurationSeconds(90, -1.0));
     }
 
     [Fact]
-    public void 速度档位_默认标准且选项齐全()
+    public void 速度档位_默认100且10步进至150()
     {
         var vm = new RobotAnimationViewModel(new FakeUiDispatcher());
-        Assert.Equal("1× 标准", vm.SelectedSpeed);
-        Assert.Equal(3, vm.SpeedOptions.Count);
+        Assert.Equal("100%", vm.SelectedSpeed);
+        Assert.Equal(15, vm.SpeedOptions.Count);
+        Assert.Equal("10%", vm.SpeedOptions[0]);
+        Assert.Equal("150%", vm.SpeedOptions[^1]);
     }
 }
