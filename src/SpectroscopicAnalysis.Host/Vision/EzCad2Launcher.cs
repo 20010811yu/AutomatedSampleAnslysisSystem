@@ -411,6 +411,9 @@ public class EzCad2Launcher : BackgroundService, IEzCad2Controller
         using var watcherDone = new ManualResetEventSlim();
         _watcherThread = new Thread(() =>
         {
+            // 记录本线程的 Win32 TID：PostThreadMessage 只认操作系统线程 ID，.NET ManagedThreadId 与其无关
+            _watcherOsThreadId = GetCurrentThreadId();
+
             var hook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, IntPtr.Zero,
                 _showEventCallback, (uint)pid, 0, WINEVENT_OUTOFCONTEXT);
             if (hook == IntPtr.Zero)
@@ -451,10 +454,11 @@ public class EzCad2Launcher : BackgroundService, IEzCad2Controller
 
         if (_watcherThread.IsAlive)
         {
-            // 投递 WM_QUIT 结束消息泵；线程可能尚未创建消息队列导致投递失败，重试数次
+            // 投递 WM_QUIT 结束消息泵；目标须是 Win32 TID（ManagedThreadId 会投递到不存在的线程而静默失败）
+            var targetTid = _watcherOsThreadId;
             for (var attempt = 0; attempt < 5 && _watcherThread.IsAlive; attempt++)
             {
-                if (PostThreadMessage(_watcherThread.ManagedThreadId, WM_QUIT, IntPtr.Zero, IntPtr.Zero))
+                if (targetTid != 0 && PostThreadMessage((int)targetTid, WM_QUIT, IntPtr.Zero, IntPtr.Zero))
                 {
                     break;
                 }
@@ -492,7 +496,24 @@ public class EzCad2Launcher : BackgroundService, IEzCad2Controller
             return;
         }
 
-        // 强制最小化 → 工具窗样式（任务栏无图标）→ 隐藏
+        // 自激循环防护：SW_MINIMIZE/SW_HIDE 自身会再触发 EVENT_OBJECT_SHOW，回调经消息泵重入自己。
+        // 已隐藏的窗口不会再发 SHOW，但最小化动画期间同窗口 SHOW 事件会连发；同窗口 300ms 内重复事件直接忽略，
+        // 否则 隐藏→SHOW→隐藏 无限自旋（单核满载 + 全系统窗口管理器被 flood，整机卡顿）
+        var nowTick = PolyWin32.TickCount64;
+        if (hwnd == _lastHiddenHwnd && nowTick - Interlocked.Read(ref _lastHiddenTick) < 300)
+        {
+            return;
+        }
+
+        // 已不可见的窗口无需再隐藏（隐藏已隐藏窗口同样会产生事件对，白白喂养自激循环）
+        if (!IsWindowVisible(hwnd))
+        {
+            return;
+        }
+        _lastHiddenHwnd = hwnd;
+        _lastHiddenTick = nowTick;
+
+        // 最小化 → 工具窗样式（任务栏无图标）→ 隐藏
         ShowWindow(hwnd, SW_MINIMIZE);
         ApplyToolWindowStyle(hwnd);
         ShowWindow(hwnd, SW_HIDE);
@@ -506,6 +527,13 @@ public class EzCad2Launcher : BackgroundService, IEzCad2Controller
 
     /// <summary>钩子消息泵线程。</summary>
     private Thread? _watcherThread;
+
+    /// <summary>钩子泵线程的 Win32 线程 ID（PostThreadMessage 需要操作系统 TID，ManagedThreadId 与其不相等）。</summary>
+    private uint _watcherOsThreadId;
+
+    /// <summary>上次隐藏的窗口句柄与时刻：拦截 隐藏→再触发 SHOW→再隐藏 的自激循环。</summary>
+    private IntPtr _lastHiddenHwnd;
+    private long _lastHiddenTick;
 
     /// <summary>
     /// 配置路径优先，为空或不存在时回退到当前用户桌面；
@@ -676,6 +704,9 @@ public class EzCad2Launcher : BackgroundService, IEzCad2Controller
 
     [DllImport("user32.dll")]
     private static extern bool PostThreadMessage(int threadId, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
 
     private const uint WM_CLOSE = 0x0010;
     private const uint WM_QUIT = 0x0012;

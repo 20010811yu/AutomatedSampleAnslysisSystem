@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -25,6 +26,10 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
+        // 首帧渲染完成后再预挂载视觉页：CreateVmRenderControl 含 SDK 探测 + Qt 原生层初始化（实测十余秒），
+        // 若在首帧前同步执行会阻塞首次布局渲染，窗口显示后呈现长时间白屏
+        ContentRendered += (_, _) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,
+            PreloadVisionPage);
     }
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
@@ -67,6 +72,50 @@ public partial class MainWindow : Window
         }
 
         PageHost.Content = page;
+    }
+
+    /// <summary>启动即把视觉页预挂载到隐藏容器（Hidden 参与布局，保证 VmRenderControl 原生窗口创建与 Loaded 触发），
+    /// 渲染就绪后 VisionViewModel 自动加载 VM 方案；页面实例写入缓存，导航时由 ShowPage 复用并移回 PageHost。</summary>
+    private void PreloadVisionPage()
+    {
+        if (_navSource is null)
+        {
+            return;
+        }
+
+        var visionVm = FindVisionViewModel(_navSource.NavItems);
+        if (visionVm is null || _pageCache.ContainsKey(visionVm))
+        {
+            return;
+        }
+
+        var page = CreatePage(visionVm);
+        page.DataContext = visionVm;
+        _pageCache[visionVm] = page;
+        PreloadHost.Content = page;
+    }
+
+    /// <summary>从导航树（含分组 Children）中查找视觉页 ViewModel。</summary>
+    private static VisionViewModel? FindVisionViewModel(IEnumerable<NavItem> items)
+    {
+        foreach (var item in items)
+        {
+            if (item.Target is VisionViewModel visionVm)
+            {
+                return visionVm;
+            }
+
+            if (item.Children is not null)
+            {
+                var found = FindVisionViewModel(item.Children);
+                if (found is not null)
+                {
+                    return found;
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>VM→View 映射（与 App.xaml 的 DataTemplate 一一对应；新增页面两处同步登记）。</summary>

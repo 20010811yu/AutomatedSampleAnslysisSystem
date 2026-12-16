@@ -275,6 +275,10 @@
 
             <!-- 内容区：当前页面（code-behind 按 VM 缓存视图实例，避免每次切换整页重建） -->
             <ContentControl x:Name="PageHost" Grid.Column="1" />
+            <!-- 视觉页预挂载容器：启动即挂载（Hidden 仍参与布局，保证 VmRenderControl 原生窗口创建与 Loaded 触发），
+                 渲染就绪后自动触发 VM 方案加载（导航后由 PageHost 接管同一实例） -->
+            <ContentControl x:Name="PreloadHost" Grid.Column="1" Visibility="Hidden"
+                            Focusable="False" IsHitTestVisible="False" />
         </Grid>
     </Grid>
 </Window>

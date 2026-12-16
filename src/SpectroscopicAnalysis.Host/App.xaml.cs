@@ -199,11 +199,14 @@ public partial class App
             return;
         }
 
-        // 全局异常兜底（开发规范 11.2 最小版；完整错误链随 D9 落地）——启动期先记录再终止
+        // 全局异常兜底（开发规范 11.2 最小版；完整错误链随 D9 落地）。
+        // UI 线程异常标记 Handled 保活：工业上位机不能因一次局部渲染异常整体退出
+        // （实测 2026-12-15 17:22 VMRender 工具栏 Tooltip 弹出时 String→Brush 转换异常直接杀死进程）；
+        // 完整堆栈已 Fatal 留痕，界面异常时状态可能不完整，操作员可重启应用恢复。
         DispatcherUnhandledException += (_, ex) =>
         {
-            Log.Fatal(ex.Exception, "UI 线程未处理异常");
-            Log.CloseAndFlush();
+            Log.Fatal(ex.Exception, "UI 线程未处理异常（已标记 Handled 保活，建议观察界面状态）");
+            ex.Handled = true;
         };
         AppDomain.CurrentDomain.UnhandledException += (_, ex) =>
         {
