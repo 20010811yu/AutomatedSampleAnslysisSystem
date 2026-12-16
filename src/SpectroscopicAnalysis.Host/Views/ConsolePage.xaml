@@ -446,6 +446,9 @@
                         <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="12,0,0,0"
                                    Foreground="{DynamicResource Brush.Text.Secondary}"
                                    Text="{Binding Robot.CurrentActionText}" />
+                        <ComboBox DockPanel.Dock="Right" Width="96" Margin="0,0,12,0" VerticalAlignment="Center"
+                                  ItemsSource="{Binding Robot.SpeedOptions}"
+                                  SelectedItem="{Binding Robot.SelectedSpeed}" />
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                             <Button Content="点位A" Margin="0,0,8,0" Padding="12,5"
                                     Command="{Binding Robot.MoveToPointACommand}"

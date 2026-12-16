@@ -17,10 +17,34 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     /// <summary>动画推进周期（秒）：40ms ≈ 25fps，动画平滑且 CPU 开销极低。</summary>
     private static readonly TimeSpan TickInterval = TimeSpan.FromMilliseconds(40);
 
-    /// <summary>插值时长下限/上限（秒）：按最大轴角增量以 90°/s 折算后夹在此区间。</summary>
-    private const double MinDurationSeconds = 1.2;
-    private const double MaxDurationSeconds = 2.5;
-    private const double DegreesPerSecond = 90.0;
+    /// <summary>插值时长下限/上限（秒）：按最大轴角增量以 90°/s×速度系数 折算后夹在此区间。</summary>
+    private const double MinDurationSeconds = 0.6;
+    private const double MaxDurationSeconds = 3.0;
+    private const double BaseDegreesPerSecond = 90.0;
+
+    /// <summary>速度档位选项（倍速标签，UI 绑定用）。</summary>
+    public ObservableCollection<string> SpeedOptions { get; } = ["0.5× 慢速", "1× 标准", "2× 快速"];
+
+    /// <summary>当前速度档位（默认标准 1×）。</summary>
+    [ObservableProperty]
+    private string _selectedSpeed = "1× 标准";
+
+    /// <summary>标签 → 倍速系数（解析失败按 1×）。</summary>
+    private static double FactorOf(string option)
+    {
+        if (option.StartsWith("0.5")) return 0.5;
+        if (option.StartsWith("2")) return 2.0;
+        return 1.0;
+    }
+
+    /// <summary>
+    /// 折算插值时长：最大轴角增量 ÷（基准角速度 90°/s × 倍速系数），夹取到 [0.6, 3.0] 秒。
+    /// </summary>
+    public static double ComputeDurationSeconds(double maxDeltaDegrees, double factor)
+    {
+        var speed = BaseDegreesPerSecond * (factor <= 0 ? 1.0 : factor);
+        return Math.Clamp(maxDeltaDegrees / speed, MinDurationSeconds, MaxDurationSeconds);
+    }
 
     private readonly IUiDispatcher _ui;
     private PeriodicTimer? _tickTimer;
@@ -98,7 +122,7 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
                 maxDelta = Math.Max(maxDelta, Math.Abs(target[i] - _startAngles[i]));
             }
 
-            _duration = Math.Clamp(maxDelta / DegreesPerSecond, MinDurationSeconds, MaxDurationSeconds);
+            _duration = ComputeDurationSeconds(maxDelta, FactorOf(SelectedSpeed));
             _elapsed = 0;
             _targetName = name;
         }
