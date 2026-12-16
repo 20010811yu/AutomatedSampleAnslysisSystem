@@ -1,5 +1,5 @@
 {
-  "comment": "IRB1200-7/0.9 关节装配清单。所有坐标为装配位姿世界坐标，单位 mm，Z 轴向上。joint 表示带动该分件的最末端关节（渲染时按 J1→J6 顺序累积旋转）。J3 肘轴取臂身与前臂壳体贴合区质心 (20,0,880)——2026-12-16 修正：lower_arm 竖直主臂改挂 J2（肩）、housing 水平前臂改挂 J3（肘），修复任意姿态下腕部/前臂脱开。",
+  "comment": "IRB1200-7/0.9 关节装配清单。所有坐标为装配位姿世界坐标，单位 mm，Z 轴向上。joint 表示带动该分件的最末端关节（渲染时按 J1→J6 顺序累积旋转）。J3 肘轴取臂身与前臂壳体贴合区质心 (20,0,880)——2026-12-16 修正：lower_arm 竖直主臂挂 J2（肩）、housing 水平前臂挂 J3（肘），修复任意姿态下腕部/前臂脱开；upper_arm 摆动罩壳挂 J1——仅随底座竖轴平面回转，始终贴合底座不产生倾角。",
   "units": "mm",
   "joints": [
     { "id": "J1", "pivot": [0.0, 0.0, 0.0], "axis": [0.0, 0.0, 1.0], "homeAngle": 0.0 },
@@ -11,7 +11,7 @@
   ],
   "parts": [
     { "file": "base_column.stl", "joint": null },
-    { "file": "upper_arm.stl", "joint": "J2" },
+    { "file": "upper_arm.stl", "joint": "J1" },
     { "file": "lower_arm.stl", "joint": "J2" },
     { "file": "housing.stl", "joint": "J3" },
     { "file": "wrist_tubular.stl", "joint": "J4" },

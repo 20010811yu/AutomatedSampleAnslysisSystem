@@ -27,7 +27,7 @@ JOINTS = {
 # 分件 → 所属关节组（该组及以上关节带动它；static = 固定）
 PART_GROUPS = {
     "base_column.stl": None,
-    "upper_arm.stl": "J2",
+    "upper_arm.stl": "J1",
     "lower_arm.stl": "J2",
     "housing.stl": "J3",
     "wrist_tubular.stl": "J4",
