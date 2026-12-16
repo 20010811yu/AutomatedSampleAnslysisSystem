@@ -440,22 +440,13 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
+                    <!-- 标题行右侧放虚拟点位按钮与动作状态：不随页面滚动，始终可见（运动规则见 docs/ABB IRB1200 运动规则图解） -->
                     <DockPanel Grid.Row="0" Margin="0,0,0,8" LastChildFill="False">
-                        <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Caption}" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource Brush.Text.Secondary}"
-                                   Text="左键旋转 · 滚轮缩放" />
-                        <TextBlock Text="机器人三维监控" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
-                    </DockPanel>
-                    <!-- 3D 视口需显式高度（页面为纵向滚动布局，StackPanel 不约束子项高度） -->
-                    <views:Robot3DViewport Grid.Row="1" DataContext="{Binding Robot}" Height="460" />
-                    <!-- 虚拟点位按钮行：点击后机器人以多关节联动动画平滑运动到对应姿态（运动规则见 docs/ABB IRB1200 运动规则图解） -->
-                    <DockPanel Grid.Row="2" Margin="0,8,0,0" LastChildFill="False">
-                        <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Caption}" VerticalAlignment="Center"
+                        <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="12,0,0,0"
                                    Foreground="{DynamicResource Brush.Text.Secondary}"
                                    Text="{Binding Robot.CurrentActionText}" />
-                        <StackPanel Orientation="Horizontal">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                             <Button Content="点位A" Margin="0,0,8,0" Padding="12,5"
                                     Command="{Binding Robot.MoveToPointACommand}"
                                     Style="{StaticResource SecondaryBtn}" />
@@ -466,7 +457,13 @@
                                     Command="{Binding Robot.MoveToHomeCommand}"
                                     Style="{StaticResource SecondaryBtn}" />
                         </StackPanel>
+                        <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,12,0"
+                                   Foreground="{DynamicResource Brush.Text.Secondary}"
+                                   Text="左键旋转 · 滚轮缩放" />
+                        <TextBlock Text="机器人三维监控" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
                     </DockPanel>
+                    <!-- 3D 视口需显式高度（页面为纵向滚动布局，StackPanel 不约束子项高度） -->
+                    <views:Robot3DViewport Grid.Row="1" DataContext="{Binding Robot}" Height="400" />
                 </Grid>
             </Border>
 
