@@ -499,7 +499,7 @@ public class EzCad2Launcher : BackgroundService, IEzCad2Controller
         // 自激循环防护：SW_MINIMIZE/SW_HIDE 自身会再触发 EVENT_OBJECT_SHOW，回调经消息泵重入自己。
         // 已隐藏的窗口不会再发 SHOW，但最小化动画期间同窗口 SHOW 事件会连发；同窗口 300ms 内重复事件直接忽略，
         // 否则 隐藏→SHOW→隐藏 无限自旋（单核满载 + 全系统窗口管理器被 flood，整机卡顿）
-        var nowTick = PolyWin32.TickCount64;
+        var nowTick = Environment.TickCount64;
         if (hwnd == _lastHiddenHwnd && nowTick - Interlocked.Read(ref _lastHiddenTick) < 300)
         {
             return;

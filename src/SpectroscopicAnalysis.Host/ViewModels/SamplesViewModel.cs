@@ -26,8 +26,6 @@ public sealed partial class SampleRowItem : ObservableObject
     /// <summary>启停用标志（详情面板"启用状态"展示；false=SCT 管理页人工停用，不参与选样）。</summary>
     public required bool IsActive { get; init; }
     public string? RackPosition { get; init; }
-    /// <summary>样品直径文本（mm；0 哨兵=未采集显示 "—"）。</summary>
-    public required string DiameterText { get; init; }
     public required string AssociatedMethodText { get; init; }
     public required string ThicknessText { get; init; }
     public required string MinThicknessText { get; init; }
@@ -162,8 +160,6 @@ public sealed class SampleDetailItem
     /// <summary>启用状态文案（SCT 样展示"启用/已停用"；生产样恒"启用"且视图隐藏）。</summary>
     public required string ActiveText { get; init; }
     public required string RackPositionText { get; init; }
-    /// <summary>样品直径文本（mm；生产样恒 "—"，视图隐藏）。</summary>
-    public required string DiameterText { get; init; }
     public required string MethodText { get; init; }
     /// <summary>样品直径展示（mm，空值显示 "—"，SCT 样与生产样共用）。</summary>
     public string DiameterText { get; init; } = "—";
@@ -917,7 +913,6 @@ public sealed partial class SamplesViewModel : ObservableObject, IPageLifecycle
         RackPositionText = s.RackPosition ?? "—",
         DiameterText = s.DiameterText,
         MethodText = string.IsNullOrEmpty(s.AssociatedMethodText) ? "—" : s.AssociatedMethodText,
-        DiameterText = s.DiameterText,
         ThicknessText = s.ThicknessText,
         MinThicknessText = s.MinThicknessText,
         UsageText = s.UsageText,
@@ -2290,13 +2285,12 @@ public sealed partial class SamplesViewModel : ObservableObject, IPageLifecycle
         PairSampleId = s.PairSampleId,
         IsActive = s.IsActive,
         RackPosition = s.RackPosition,
-        // 直径 0 哨兵（存量库补列默认值）显示 "—"
-        DiameterText = s.Diameter > 0 ? $"{s.Diameter:0.0#}" : "—",
+        // 直径可空（存量库补列 NULL 或非正数显示 "—"）
+        DiameterText = FormatDiameter(s.Diameter),
         AssociatedMethodText = s.AssociatedMethod ?? string.Empty,
         // 厚度未知（新注册未填初始厚度，存 0 哨兵）显示 "—"
         ThicknessText = s.CurrentThickness > 0 ? $"{s.CurrentThickness:0.0#} / {s.InitialThickness:0.0#}" : "—",
         MinThicknessText = $"{s.MinThickness:0.0#}",
-        DiameterText = FormatDiameter(s.Diameter),
         UsageText = $"{s.UsageCount}/{s.MaxUsageCount}",
         Status = s.Status,
         // 档案状态列只展示三种业务状态：正常 / 需测高 / 过薄（Warning 引擎从不写入，归一为正常展示）

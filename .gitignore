@@ -75,3 +75,6 @@ tools/robot-assets/*
 !tools/robot-assets/rig.json
 !tools/robot-assets/ui-probe.ps1
 !tools/robot-assets/burst_shot.ps1
+
+# 构建临时输出（程序锁定 bin 时使用）
+bin-tmp/
