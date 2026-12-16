@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -207,6 +208,69 @@ public sealed partial class AbbRobotDebugViewModel : ObservableObject
         finally
         {
             IsBusy = false;
+        }
+    }
+
+    // ===== 手动命令·点位调试（每点位一行：标签 + 输入框 + 发送，原文直发机器人） =====
+
+    /// <summary>单个点位调试行（点位名 + 待发送内容；内容为空时发送按钮就地红字提示）。</summary>
+    public sealed partial class AbbPointItem : ObservableObject
+    {
+        /// <summary>点位显示名（进料带A/视觉检测点/激发点位等）。</summary>
+        [ObservableProperty]
+        private string _name = string.Empty;
+
+        /// <summary>该点位待发送的内容（原文直发，不经 JSON 信封）。</summary>
+        [ObservableProperty]
+        private string _sendText = string.Empty;
+
+        public AbbPointItem(string name) => _name = name;
+    }
+
+    /// <summary>手动命令点位集合（进料带/视觉/测高/激发/铣床/打标/货架）。</summary>
+    public ObservableCollection<AbbPointItem> DebugPoints { get; } =
+    [
+        new("进料带A"),
+        new("进料带B"),
+        new("视觉检测点"),
+        new("测高点"),
+        new("激发台清理点"),
+        new("激发点位"),
+        new("铣床"),
+        new("激光打标点"),
+        new("货架1"),
+        new("货架2"),
+    ];
+
+    /// <summary>
+    /// 点位发送：将该点位输入框内容经 SendRawAsync 原文直发机器人（未接入走 4016 错误链）。
+    /// 发送成功后同步更新报文监控的"最近发送"与收发时间。
+    /// </summary>
+    [RelayCommand]
+    private async Task SendPointAsync(AbbPointItem? point, CancellationToken ct)
+    {
+        if (point is null)
+        {
+            return;
+        }
+
+        var line = point.SendText.ReplaceLineEndings("").Trim();
+        if (line.Length == 0)
+        {
+            LastError = $"[{point.Name}] 发送内容为空，请先输入要下发的命令";
+            return;
+        }
+
+        try
+        {
+            await _abbServer.SendRawAsync(line, ct);
+            LastError = null;
+            LastSentJson = $"[{point.Name}] {line}";
+            LastMessageTime = DateTime.Now.ToString("HH:mm:ss");
+        }
+        catch (Exception ex)
+        {
+            LastError = $"[{point.Name}] 发送失败：{ex.Message}";
         }
     }
 

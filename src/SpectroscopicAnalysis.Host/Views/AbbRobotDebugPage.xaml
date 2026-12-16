@@ -145,17 +145,38 @@
                 </Grid>
             </Border>
 
-            <!-- ③ 手动命令卡（内容已清空，保留模块框架；错误提示行供全页共用） -->
+            <!-- ③ 手动命令卡（各点位按钮 + 输入框，内容原文直发机器人；错误提示行供全页共用） -->
             <Border Style="{StaticResource Card}" Margin="{DynamicResource Spacing.CardGap}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <TextBlock Grid.Row="0" Text="手动命令" Style="{StaticResource Text.CardTitle}" Margin="0,0,0,8" />
+                    <TextBlock Grid.Row="0" Text="手动命令（点位调试：输入命令后点击点位名发送，内容原文直发机器人）" Style="{StaticResource Text.CardTitle}" Margin="0,0,0,8" />
 
-                    <TextBlock Grid.Row="1" Text="{Binding LastError}" Foreground="{DynamicResource Brush.Status.Failed}" TextWrapping="Wrap" Margin="0,8,0,0">
+                    <ItemsControl Grid.Row="1" ItemsSource="{Binding DebugPoints}" Margin="0,4,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,4,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" Content="{Binding Name}" Width="110"
+                                            Command="{Binding DataContext.SendPointCommand, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"
+                                            CommandParameter="{Binding}" IsEnabled="{Binding DataContext.IsNotBusy, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}" />
+                                    <TextBox Grid.Column="1" Text="{Binding SendText, UpdateSourceTrigger=PropertyChanged}" FontFamily="Consolas"
+                                             VerticalAlignment="Center" Margin="8,0,0,0" />
+                                    <TextBlock Grid.Column="2" Text="→ 原文直发" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Grid.Row="2" Text="{Binding LastError}" Foreground="{DynamicResource Brush.Status.Failed}" TextWrapping="Wrap" Margin="0,8,0,0">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Caption}">
                                 <Style.Triggers>
