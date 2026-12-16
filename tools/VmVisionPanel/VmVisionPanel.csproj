@@ -23,8 +23,10 @@
   </ItemGroup>
 
   <PropertyGroup>
-    <!-- VisionMaster 安装目录（可被环境变量/命令行 -p 覆盖；与主工程一致默认本机安装路径）。
+    <!-- VisionMaster 安装目录：优先显式指定（环境变量/命令行 -p），否则按候选列表探测首个存在的安装。
          必须先于下方引用 ItemGroup 定义——MSBuild 顺序求值，属性后置会导致 HintPath 求值时为空 -->
+    <VisionMasterDir Condition="'$(VisionMasterDir)' == '' and Exists('D:\VisionMaster4.4.0\Development\V4.x\ComControls\Assembly\VMControls.WPF.Release.dll')">D:\VisionMaster4.4.0</VisionMasterDir>
+    <VisionMasterDir Condition="'$(VisionMasterDir)' == '' and Exists('C:\Users\YK\VisionMaster4.4.0\Development\V4.x\ComControls\Assembly\VMControls.WPF.Release.dll')">C:\Users\YK\VisionMaster4.4.0</VisionMasterDir>
     <VisionMasterDir Condition="'$(VisionMasterDir)' == ''">D:\VisionMaster4.4.0</VisionMasterDir>
   </PropertyGroup>
 
