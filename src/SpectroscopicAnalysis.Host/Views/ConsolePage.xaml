@@ -466,7 +466,7 @@
                         <TextBlock Text="机器人三维监控" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
                     </DockPanel>
                     <!-- 3D 视口需显式高度（页面为纵向滚动布局，StackPanel 不约束子项高度） -->
-                    <views:Robot3DViewport Grid.Row="1" DataContext="{Binding Robot}" Height="400" />
+                    <views:Robot3DViewport Grid.Row="1" DataContext="{Binding Robot}" Height="560" />
                 </Grid>
             </Border>
 

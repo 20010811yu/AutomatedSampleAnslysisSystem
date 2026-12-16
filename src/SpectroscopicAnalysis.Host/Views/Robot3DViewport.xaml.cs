@@ -35,11 +35,13 @@ public partial class Robot3DViewport
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
-        // 相机（Z 轴向上；机器人前方 +X，从右前上方观察整机，可鼠标左键旋转/滚轮缩放）
+        // 相机（Z 轴向上；机器人前方 +X，从右前上方观察，可鼠标左键旋转/滚轮缩放）。
+        // 视线目标锁定机器人本体中心 (0,0,450)，距离按点位运动最大包络（半径 ~700mm、高 ~1100mm）外扩，
+        // 保证任意姿态下机器人完整居中显示、不出画
         Viewport.Camera = new PerspectiveCamera
         {
-            Position = new Point3D(2100, -1800, 1350),
-            LookDirection = new Vector3D(-2050, 1800, -850),
+            Position = new Point3D(2350, -2100, 1500),
+            LookDirection = new Vector3D(-2350, 2100, -1050),
             UpDirection = new Vector3D(0, 0, 1),
             FieldOfView = 42,
             NearPlaneDistance = 10,
