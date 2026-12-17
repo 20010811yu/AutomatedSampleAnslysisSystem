@@ -17,7 +17,7 @@ public static class PlcAddressTable
     public const string AddrStatus = "状态寄存器 4xxxx（待现场确认）";
     public const string AddrSafety = "MX1000.1"; // 系统状态位，1=系统正常
     public const string AddrHeartbeat = "MX1000.0"; // 心跳位
-    public const string AddrCameraLight = "MX200.6"; // 相机灯控制位：1=亮（设置页手动开/关）
+    public const string AddrCameraLight = "MB3001"; // 相机灯控制位：INT 类型，写 1=亮 / 0=灭（设置页手动按钮，协议寄存器=MB÷2=1500）
 
     /// <summary>生成目标文件名（位于 PLC 日志目录 logs\plc\ 下）。</summary>
     private const string FileName = "地址数据表.csv";

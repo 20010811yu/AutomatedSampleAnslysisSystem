@@ -17,7 +17,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 {
     private readonly IDeviceSettingsService _settingsService;
     private readonly IConnectionTester _connectionTester;
-    private readonly IPlcCoilWriter _coilWriter;
+    private readonly IPlcMbInt16Access _mbInt16;
 
     // ===== PLC 配置（Modbus TCP，appsettings.json "Plc" 节字段）=====
     [ObservableProperty]
@@ -82,11 +82,11 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     partial void OnIsBusyChanged(bool value) => OnPropertyChanged(nameof(IsNotBusy));
 
-    public SettingsViewModel(IDeviceSettingsService settingsService, IConnectionTester connectionTester, IPlcCoilWriter coilWriter)
+    public SettingsViewModel(IDeviceSettingsService settingsService, IConnectionTester connectionTester, IPlcMbInt16Access mbInt16)
     {
         _settingsService = settingsService;
         _connectionTester = connectionTester;
-        _coilWriter = coilWriter;
+        _mbInt16 = mbInt16;
         ReloadFromOptions();
     }
 
@@ -208,13 +208,13 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
-    // ===== 相机灯手动控制（MX200.6：写 1 亮 / 0 灭，经 IPlcCoilWriter 下发）=====
+    // ===== 相机灯手动控制（MB3001：INT 写 1=亮 / 0=灭，经 IPlcMbInt16Access 下发）=====
 
     /// <summary>相机灯控制结果提示（写入成功含目标值与时间，失败含原因）。</summary>
     [ObservableProperty]
     private string _cameraLightStatus = string.Empty;
 
-    /// <summary>相机灯开：向 MX200.6 写 1。</summary>
+    /// <summary>相机灯开：向 MB3001 写 INT 1。</summary>
     [RelayCommand]
     private async Task CameraLightOnAsync()
     {
@@ -227,8 +227,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         CameraLightStatus = "正在发送开灯指令…";
         try
         {
-            await _coilWriter.WriteCoilAsync(PlcAddressTable.AddrCameraLight, value: true);
-            CameraLightStatus = $"相机灯已开且回读确认（{PlcAddressTable.AddrCameraLight}=1，{DateTime.Now:HH:mm:ss}）";
+            await _mbInt16.WriteInt16Async(PlcAddressTable.AddrCameraLight, 1);
+            CameraLightStatus = $"相机灯已开（{PlcAddressTable.AddrCameraLight}=1，{DateTime.Now:HH:mm:ss}）";
         }
         catch (Exception ex)
         {
@@ -240,7 +240,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
-    /// <summary>相机灯关：向 MX200.6 写 0。</summary>
+    /// <summary>相机灯关：向 MB3001 写 INT 0。</summary>
     [RelayCommand]
     private async Task CameraLightOffAsync()
     {
@@ -253,8 +253,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         CameraLightStatus = "正在发送关灯指令…";
         try
         {
-            await _coilWriter.WriteCoilAsync(PlcAddressTable.AddrCameraLight, value: false);
-            CameraLightStatus = $"相机灯已关且回读确认（{PlcAddressTable.AddrCameraLight}=0，{DateTime.Now:HH:mm:ss}）";
+            await _mbInt16.WriteInt16Async(PlcAddressTable.AddrCameraLight, 0);
+            CameraLightStatus = $"相机灯已关（{PlcAddressTable.AddrCameraLight}=0，{DateTime.Now:HH:mm:ss}）";
         }
         catch (Exception ex)
         {

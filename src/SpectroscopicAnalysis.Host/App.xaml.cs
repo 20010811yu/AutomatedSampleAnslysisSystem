@@ -143,8 +143,9 @@ public partial class App
                 services.AddSingleton<DeviceInterface.Plc.InovancePlcClient>();
                 services.AddHostedService(sp => sp.GetRequiredService<DeviceInterface.Plc.InovancePlcClient>());
                 services.AddSingleton<DeviceInterface.Plc.IPlcSystemStatus>(sp => sp.GetRequiredService<DeviceInterface.Plc.InovancePlcClient>());
-                // PLC 线圈写入（设置页相机灯手动控制 MX200.6 亮/灭；与心跳/轮询共用同一连接与 IO 串行化）
+                // PLC 线圈写入 + MB 区 INT16 读写（设置页相机灯手动控制 MB3001 写 1 亮/0 灭；与心跳/轮询共用同一连接与 IO 串行化）
                 services.AddSingleton<DeviceInterface.Plc.IPlcCoilWriter>(sp => sp.GetRequiredService<DeviceInterface.Plc.InovancePlcClient>());
+                services.AddSingleton<DeviceInterface.Plc.IPlcMbInt16Access>(sp => sp.GetRequiredService<DeviceInterface.Plc.InovancePlcClient>());
                 services.AddSingleton<Workflow.IWorkflowOrchestrator, Workflow.WorkflowOrchestrator>();
                 services.AddSingleton<SeedData>();
 

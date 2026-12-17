@@ -16,7 +16,7 @@ namespace SpectroscopicAnalysis.Host.DeviceInterface.Plc;
 /// - 系统状态 MX1000.1（线圈，功能码 01）：周期读轮询 + 变化检测，1=系统正常，变化触发 <see cref="IPlcSystemStatus.SystemStatusChanged"/>。
 /// - 断线按 <see cref="PlcConnectionOptions.ReconnectIntervalMs"/> 自动重连；MX 地址换算与偏移见 <see cref="MxAddressParser"/>。
 /// </summary>
-public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSystemStatus, IPlcCoilWriter
+public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSystemStatus, IPlcCoilWriter, IPlcMbInt16Access
 {
     private readonly PlcConnectionOptions _options;
     private readonly IPlcCommLogger _commLog;
@@ -280,6 +280,110 @@ public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSyste
         {
             _ioGate.Release();
         }
+    }
+
+    /// <inheritdoc />
+    /// <summary>按 MB 字节地址写 INT16（协议寄存器 = MB ÷ 2）。INT16 占两字节：MB 地址处放低字节、MB+1 处放高字节，
+    /// 可能跨两个协议寄存器——用读-改-写保留寄存器内相邻字节；写入后回读验证，不一致抛异常（消息面向界面展示）。</summary>
+    public async Task WriteInt16Async(string mbAddress, short value, CancellationToken cancellationToken = default)
+    {
+        var (register, byteInWord) = ParseMb(mbAddress);
+        var regB = register + 1; // 高字节所在寄存器（MB+1 字节）
+        var vLow = (ushort)value & 0xFF; // INT16 低字节 → MB 地址处
+        var vHigh = ((ushort)value >> 8) & 0xFF; // INT16 高字节 → MB+1 处
+        await _ioGate.WaitAsync(cancellationToken);
+        try
+        {
+            var master = _master ?? throw new InvalidOperationException("PLC 未连接，无法写入（请稍后重试或先在上方测试连接）");
+
+            // 读-改-写：仅替换目标字节，保留每个寄存器内相邻字节
+            var oldA = ReadHoldingRegister(master, register);
+            var oldB = ReadHoldingRegister(master, regB);
+            var newA = byteInWord == 0
+                ? (oldA & 0xFF00) | vLow
+                : (oldA & 0x00FF) | (vLow << 8);
+            var newB = byteInWord == 0
+                ? (oldB & 0xFF00) | vHigh
+                : (oldB & 0x00FF) | (vHigh << 8);
+            await master.WriteSingleRegisterAsync(_options.UnitId, (ushort)register, (ushort)newA);
+            await master.WriteSingleRegisterAsync(_options.UnitId, (ushort)regB, (ushort)newB);
+
+            _commLog.Log(PlcCommDirection.Send, mbAddress, $"INT16 写入={value}（协议寄存器 {register}={newA}, {regB}={newB}）");
+
+            // 回读验证：从两个寄存器取目标字节拼回 INT16
+            var rA = ReadHoldingRegister(master, register);
+            var rB = ReadHoldingRegister(master, regB);
+            var rLow = byteInWord == 0 ? rA & 0xFF : (rA >> 8) & 0xFF;
+            var rHigh = byteInWord == 0 ? rB & 0xFF : (rB >> 8) & 0xFF;
+            var readBack = (short)(rLow | (rHigh << 8));
+            _commLog.Log(PlcCommDirection.Receive, mbAddress, $"INT16 回读={readBack}（写入值 {value}）");
+            if (readBack != value)
+            {
+                throw new InvalidOperationException(
+                    $"已向 {mbAddress} 发送 {value}，但 PLC 回读为 {readBack}：值未被保持" +
+                    "（可能被 PLC 程序扫描覆盖，请确认该地址未被程序驱动）");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is not InvalidOperationException)
+        {
+            _commLog.Log(PlcCommDirection.Send, mbAddress, $"INT16 写入失败：{ex.Message}");
+            throw new InvalidOperationException($"向 {mbAddress} 写入 {value} 失败：{ex.Message}", ex);
+        }
+        finally
+        {
+            _ioGate.Release();
+        }
+    }
+
+    /// <inheritdoc />
+    /// <summary>按 MB 字节地址读 INT16（协议寄存器 = MB ÷ 2；取 MB 地址处低字节、MB+1 处高字节）。</summary>
+    public async Task<short> ReadInt16Async(string mbAddress, CancellationToken cancellationToken = default)
+    {
+        var (register, byteInWord) = ParseMb(mbAddress);
+        await _ioGate.WaitAsync(cancellationToken);
+        try
+        {
+            var master = _master ?? throw new InvalidOperationException("PLC 未连接，无法读取");
+            var a = ReadHoldingRegister(master, register);
+            var b = ReadHoldingRegister(master, register + 1);
+            var lowByte = byteInWord == 0 ? a & 0xFF : (a >> 8) & 0xFF;
+            var highByte = byteInWord == 0 ? b & 0xFF : (b >> 8) & 0xFF;
+            var result = (short)(lowByte | (highByte << 8));
+            _commLog.Log(PlcCommDirection.Receive, mbAddress, $"INT16 读取={result}");
+            return result;
+        }
+        finally
+        {
+            _ioGate.Release();
+        }
+    }
+
+    /// <summary>解析 MB 字节地址 → (协议寄存器, 目标字节在寄存器内的序号 0/1)。EVO521 实测规则：寄存器 = MB ÷ 2。</summary>
+    private static (int Register, int ByteInWord) ParseMb(string mbAddress)
+    {
+        var body = mbAddress.Trim();
+        if (!body.StartsWith("MB", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException($"非 MB 字节地址前缀（{body}）", nameof(mbAddress));
+        }
+
+        if (!int.TryParse(body[2..], out var mb) || mb < 0)
+        {
+            throw new ArgumentException($"MB 编号非法（{body}）", nameof(mbAddress));
+        }
+
+        return (mb / 2, mb % 2);
+    }
+
+    /// <summary>读单个保持寄存器（调用方须已持有 IO 锁）。</summary>
+    private int ReadHoldingRegister(IModbusMaster master, int register)
+    {
+        var coils = master.ReadHoldingRegistersAsync(_options.UnitId, (ushort)register, 1).GetAwaiter().GetResult();
+        return coils.Length > 0 ? coils[0] : 0;
     }
 
     /// <summary>释放连接（断线与停机统一走此清理，幂等）。</summary>

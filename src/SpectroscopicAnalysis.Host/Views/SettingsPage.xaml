@@ -19,6 +19,7 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
                         <StackPanel Grid.Row="0">
@@ -32,6 +33,8 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
@@ -52,6 +55,9 @@
                             <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding PlcRetryCount, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center" Margin="0,4,0,4" />
                             <TextBlock Grid.Row="5" Grid.Column="0" Text="重连间隔(ms)" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,4,8,4" />
                             <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding PlcReconnectIntervalMs, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center" Margin="0,4,0,4" />
+                            <!-- 相机灯控制行（第 7 行）：写入地址说明，与下方按钮行区分 -->
+                            <TextBlock Grid.Row="6" Grid.Column="0" Text="相机灯地址" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,4,8,4" />
+                            <TextBlock Grid.Row="6" Grid.Column="1" Text="MB3001（INT，1=亮 / 0=灭）" Style="{StaticResource Text.Body}" VerticalAlignment="Center" />
                         </Grid>
 
                         <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,0">
@@ -60,14 +66,14 @@
                             <TextBlock Text="{Binding PlcTestStatus}" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap" />
                         </StackPanel>
 
-                        <!-- 相机灯手动控制：向 PLC MX200.6 写线圈（1=亮 / 0=灭），与测试/保存共用忙态防重入 -->
-                        <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,10,0,0">
-                            <Button Content="相机灯开（MX200.6=1）" Command="{Binding CameraLightOnCommand}"
+                        <!-- 相机灯手动控制：向 PLC MB3001 写 INT（1=亮 / 0=灭），独立一行避免与测试/保存按钮重叠 -->
+                        <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,12,0,0">
+                            <Button Content="相机灯开（MB3001=1）" Command="{Binding CameraLightOnCommand}"
                                     Style="{StaticResource PrimaryBtn}" IsEnabled="{Binding IsNotBusy}" />
-                            <Button Content="相机灯关（MX200.6=0）" Command="{Binding CameraLightOffCommand}"
+                            <Button Content="相机灯关（MB3001=0）" Command="{Binding CameraLightOffCommand}"
                                     Style="{StaticResource SecondaryBtn}" Margin="8,0,0,0" IsEnabled="{Binding IsNotBusy}" />
                             <TextBlock Text="{Binding CameraLightStatus}" Style="{StaticResource Text.Caption}"
-                                       VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap" />
+                                       VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap" MaxWidth="220" />
                         </StackPanel>
                     </Grid>
                 </Border>

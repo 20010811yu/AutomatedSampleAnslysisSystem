@@ -51,7 +51,7 @@ public sealed class MainViewModelTests
         new DebugViewModel(
             new SpectrometerDebugViewModel(new FakeGnrOesClient(), new FakeDeviceSettingsService(), new FakeConnectionTester(), new GnrConnectionOptions(), new FakeUiDispatcher()),
             new AbbRobotDebugViewModel(new FakeAbbRobotServer(), new FakeDeviceSettingsService(), new SpectroscopicAnalysis.Host.DeviceInterface.Abb.AbbConnectionOptions(), new FakeUiDispatcher())),
-        new SettingsViewModel(new FakeDeviceSettingsService(), new FakeConnectionTester(), new FakePlcCoilWriter()),
+        new SettingsViewModel(new FakeDeviceSettingsService(), new FakeConnectionTester(), new FakePlcMbInt16Access()),
         controller,
         new FakeSctStrategyEngine(),
         new FakeUiDispatcher());
@@ -191,7 +191,7 @@ public sealed class MainViewModelTests
             new DebugViewModel(
                 new SpectrometerDebugViewModel(new FakeGnrOesClient(), new FakeDeviceSettingsService(), new FakeConnectionTester(), new GnrConnectionOptions(), new FakeUiDispatcher()),
                 new AbbRobotDebugViewModel(new FakeAbbRobotServer(), new FakeDeviceSettingsService(), new SpectroscopicAnalysis.Host.DeviceInterface.Abb.AbbConnectionOptions(), new FakeUiDispatcher())),
-            new SettingsViewModel(new FakeDeviceSettingsService(), new FakeConnectionTester(), new FakePlcCoilWriter()),
+            new SettingsViewModel(new FakeDeviceSettingsService(), new FakeConnectionTester(), new FakePlcMbInt16Access()),
             controller,
             engine,
             new FakeUiDispatcher());

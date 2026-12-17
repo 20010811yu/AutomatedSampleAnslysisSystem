@@ -67,7 +67,7 @@ public class PlcAddressTableTests
         Assert.Equal("MX1000.0", PlcAddressTable.AddrHeartbeat);
         Assert.Equal("MX1000.1", PlcAddressTable.AddrSafety);
         // 相机灯控制位（设置页手动开/关）
-        Assert.Equal("MX200.6", PlcAddressTable.AddrCameraLight);
+        Assert.Equal("MB3001", PlcAddressTable.AddrCameraLight); // 相机灯控制位已迁移到 MB 区（INT，1=亮/0=灭）
         Assert.DoesNotContain("（", PlcAddressTable.AddrHeartbeat);
     }
 

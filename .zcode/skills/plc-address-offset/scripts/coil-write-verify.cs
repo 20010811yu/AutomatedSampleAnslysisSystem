@@ -8,7 +8,14 @@ using System.Net.Sockets;
 var host = "192.168.1.11";
 int port = 502, unit = 1;
 int coil = 3206; // 默认 MX200.6（偏移0 时的协议地址）；可用 --coil 覆盖
+if (coil is < 0 or > 65535)
+{
+    // 16 位协议地址越界保护：超限地址会被 (byte) 截断写到错误位（危险），直接拒绝
+    Console.Error.WriteLine($"协议地址 {coil} 超出 0..65535（Modbus FC01/05 地址字段 16 位），拒绝执行");
+    Environment.Exit(1);
+}
 var offOnly = Array.IndexOf(args, "--off-only") >= 0;
+var noRestore = Array.IndexOf(args, "--no-restore") >= 0;
 for (var j = 0; j < args.Length - 1; j++) { if (args[j] == "--coil") coil = int.Parse(args[j + 1]); }
 for (var i = 0; i < args.Length - 1; i++)
 {
@@ -70,7 +77,7 @@ if (!offOnly)
     Thread.Sleep(2000);
     Console.WriteLine($"2 秒后回读（检查是否被程序覆盖）：{(ReadCoil() ? 1 : 0)}");
     Console.WriteLine("灯亮了吗？（若回读=1 但灯不亮，问题在接线/PLC 程序对该位的处理）");
-    WriteCoil(false);
+    if (!noRestore) WriteCoil(false); // --no-restore：保持写入值不回零
 }
 
 Console.WriteLine($"写 0 恢复后回读：{(ReadCoil() ? 1 : 0)}");
