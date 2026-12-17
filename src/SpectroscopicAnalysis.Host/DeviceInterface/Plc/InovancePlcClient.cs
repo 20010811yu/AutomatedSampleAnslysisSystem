@@ -16,7 +16,7 @@ namespace SpectroscopicAnalysis.Host.DeviceInterface.Plc;
 /// - 系统状态 MX1000.1（线圈，功能码 01）：周期读轮询 + 变化检测，1=系统正常，变化触发 <see cref="IPlcSystemStatus.SystemStatusChanged"/>。
 /// - 断线按 <see cref="PlcConnectionOptions.ReconnectIntervalMs"/> 自动重连；MX 地址换算与偏移见 <see cref="MxAddressParser"/>。
 /// </summary>
-public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSystemStatus
+public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSystemStatus, IPlcCoilWriter
 {
     private readonly PlcConnectionOptions _options;
     private readonly IPlcCommLogger _commLog;
@@ -235,6 +235,35 @@ public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSyste
         {
             _commLog.Log(PlcCommDirection.Receive, PlcAddressTable.AddrSafety, $"系统状态读取失败：{ex.Message}");
             _errorCollector.Collect(ErrorCodes.PlcConnectFailed, $"系统状态位 MX1000.1 读取失败：{ex.Message}", exception: ex);
+        }
+    }
+
+    /// <inheritdoc />
+    /// <summary>按 MX 位地址写单线圈（功能码 05，如相机灯 MX200.6 亮/灭）：
+    /// 与心跳/轮询共用 IO 锁串行化；未连接或写入失败抛异常（消息面向界面展示）。</summary>
+    public async Task WriteCoilAsync(string mxAddress, bool value, CancellationToken cancellationToken = default)
+    {
+        await _ioGate.WaitAsync(cancellationToken);
+        try
+        {
+            var master = _master ?? throw new InvalidOperationException("PLC 未连接，无法写入（请稍后重试或先在上方测试连接）");
+            var coil = MxAddressParser.ParseCoil(mxAddress, _options.AddressOffset);
+            await master.WriteSingleCoilAsync(_options.UnitId, (ushort)coil, value);
+            _commLog.Log(PlcCommDirection.Send, mxAddress,
+                $"线圈写入={(value ? 1 : 0)}（协议地址 {coil}）");
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _commLog.Log(PlcCommDirection.Send, mxAddress, $"线圈写入失败：{ex.Message}");
+            throw new InvalidOperationException($"向 {mxAddress} 写入{(value ? " 1" : " 0")}失败：{ex.Message}", ex);
+        }
+        finally
+        {
+            _ioGate.Release();
         }
     }
 

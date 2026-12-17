@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpectroscopicAnalysis.Host.DeviceInterface;
 using SpectroscopicAnalysis.Host.DeviceInterface.Abb;
+using SpectroscopicAnalysis.Host.DeviceInterface.Plc;
 using SpectroscopicAnalysis.Host.DeviceInterface.Settings;
 
 namespace SpectroscopicAnalysis.Host.ViewModels;
@@ -10,11 +11,13 @@ namespace SpectroscopicAnalysis.Host.ViewModels;
 /// 设置页 ViewModel：PLC（Modbus TCP）与 ABB 机器人（TCP 直连）连接配置的查看/编辑/保存/测试。
 /// 校验/持久化经 IDeviceSettingsService（MVVM 分层：VM 不做文件 I/O 与配置解析），
 /// 连通性测试经 IConnectionTester；提示文本为 string（UI 规范：VM 禁止 Brush/Color）。
+/// 另承载相机灯手动控制（MX200.6 写 1 亮 / 0 灭，经 IPlcCoilWriter 下发）。
 /// </summary>
 public sealed partial class SettingsViewModel : ObservableObject
 {
     private readonly IDeviceSettingsService _settingsService;
     private readonly IConnectionTester _connectionTester;
+    private readonly IPlcCoilWriter _coilWriter;
 
     // ===== PLC 配置（Modbus TCP，appsettings.json "Plc" 节字段）=====
     [ObservableProperty]
@@ -79,10 +82,11 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     partial void OnIsBusyChanged(bool value) => OnPropertyChanged(nameof(IsNotBusy));
 
-    public SettingsViewModel(IDeviceSettingsService settingsService, IConnectionTester connectionTester)
+    public SettingsViewModel(IDeviceSettingsService settingsService, IConnectionTester connectionTester, IPlcCoilWriter coilWriter)
     {
         _settingsService = settingsService;
         _connectionTester = connectionTester;
+        _coilWriter = coilWriter;
         ReloadFromOptions();
     }
 
@@ -197,6 +201,64 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             var result = await _connectionTester.TestTcpListenerAsync(AbbPort, CancellationToken.None);
             AbbTestStatus = result.Message;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    // ===== 相机灯手动控制（MX200.6：写 1 亮 / 0 灭，经 IPlcCoilWriter 下发）=====
+
+    /// <summary>相机灯控制结果提示（写入成功含目标值与时间，失败含原因）。</summary>
+    [ObservableProperty]
+    private string _cameraLightStatus = string.Empty;
+
+    /// <summary>相机灯开：向 MX200.6 写 1。</summary>
+    [RelayCommand]
+    private async Task CameraLightOnAsync()
+    {
+        if (IsBusy)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        CameraLightStatus = "正在发送开灯指令…";
+        try
+        {
+            await _coilWriter.WriteCoilAsync(PlcAddressTable.AddrCameraLight, value: true);
+            CameraLightStatus = $"相机灯已开（{PlcAddressTable.AddrCameraLight}=1，{DateTime.Now:HH:mm:ss}）";
+        }
+        catch (Exception ex)
+        {
+            CameraLightStatus = ex.Message;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>相机灯关：向 MX200.6 写 0。</summary>
+    [RelayCommand]
+    private async Task CameraLightOffAsync()
+    {
+        if (IsBusy)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        CameraLightStatus = "正在发送关灯指令…";
+        try
+        {
+            await _coilWriter.WriteCoilAsync(PlcAddressTable.AddrCameraLight, value: false);
+            CameraLightStatus = $"相机灯已关（{PlcAddressTable.AddrCameraLight}=0，{DateTime.Now:HH:mm:ss}）";
+        }
+        catch (Exception ex)
+        {
+            CameraLightStatus = ex.Message;
         }
         finally
         {

@@ -17,6 +17,7 @@ public static class PlcAddressTable
     public const string AddrStatus = "状态寄存器 4xxxx（待现场确认）";
     public const string AddrSafety = "MX1000.1"; // 系统状态位，1=系统正常
     public const string AddrHeartbeat = "MX1000.0"; // 心跳位
+    public const string AddrCameraLight = "MX200.6"; // 相机灯控制位：1=亮（设置页手动开/关）
 
     /// <summary>生成目标文件名（位于 PLC 日志目录 logs\plc\ 下）。</summary>
     private const string FileName = "地址数据表.csv";
@@ -32,6 +33,7 @@ public static class PlcAddressTable
         (AddrStatus, PlcCommDirection.Receive, "任务状态轮询：任务状态/样品编号/测得厚度"),
         (AddrSafety, PlcCommDirection.Receive, "系统状态位轮询：MX1000.1（1 为系统正常，汇川 MX 线圈区，功能码 01）"),
         (AddrHeartbeat, PlcCommDirection.Send, "心跳位翻转：MX1000.0，上位机每周期翻转一次（功能码 05），PLC 监测上位机存活"),
+        (AddrCameraLight, PlcCommDirection.Send, "相机灯控制：MX200.6 写 1 亮 / 0 灭（设置页手动按钮，功能码 05）"),
     ];
 
     /// <summary>

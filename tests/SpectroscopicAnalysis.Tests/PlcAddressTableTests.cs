@@ -52,19 +52,22 @@ public class PlcAddressTableTests
     }
 
     [Fact]
-    public void Entries_地址与网关使用的四个寄存器一致()
+    public void Entries_地址与网关使用的寄存器一致()
     {
         var addresses = Entries().Select(e => e.Address).ToHashSet();
         Assert.Equal(new[]
         {
             PlcAddressTable.AddrCommand, PlcAddressTable.AddrStatus,
             PlcAddressTable.AddrSafety, PlcAddressTable.AddrHeartbeat,
+            PlcAddressTable.AddrCameraLight,
         }.ToHashSet(), addresses);
         // 网关日志埋点引用的常量必须来自同一单一来源
         Assert.Equal("命令寄存器 4xxxx（待现场确认）", PlcAddressTable.AddrCommand);
         // 汇川真实地址：心跳位与系统状态位（纯地址，供解析器消费）
         Assert.Equal("MX1000.0", PlcAddressTable.AddrHeartbeat);
         Assert.Equal("MX1000.1", PlcAddressTable.AddrSafety);
+        // 相机灯控制位（设置页手动开/关）
+        Assert.Equal("MX200.6", PlcAddressTable.AddrCameraLight);
         Assert.DoesNotContain("（", PlcAddressTable.AddrHeartbeat);
     }
 

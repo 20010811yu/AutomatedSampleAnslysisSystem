@@ -59,6 +59,16 @@
                             <Button Content="保存" Command="{Binding SaveCommand}" Style="{StaticResource PrimaryBtn}" Margin="8,0,0,0" IsEnabled="{Binding IsNotBusy}" />
                             <TextBlock Text="{Binding PlcTestStatus}" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap" />
                         </StackPanel>
+
+                        <!-- 相机灯手动控制：向 PLC MX200.6 写线圈（1=亮 / 0=灭），与测试/保存共用忙态防重入 -->
+                        <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,10,0,0">
+                            <Button Content="相机灯开（MX200.6=1）" Command="{Binding CameraLightOnCommand}"
+                                    Style="{StaticResource PrimaryBtn}" IsEnabled="{Binding IsNotBusy}" />
+                            <Button Content="相机灯关（MX200.6=0）" Command="{Binding CameraLightOffCommand}"
+                                    Style="{StaticResource SecondaryBtn}" Margin="8,0,0,0" IsEnabled="{Binding IsNotBusy}" />
+                            <TextBlock Text="{Binding CameraLightStatus}" Style="{StaticResource Text.Caption}"
+                                       VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
                     </Grid>
                 </Border>
 
