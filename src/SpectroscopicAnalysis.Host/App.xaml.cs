@@ -278,21 +278,85 @@ public partial class App
         }
     }
 
-    protected override void OnExit(ExitEventArgs e)
+    /// <summary>退出流程是否已启动（0=未开始，1=进行中；防 Closing/OnExit 双路径重入）。</summary>
+    private static int _exitPhase;
+
+    /// <summary>统一退出入口：后台线程完成宿主清理后内核级强杀进程（UI 线程立即返回，窗口可先 Hide）。
+    /// 任何原生层（VM SDK Qt/D3D/EzCad2）挂死都不会留下后台进程——15 秒看门狗保根强杀兜底。</summary>
+    internal static void RequestApplicationExit(int exitCode = 0)
     {
-        // Host 停止限时 5 秒：放到后台线程执行（.NET 10 宿主 StopAsync 在个别场景下即使有取消令牌也不返回，
-        // 必须用硬超时兜底）；超时则直接强制退出进程——EzCad2 清理在服务 StopAsync 内部先行完成，不受影响
-        var stopTask = Task.Run(() => _host.StopAsync(TimeSpan.FromSeconds(5)));
-        if (!stopTask.Wait(TimeSpan.FromSeconds(5)))
+        if (Interlocked.Exchange(ref _exitPhase, 1) != 0)
         {
-            Log.Warning("Host 停止超时（5 秒），强制退出进程");
-            Log.CloseAndFlush();
-            Environment.Exit(e.ApplicationExitCode);
+            return; // 已在退出流程中
         }
 
-        _host.Dispose();
-        Log.Information("上位机退出");
-        Log.CloseAndFlush();
-        base.OnExit(e);
+        var app = Current as App;
+        if (app is null)
+        {
+            Environment.Exit(exitCode);
+        }
+
+        // 退出看门狗：15 秒后内核级强杀（TerminateProcess 不运行终结器与原生 atexit，无排队，必定退出）。
+        // 实测 Environment.Exit 的进程终结管线跑 VM SDK 原生析构，常态 20~30 秒且偶发永久挂死。
+        // 静态字段保根：局部引用的 Timer 在退出挂起期间会被 GC 回收导致看门狗失效。
+        _exitWatchdog = new System.Threading.Timer(
+            _ => KillCurrentProcess(exitCode), null, TimeSpan.FromSeconds(15), Timeout.InfiniteTimeSpan);
+
+        var host = app._host;
+        _ = Task.Run(() =>
+        {
+            // Host 停止限时 12 秒：足够 EzCad2 联动关闭等优雅清理走完；个别服务的 StopAsync 会经
+            // IUiDispatcher 回 UI 线程（本路径不阻塞 UI 线程，无死锁），超时由看门狗强杀兜底
+            try
+            {
+                host.StopAsync(TimeSpan.FromSeconds(12)).Wait(TimeSpan.FromSeconds(12));
+            }
+            catch (Exception)
+            {
+                // 停止异常由看门狗兜底强杀，不阻塞退出
+            }
+
+            try
+            {
+                host.Dispose();
+            }
+            catch
+            {
+                // 退出清理阶段忽略底层释放异常
+            }
+
+            try
+            {
+                Log.Information("上位机退出");
+                Log.CloseAndFlush();
+            }
+            catch
+            {
+                // 日志 flush 失败不阻塞强杀
+            }
+
+            KillCurrentProcess(exitCode);
+        });
+    }
+
+    /// <summary>退出看门狗定时器（静态字段保根：局部引用的 Timer 在退出挂起期间会被 GC 回收导致看门狗失效）。</summary>
+    private static System.Threading.Timer? _exitWatchdog;
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        // 所有退出路径（窗口关闭/系统关机/其他 Shutdown 调用）统一走后台清理+强杀，本方法立即返回；
+        // 此后 WPF 若在原生析构中挂死（销毁 VmRenderControl 等），看门狗 15 秒兜底强杀
+        RequestApplicationExit(e.ApplicationExitCode);
+    }
+
+    /// <summary>内核级终止当前进程（TerminateProcess 不运行终结器与原生 atexit，无排队，必定退出）。</summary>
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool TerminateProcess(IntPtr hProcess, uint uExitCode);
+
+    private static void KillCurrentProcess(int exitCode)
+    {
+        TerminateProcess(System.Diagnostics.Process.GetCurrentProcess().Handle, (uint)exitCode);
+        // TerminateProcess 正常不返回；若极端情况下失败（句柄无效等），FailFast 立即崩溃退出兜底
+        Environment.FailFast("TerminateProcess 失败，FailFast 兜底退出");
     }
 }

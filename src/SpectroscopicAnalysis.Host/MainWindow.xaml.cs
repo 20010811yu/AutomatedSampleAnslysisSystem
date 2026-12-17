@@ -22,10 +22,28 @@ public partial class MainWindow : Window
 
     private MainViewModel? _navSource;
 
+    /// <summary>退出流程是否已启动（防 Closing/OnExit 双路径重入）。</summary>
+    private bool _exitStarted;
+
     public MainWindow()
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
+        // 拦截窗口关闭：销毁视觉树里的 VmRenderControl 原生子窗口会死锁（Application shutting down
+        // 都不会触发，后台进程永久残留）——故在 WPF 销毁视觉树之前取消关闭、立即隐藏窗口，
+        // 由 App 在后台线程完成宿主清理后内核级强杀进程（App.RequestApplicationExit）。
+        Closing += (_, e) =>
+        {
+            if (_exitStarted)
+            {
+                return; // 二次 Closing（如 SessionEnding 触发的 Shutdown）放行
+            }
+
+            _exitStarted = true;
+            e.Cancel = true;
+            Hide(); // 立即视觉消失，用户感知等同已退出
+            App.RequestApplicationExit();
+        };
         // 首帧渲染完成后再预挂载视觉页：VmRenderControl 构造含 SDK 探测 + 原生渲染层初始化（实测十余秒），
         // 若在首帧前同步执行会阻塞首次布局渲染，窗口显示后呈现长时间白屏
         ContentRendered += (_, _) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,

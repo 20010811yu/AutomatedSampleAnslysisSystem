@@ -3,7 +3,9 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:SpectroscopicAnalysis.Host.ViewModels"
              xmlns:views="clr-namespace:SpectroscopicAnalysis.Host.Views"
-             xmlns:converters="clr-namespace:SpectroscopicAnalysis.Host.Converters">
+             xmlns:converters="clr-namespace:SpectroscopicAnalysis.Host.Converters"
+             ShutdownMode="OnMainWindowClose">
+    <!-- ShutdownMode=OnMainWindowClose：主窗口关闭即退出整个应用（即使残留弹窗/隐藏窗口也不会留在后台） -->
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>

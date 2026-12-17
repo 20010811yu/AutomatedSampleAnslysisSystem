@@ -405,13 +405,32 @@ public sealed class VmInProcessSolutionService : IVisionSolutionService, IHosted
     private static void RunOnUi(Action action) =>
         System.Windows.Application.Current.Dispatcher.Invoke(action);
 
-    /// <summary>在 STA UI 线程异步执行 VM SDK 调用（无返回值重载）。</summary>
-    private static Task RunOnUiAsync(Action action) =>
-        System.Windows.Application.Current.Dispatcher.InvokeAsync(action).Task;
+    /// <summary>在 STA UI 线程异步执行 VM SDK 调用（无返回值重载）。
+    /// 用 Dispatcher.Invoke 而非 InvokeAsync：退出路径（OnExit）在 UI 线程阻塞等 StopAsync，
+    /// InvokeAsync 派回同一被阻塞线程会永久排队（超时强退、僵尸进程），Invoke 在 UI 线程上调用时原地内联执行不死锁。</summary>
+    private static Task RunOnUiAsync(Action action)
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is null)
+        {
+            return Task.CompletedTask;
+        }
 
-    /// <summary>在 STA UI 线程执行 VM SDK 调用并取返回值。</summary>
-    private static Task<T> RunOnUiAsync<T>(Func<T> func) =>
-        System.Windows.Application.Current.Dispatcher.InvokeAsync(func).Task;
+        dispatcher.Invoke(action);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>在 STA UI 线程执行 VM SDK 调用并取返回值（Invoke：UI 线程调用时原地内联，同上注释）。</summary>
+    private static Task<T> RunOnUiAsync<T>(Func<T> func)
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is null)
+        {
+            return Task.FromResult(func());
+        }
+
+        return Task.FromResult(dispatcher.Invoke(func));
+    }
 
     /// <summary>把指定流程绑定到挂接的渲染控件（须在 UI 线程执行）。
     /// 返回 null=清除绑定；true=绑定成功；false=流程不存在。</summary>
