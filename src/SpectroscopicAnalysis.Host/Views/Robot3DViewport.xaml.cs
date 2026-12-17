@@ -37,11 +37,11 @@ public partial class Robot3DViewport
     {
         // 相机（Z 轴向上；机器人前方 +X，从右前上方观察，可鼠标左键旋转/滚轮缩放）。
         // 视线目标锁定机器人本体中心 (0,0,450)，距离按点位运动最大包络（半径 ~700mm、高 ~1100mm）外扩，
-        // 保证任意姿态下机器人完整居中显示、不出画
+        // 保证任意姿态下机器人完整居中显示、不出画；2026-12-17 加入 CAD 场景周边部件后相机略拉远以覆盖工作台
         Viewport.Camera = new PerspectiveCamera
         {
-            Position = new Point3D(2350, -2100, 1500),
-            LookDirection = new Vector3D(-2350, 2100, -1050),
+            Position = new Point3D(2700, -2500, 1800),
+            LookDirection = new Vector3D(-2000, 2200, -1200),
             UpDirection = new Vector3D(0, 0, 1),
             FieldOfView = 42,
             NearPlaneDistance = 10,
@@ -305,6 +305,7 @@ public partial class Robot3DViewport
     {
         var key = file.StartsWith("base", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Base"
             : file.StartsWith("wrist", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Wrist"
+            : file.StartsWith("scene", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Scene"
             : "Brush.Robot.Body";
         return System.Windows.Application.Current.TryFindResource(key) as Brush ?? Brushes.Gray;
     }

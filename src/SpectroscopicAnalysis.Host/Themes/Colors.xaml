@@ -40,8 +40,9 @@
     <Color x:Key="Color.Badge.ManualDisabled.Bg">#FDBA74</Color>
     <Color x:Key="Color.Badge.ManualDisabled.Fg">#7C2D12</Color>
 
-    <!-- 机器人三维材质（主控台机器人监控卡；非状态语义仅外观层次：基座中灰 / 机身浅灰 / 腕部主色点缀） -->
+    <!-- 机器人三维材质（主控台机器人监控卡；非状态语义仅外观层次：基座中灰 / 机身浅灰 / 腕部主色点缀 / 场景深灰） -->
     <Color x:Key="Color.Robot.Base">#9CA3AF</Color>
     <Color x:Key="Color.Robot.Body">#D6D9DE</Color>
     <Color x:Key="Color.Robot.Wrist">#2563EB</Color>
+    <Color x:Key="Color.Robot.Scene">#9CA3AF</Color>
 </ResourceDictionary>
