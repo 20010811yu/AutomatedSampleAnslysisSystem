@@ -240,8 +240,9 @@ public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSyste
 
     /// <inheritdoc />
     /// <summary>按 MX 位地址写单线圈（功能码 05，如相机灯 MX200.6 亮/灭）：
-    /// 与心跳/轮询共用 IO 锁串行化；未连接或写入失败抛异常（消息面向界面展示）。</summary>
-    public async Task WriteCoilAsync(string mxAddress, bool value, CancellationToken cancellationToken = default)
+    /// 与心跳/轮询共用 IO 锁串行化；写入后<b>立即回读验证</b>——发送失败或 PLC 未保持该值（回读不一致，
+    /// 典型原因：地址映射不符或 PLC 程序扫描覆盖）均抛异常（消息面向界面展示）。</summary>
+    public async Task<bool> WriteCoilAsync(string mxAddress, bool value, CancellationToken cancellationToken = default)
     {
         await _ioGate.WaitAsync(cancellationToken);
         try
@@ -251,12 +252,26 @@ public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSyste
             await master.WriteSingleCoilAsync(_options.UnitId, (ushort)coil, value);
             _commLog.Log(PlcCommDirection.Send, mxAddress,
                 $"线圈写入={(value ? 1 : 0)}（协议地址 {coil}）");
+
+            // 回读验证：功能码 05 发送成功≠PLC 保持该值，回读不一致说明数据没真正落到位（地址映射/程序覆盖）
+            var readBack = await master.ReadCoilsAsync(_options.UnitId, (ushort)coil, 1);
+            var kept = readBack.Length > 0 && readBack[0];
+            _commLog.Log(PlcCommDirection.Receive, mxAddress,
+                $"线圈回读={(kept ? 1 : 0)}（协议地址 {coil}，写入值 {(value ? 1 : 0)}）");
+            if (kept != value)
+            {
+                throw new InvalidOperationException(
+                    $"已向 {mxAddress} 发送 {(value ? 1 : 0)}，但 PLC 回读为 {(kept ? 1 : 0)}：值未被保持" +
+                    "（可能原因：该位被 PLC 程序扫描覆盖，或 MX 地址映射与实际不符，请用 PLC 软件监视确认）");
+            }
+
+            return kept;
         }
         catch (OperationCanceledException)
         {
             throw;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not InvalidOperationException)
         {
             _commLog.Log(PlcCommDirection.Send, mxAddress, $"线圈写入失败：{ex.Message}");
             throw new InvalidOperationException($"向 {mxAddress} 写入{(value ? " 1" : " 0")}失败：{ex.Message}", ex);

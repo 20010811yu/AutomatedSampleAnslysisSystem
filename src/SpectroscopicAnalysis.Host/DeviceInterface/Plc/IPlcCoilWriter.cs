@@ -6,6 +6,9 @@ namespace SpectroscopicAnalysis.Host.DeviceInterface.Plc;
 /// </summary>
 public interface IPlcCoilWriter
 {
-    /// <summary>向指定 MX 位地址写入单个线圈值；写入失败抛异常（消息面向界面展示）。</summary>
-    Task WriteCoilAsync(string mxAddress, bool value, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// 向指定 MX 位地址写入单个线圈值，并立即回读验证。
+    /// 返回 PLC 侧回读值；写入发送失败或回读不一致时抛异常（消息面向界面展示，便于区分链路问题与 PLC 程序覆盖）。
+    /// </summary>
+    Task<bool> WriteCoilAsync(string mxAddress, bool value, CancellationToken cancellationToken = default);
 }

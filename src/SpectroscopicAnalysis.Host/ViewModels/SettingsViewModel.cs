@@ -228,7 +228,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         try
         {
             await _coilWriter.WriteCoilAsync(PlcAddressTable.AddrCameraLight, value: true);
-            CameraLightStatus = $"相机灯已开（{PlcAddressTable.AddrCameraLight}=1，{DateTime.Now:HH:mm:ss}）";
+            CameraLightStatus = $"相机灯已开且回读确认（{PlcAddressTable.AddrCameraLight}=1，{DateTime.Now:HH:mm:ss}）";
         }
         catch (Exception ex)
         {
@@ -254,7 +254,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         try
         {
             await _coilWriter.WriteCoilAsync(PlcAddressTable.AddrCameraLight, value: false);
-            CameraLightStatus = $"相机灯已关（{PlcAddressTable.AddrCameraLight}=0，{DateTime.Now:HH:mm:ss}）";
+            CameraLightStatus = $"相机灯已关且回读确认（{PlcAddressTable.AddrCameraLight}=0，{DateTime.Now:HH:mm:ss}）";
         }
         catch (Exception ex)
         {

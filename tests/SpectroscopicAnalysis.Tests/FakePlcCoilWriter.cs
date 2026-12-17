@@ -7,10 +7,10 @@ internal sealed class FakePlcCoilWriter : IPlcCoilWriter
 {
     public List<(string Address, bool Value)> Writes { get; } = new();
 
-    /// <summary>非空时 WriteCoilAsync 抛此异常（模拟 PLC 未连接/写入失败）。</summary>
+    /// <summary>非空时 WriteCoilAsync 抛此异常（模拟 PLC 未连接/写入失败/回读不一致）。</summary>
     public Exception? ThrowOnWrite { get; set; }
 
-    public Task WriteCoilAsync(string mxAddress, bool value, CancellationToken cancellationToken = default)
+    public Task<bool> WriteCoilAsync(string mxAddress, bool value, CancellationToken cancellationToken = default)
     {
         if (ThrowOnWrite is not null)
         {
@@ -18,6 +18,6 @@ internal sealed class FakePlcCoilWriter : IPlcCoilWriter
         }
 
         Writes.Add((mxAddress, value));
-        return Task.CompletedTask;
+        return Task.FromResult(value);
     }
 }
