@@ -13,7 +13,7 @@ import MeshPart
 ROBOT_NAME_KEYWORDS = ("robot", "irb", "机械臂", "abb")
 JUNK_TYPE_KEYWORDS = ("origin", "plane", "line", "point", "axis", "datum")
 # 文件机器人组成几何（无 IRB 名称但实测位于机器人包围盒内的对象，2026-12-17 人工圈注确认）
-ALWAYS_SKIP_LABELS = ("scanner_lens", "scanner+lens", "solid", "shell")
+ALWAYS_SKIP_LABELS = ("scanner_lens", "scanner+lens", "solid", "shell", "compound476", "compound478", "compound499")
 # 已知真实周边件关键字：即使落在机器人包围盒内也不跳过
 PERIPHERAL_KEYWORDS = ("MVL", "MV-CS", "E2E", "M5X", "M4X", "M3X", "M5.", "GL-", "D55X8",
                        "fenxishebei", "SIRIUS", "FV60", "MSBR", "放线")
@@ -56,6 +56,26 @@ def is_junk(obj):
     return False
 
 
+def is_hidden_recursive(obj):
+    """对象自身或其任一祖先容器（App::Part/Group）被隐藏 → 视为隐藏（用户在 FreeCAD 里隐藏机器人后导出即跳过）。"""
+    o = obj
+    seen = set()
+    while o is not None and o.Name not in seen:
+        seen.add(o.Name)
+        if getattr(o, "Visibility", True) is False:
+            return True
+        parent = None
+        if hasattr(o, "getParentGeoFeatureGroup"):
+            parent = o.getParentGeoFeatureGroup()
+        if parent is None:
+            for g in o.InList:
+                if hasattr(g, "Group") and o in g.Group:
+                    parent = g
+                    break
+        o = parent
+    return False
+
+
 def main():
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     fcstd_path = args[0]
@@ -66,7 +86,7 @@ def main():
 
     solids = [o for o in doc.Objects
               if hasattr(o, "Shape") and not o.Shape.isNull()
-              and getattr(o, "Visibility", True) is not False]
+              and not is_hidden_recursive(o)]
     robots = [o for o in solids if is_robot_object(o)]
     parts = [o for o in solids if not is_robot_object(o) and not is_junk(o)]
 

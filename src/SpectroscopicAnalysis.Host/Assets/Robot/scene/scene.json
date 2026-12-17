@@ -6,7 +6,7 @@
     0.0
   ],
   "robotZRotationDeg": 0.0,
-  "robot_geom_skipped": 86,
+  "robot_geom_skipped": 89,
   "parts": [
     {
       "label": "D55X8",
@@ -6099,20 +6099,6 @@
       "triangles": 276
     },
     {
-      "label": "COMPOUND476",
-      "bbox_min": [
-        309.0,
-        -509.0,
-        85.0
-      ],
-      "bbox_max": [
-        570.0,
-        -486.0,
-        485.0
-      ],
-      "triangles": 178
-    },
-    {
       "label": "COMPOUND477",
       "bbox_min": [
         316.0,
@@ -6125,20 +6111,6 @@
         179.0
       ],
       "triangles": 276
-    },
-    {
-      "label": "COMPOUND478",
-      "bbox_min": [
-        309.0,
-        -510.0,
-        85.0
-      ],
-      "bbox_max": [
-        570.0,
-        -488.0,
-        485.0
-      ],
-      "triangles": 704
     },
     {
       "label": "COMPOUND479",
@@ -6391,20 +6363,6 @@
         2.0
       ],
       "triangles": 252
-    },
-    {
-      "label": "COMPOUND499",
-      "bbox_min": [
-        404.0,
-        -638.0,
-        -15.0
-      ],
-      "bbox_max": [
-        757.0,
-        -546.0,
-        380.0
-      ],
-      "triangles": 888
     },
     {
       "label": "COMPOUND500",
