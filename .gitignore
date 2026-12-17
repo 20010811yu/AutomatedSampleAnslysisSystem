@@ -78,3 +78,7 @@ tools/robot-assets/*
 
 # 构建临时输出（程序锁定 bin 时使用）
 bin-tmp/
+
+# 场景资产目录临时文件
+__pycache__/
+src/SpectroscopicAnalysis.Host/Assets/Robot/scene/dec.py
