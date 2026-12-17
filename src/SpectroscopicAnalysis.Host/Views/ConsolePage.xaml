@@ -456,8 +456,16 @@
                             <Button Content="点位B" Margin="0,0,8,0" Padding="12,5"
                                     Command="{Binding Robot.MoveToPointBCommand}"
                                     Style="{StaticResource SecondaryBtn}" />
-                            <Button Content="回原点" Padding="12,5"
+                            <Button Content="回原点" Margin="0,0,8,0" Padding="12,5"
                                     Command="{Binding Robot.MoveToHomeCommand}"
+                                    Style="{StaticResource SecondaryBtn}" />
+                            <!-- A↔B 往复循环：到位后自动反向运动，直至点击「停止」（循环中置灰防重复启动） -->
+                            <Button Content="A↔B 往复循环" Margin="0,0,8,0" Padding="12,5"
+                                    Command="{Binding Robot.StartLoopCommand}"
+                                    IsEnabled="{Binding Robot.CanStartLoop}"
+                                    Style="{StaticResource PrimaryBtn}" />
+                            <Button Content="停止" Padding="12,5"
+                                    Command="{Binding Robot.StopMotionCommand}"
                                     Style="{StaticResource SecondaryBtn}" />
                         </StackPanel>
                         <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,12,0"

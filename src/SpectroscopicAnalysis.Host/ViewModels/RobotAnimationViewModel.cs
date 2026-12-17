@@ -106,6 +106,44 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     [RelayCommand]
     private void MoveToHome() => MoveTo(RobotPoses.Home, "原点");
 
+    /// <summary>是否处于 A↔B 往复循环运动（到位后自动反向运动到另一端点，直至手动停止）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanStartLoop))]
+    private bool _isLooping;
+
+    /// <summary>是否允许点击「往复循环」（未在循环中即可启动）。</summary>
+    public bool CanStartLoop => !IsLooping;
+
+    /// <summary>启动 A↔B 往复循环：从当前显示角运动到较近的端点，到位后自动往返（速度档沿用当前选择）。</summary>
+    [RelayCommand]
+    private void StartLoop()
+    {
+        if (IsLooping)
+        {
+            return;
+        }
+
+        IsLooping = true;
+
+        // 首段目标：按当前显示角与哪个端点更近决定（J1 权重即可区分 A 右前 / B 左后）
+        var nearerToB = _displayAngles[0] < (RobotPoses.PointA[0] + RobotPoses.PointB[0]) / 2.0;
+        MoveTo(nearerToB ? RobotPoses.PointB : RobotPoses.PointA, nearerToB ? "点位B" : "点位A");
+    }
+
+    /// <summary>停止运行：退出循环并立即停止当前运动（停在当前位置，不再有后续动作）。</summary>
+    [RelayCommand]
+    private void StopMotion()
+    {
+        IsLooping = false;
+        lock (_motionLock)
+        {
+            _targetName = null;
+        }
+
+        CurrentActionText = "已停止";
+        IsMoving = false;
+    }
+
     /// <summary>切换运动目标：以当前显示角为起点重新插值（UI 线程调用；超限目标直接忽略）。</summary>
     private void MoveTo(double[] target, string name)
     {
@@ -181,12 +219,18 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
                 }
 
                 // 插值为纯内存计算，任意线程安全；结果经 IUiDispatcher 切 UI 线程刷新（开发规范第 4 节）
+                var looping = IsLooping;
                 _ui.Invoke(() =>
                 {
                     _displayAngles = frame;
                     JointAngles = (double[])frame.Clone();
                     if (arrived is not null)
                     {
+                        if (looping && ChainLoopIfNeeded(arrived))
+                        {
+                            return; // 往复循环：到位即自动反向，不显示"已到位"停留态
+                        }
+
                         CurrentActionText = $"已到位：{arrived}";
                         IsMoving = false;
                     }
@@ -201,6 +245,25 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
         {
             // 宿主关闭取消定时器，属正常关闭路径
         }
+    }
+
+    /// <summary>往复循环到位衔接：到达端点（点位A/点位B）时自动反向运动到另一端点（UI 线程调用）。
+    /// 返回是否已衔接后续运动（是则不显示"已到位"停留态）。</summary>
+    private bool ChainLoopIfNeeded(string arrivedName)
+    {
+        if (arrivedName == "点位A")
+        {
+            MoveTo(RobotPoses.PointB, "点位B");
+            return true;
+        }
+
+        if (arrivedName == "点位B")
+        {
+            MoveTo(RobotPoses.PointA, "点位A");
+            return true;
+        }
+
+        return false; // 到达其他目标（如手动点"回原点"）：不衔接，正常显示已到位
     }
 
     /// <summary>
