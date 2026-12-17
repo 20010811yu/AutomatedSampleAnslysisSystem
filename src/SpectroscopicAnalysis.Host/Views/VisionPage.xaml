@@ -1,181 +1,179 @@
 <UserControl x:Class="SpectroscopicAnalysis.Host.Views.VisionPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:release="clr-namespace:VMControls.WPF.Release;assembly=VMControls.WPF.Release"
              xmlns:vm="clr-namespace:SpectroscopicAnalysis.Host.ViewModels">
-    <!-- 视觉页：顶部方案/流程/采图控制卡 + 下方弹性 VmRenderControl 图像视口卡（全走 Themes 资源，零硬编码） -->
+    <!-- 视觉页：左侧大视口（相机实时图像 VMRender）+ 右侧状态/手动触发/规划坐标三卡（全走 Themes 资源，零硬编码） -->
     <Grid Margin="16">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="8*" MinWidth="420" />
+            <ColumnDefinition Width="12" />
+            <ColumnDefinition Width="5*" MinWidth="300" />
+        </Grid.ColumnDefinitions>
 
-        <!-- ============ 顶部控制卡：方案加载 + 流程选择 + 采图控制 ============ -->
-        <Border Grid.Row="0" Style="{StaticResource Card}" Margin="0,0,0,12">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-
-                <!-- 标题行 + 状态徽章（颜色+文字双表达；默认底色与前景色在 Style.Setter 中声明，避免本地值压制触发器） -->
-                <DockPanel Grid.Row="0" LastChildFill="True" Margin="0,0,0,10">
-                    <Border DockPanel.Dock="Right" VerticalAlignment="Center" Padding="10,3">
-                        <Border.Style>
-                            <Style TargetType="Border" BasedOn="{StaticResource Badge.Base}">
-                                <Setter Property="Background" Value="{DynamicResource Brush.Badge.Idle.Bg}" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding StatusLevel}" Value="{x:Static vm:VisionStatusLevel.Ready}">
-                                        <Setter Property="Background" Value="{DynamicResource Brush.Badge.Info.Bg}" />
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding StatusLevel}" Value="{x:Static vm:VisionStatusLevel.Running}">
-                                        <Setter Property="Background" Value="{DynamicResource Brush.Badge.Running.Bg}" />
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding StatusLevel}" Value="{x:Static vm:VisionStatusLevel.Error}">
-                                        <Setter Property="Background" Value="{DynamicResource Brush.Badge.Failed.Bg}" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Border.Style>
-                        <TextBlock Text="{Binding StatusBadgeText}">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Caption}">
-                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding StatusLevel}" Value="{x:Static vm:VisionStatusLevel.Ready}">
-                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Badge.Info.Fg}" />
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding StatusLevel}" Value="{x:Static vm:VisionStatusLevel.Running}">
-                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Status.Running}" />
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding StatusLevel}" Value="{x:Static vm:VisionStatusLevel.Error}">
-                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Badge.Failed.Fg}" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                    </Border>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="视觉监控（海康 VisionMaster）" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
-                        <TextBlock Text="{Binding StatusText}" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="12,0,0,0" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                </DockPanel>
-
-                <!-- 方案路径与加载/关闭操作行 -->
-                <Grid Grid.Row="1" Margin="0,0,0,10">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-
-                    <TextBlock Grid.Column="0" Text="视觉方案 (.sol)" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                    <TextBox Grid.Column="1" Text="{Binding SolutionPath, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center" IsEnabled="{Binding IsNotBusy}" />
-                    <Button Grid.Column="2" Content="浏览" Command="{Binding BrowseSolutionCommand}" Style="{StaticResource SecondaryBtn}" IsEnabled="{Binding IsNotBusy}" Margin="8,0,0,0" />
-                    <Button Grid.Column="3" Content="加载方案" Command="{Binding LoadSolutionCommand}" Style="{StaticResource PrimaryBtn}" IsEnabled="{Binding CanLoadSolution}" Margin="8,0,0,0" />
-                    <Button Grid.Column="4" Content="关闭方案" Command="{Binding CloseSolutionCommand}" Style="{StaticResource SecondaryBtn}" IsEnabled="{Binding CanCloseSolution}" Margin="8,0,0,0" />
-                </Grid>
-
-                <!-- 流程绑定与采图触发行 -->
-                <Grid Grid.Row="2">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="3*" MinWidth="180" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-
-                    <TextBlock Grid.Column="0" Text="绑定流程" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                    <ComboBox Grid.Column="1" ItemsSource="{Binding Procedures}" SelectedItem="{Binding SelectedProcedure}"
-                              VerticalAlignment="Center" IsEnabled="{Binding CanCloseSolution}" />
-                    <Button Grid.Column="2" Content="单次采图" Command="{Binding RunOnceCommand}" Style="{StaticResource PrimaryBtn}"
-                            IsEnabled="{Binding CanRunOnce}" Margin="12,0,0,0" />
-                    <Button Grid.Column="3" Content="{Binding ContinuousButtonText}" Command="{Binding ToggleContinuousCommand}"
-                            IsEnabled="{Binding CanRunProcedure}" Margin="8,0,0,0">
-                        <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource SecondaryBtn}">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsContinuousRunning}" Value="True">
-                                        <Setter Property="Background" Value="{DynamicResource Brush.Status.Running}" />
-                                        <Setter Property="Foreground" Value="{DynamicResource Brush.Bg.Card}" />
-                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Status.Running}" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                    </Button>
-                </Grid>
-            </Grid>
-        </Border>
-
-        <!-- ============ 主视口卡：VmRenderControl 相机图像渲染区 ============ -->
-        <Border Grid.Row="1" Style="{StaticResource Card}">
+        <!-- ============ 左：相机实时图像（VMRender）大视口卡 ============ -->
+        <Border Grid.Column="0" Style="{StaticResource Card}">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <!-- 视口工具栏 -->
-                <DockPanel Grid.Row="0" LastChildFill="True" Margin="0,0,0,10">
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Content="放大" Command="{Binding ZoomInCommand}" Style="{StaticResource SecondaryBtn}" Margin="0,0,8,0" />
-                        <Button Content="缩小" Command="{Binding ZoomOutCommand}" Style="{StaticResource SecondaryBtn}" Margin="0,0,8,0" />
-                        <Button Content="自适应" Command="{Binding ResetViewCommand}" Style="{StaticResource SecondaryBtn}" Margin="0,0,8,0" />
-                        <Button Content="清空画面" Command="{Binding ClearDisplayCommand}" Style="{StaticResource SecondaryBtn}" />
-                    </StackPanel>
-                    <TextBlock Text="相机图像视口（VMRenderControl）" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
-                </DockPanel>
+                <!-- 标题 + 渲染状态副标题 -->
+                <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                    <TextBlock Text="相机实时图像（VMRender）" Style="{StaticResource Text.CardTitle}" Margin="0,0,0,4" />
+                    <TextBlock Text="{Binding StatusText}" Style="{StaticResource Text.Caption}"
+                               TextTrimming="CharacterEllipsis" />
+                </StackPanel>
 
-                <!-- 自绘视口（WPF Image + 代码后置解码 JPEG 帧；窗口嵌入方案已废弃——跨进程 SetParent
-                     破坏 VmRenderControl 的 D3D 渲染，画面由面板进程经管道回传 JPEG 帧） -->
+                <!-- 渲染视口（海康 VmRenderControl 进程内原生渲染：服务绑定流程渲染源，画面不经 JPEG 回传） -->
                 <Grid Grid.Row="1">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-
-                    <!-- 多路输出切换（首个输出键到达后显示） -->
-                    <ComboBox Grid.Row="0"
-                              ItemsSource="{Binding FrameKeys}"
-                              SelectedItem="{Binding SelectedFrameKey}"
-                              Visibility="{Binding HasFrameKeys, Converter={StaticResource BoolToVisibility}}"
-                              Margin="0,0,0,8" MaxWidth="280" HorizontalAlignment="Left" />
-
-                    <Border Grid.Row="1"
+                    <Border Grid.Row="0"
                             Background="{DynamicResource Brush.Bg.Page}"
                             BorderBrush="{DynamicResource Brush.Border.Default}"
                             BorderThickness="1"
                             CornerRadius="6"
                             ClipToBounds="True">
-                        <Image x:Name="FrameImage" Stretch="Uniform" />
+                        <!-- 视觉风格与 VisionMaster 官方软件一致：深色底（控件自身外观属性，非外部覆盖） -->
+                        <release:VmRenderControl x:Name="Render" Background="#FF101418" />
                     </Border>
-                </Grid>
 
-                    <!-- 控件初始化失败降级提示层（无加密狗/运行环境未就绪时友好展示，不阻塞其他页面） -->
-                    <Border Grid.Row="1"
+                    <!-- 未就绪降级提示层（方案未加载/渲染异常时友好展示，不阻塞其他页面） -->
+                    <Border Grid.Row="0"
                             Background="{DynamicResource Brush.Bg.Card}"
-                            BorderBrush="{DynamicResource Brush.Border.Default}"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Padding="20"
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center"
-                            Visibility="{Binding HasRenderError, Converter={StaticResource BoolToVisibility}}">
-                        <StackPanel>
-                            <TextBlock Text="海康视觉渲染控件暂不可用" Style="{StaticResource Text.CardTitle}"
-                                       Foreground="{DynamicResource Brush.Status.Failed}" HorizontalAlignment="Center" Margin="0,0,0,8" />
-                            <TextBlock Text="{Binding RenderErrorMessage}" Style="{StaticResource Text.Caption}"
-                                       TextWrapping="Wrap" HorizontalAlignment="Center" Margin="0,0,0,6" />
-                            <TextBlock Text="请确认本机已安装海康 VisionMaster 4.4.0 且加密狗授权服务正常。" Style="{StaticResource Text.Caption}"
-                                       HorizontalAlignment="Center" />
+                            Visibility="{Binding ShowNotReadyHint, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock Text="海康 VMRender 渲染区未就绪" Style="{StaticResource Text.CardTitle}"
+                                       HorizontalAlignment="Center" Margin="0,0,0,8" />
+                            <TextBlock Text="{Binding RenderHintText}" Style="{StaticResource Text.Caption}"
+                                       TextWrapping="Wrap" MaxWidth="520" HorizontalAlignment="Center" />
                         </StackPanel>
                     </Border>
+                </Grid>
             </Grid>
         </Border>
+
+        <!-- ============ 右：方案状态 / 手动触发 / 规划坐标三卡 ============ -->
+        <Grid Grid.Column="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="12" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="12" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- 卡1：海康 VM 视觉方案状态 -->
+            <Border Grid.Row="0" Style="{StaticResource Card}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                        <TextBlock Text="海康 VM 视觉方案状态" Style="{StaticResource Text.CardTitle}" Margin="0,0,0,4" />
+                        <TextBlock Text="负责样品表面识别与激发点坐标规划；测高沿用既有链路，不经视觉相机。"
+                                   Style="{StaticResource Text.Caption}" TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <!-- 方案状态行：徽章（在线=绿/离线=灰/执行中=蓝/异常=红，颜色+文字双表达） -->
+                    <Grid Grid.Row="1" Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="4*" MinWidth="70" />
+                            <ColumnDefinition Width="6*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="方案状态" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
+                        <Border Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Center" Padding="10,3">
+                            <Border.Style>
+                                <Style TargetType="Border" BasedOn="{StaticResource Badge.Base}">
+                                    <Setter Property="Background" Value="{DynamicResource Brush.Badge.Idle.Bg}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding StatusLevel}" Value="{x:Static vm:VisionStatusLevel.Online}">
+                                            <Setter Property="Background" Value="{DynamicResource Brush.Badge.Info.Bg}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding StatusLevel}" Value="{x:Static vm:VisionStatusLevel.Running}">
+                                            <Setter Property="Background" Value="{DynamicResource Brush.Badge.Running.Bg}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding StatusLevel}" Value="{x:Static vm:VisionStatusLevel.Error}">
+                                            <Setter Property="Background" Value="{DynamicResource Brush.Badge.Failed.Bg}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock Text="{Binding StatusBadgeText}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Caption}">
+                                        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding StatusLevel}" Value="{x:Static vm:VisionStatusLevel.Online}">
+                                                <Setter Property="Foreground" Value="{DynamicResource Brush.Badge.Info.Fg}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding StatusLevel}" Value="{x:Static vm:VisionStatusLevel.Running}">
+                                                <Setter Property="Foreground" Value="{DynamicResource Brush.Status.Running}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding StatusLevel}" Value="{x:Static vm:VisionStatusLevel.Error}">
+                                                <Setter Property="Foreground" Value="{DynamicResource Brush.Badge.Failed.Fg}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Border>
+                    </Grid>
+
+                    <!-- 表面识别状态行 -->
+                    <Grid Grid.Row="2" Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="4*" MinWidth="70" />
+                            <ColumnDefinition Width="6*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="表面识别" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Text="{Binding SurfaceStateText}" Style="{StaticResource Text.Body}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </Grid>
+
+                    <!-- 最近规划时间行 -->
+                    <Grid Grid.Row="3">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="4*" MinWidth="70" />
+                            <ColumnDefinition Width="6*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="最近规划时间" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Text="{Binding LastPlanTimeText}" Style="{StaticResource Text.Body}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- 卡2：视觉手动触发 -->
+            <Border Grid.Row="2" Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="视觉手动触发" Style="{StaticResource Text.CardTitle}" Margin="0,0,0,4" />
+                    <TextBlock Text="手动执行表面识别或激发点规划以校验视觉巡回结果；执行异常自动上报至报警面板。"
+                               Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,0,0,12" />
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="表面识别" Command="{Binding RunSurfaceRecognitionCommand}"
+                                Style="{StaticResource PrimaryBtn}" IsEnabled="{Binding CanRunSurface}" />
+                        <Button Content="激发点规划" Command="{Binding RunIgnitionPlanCommand}"
+                                Style="{StaticResource PrimaryBtn}" IsEnabled="{Binding CanRunIgnitionPlan}" Margin="8,0,0,0" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- 卡3：激发点规划坐标（只读展示） -->
+            <Border Grid.Row="4" Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="激发点规划坐标" Style="{StaticResource Text.CardTitle}" Margin="0,0,0,4" />
+                    <TextBlock Text="样品坐标系下规划的激发点位（单位：mm），只读展示。"
+                               Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                    <TextBlock Text="{Binding IgnitionResultText}" Style="{StaticResource Text.Body}"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+        </Grid>
     </Grid>
 </UserControl>

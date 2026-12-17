@@ -28,7 +28,7 @@ public static class StandardGradeLookup
             return null;
         }
 
-        var trimmed = alloyType.Trim();
+        var trimmed = alloyType!.Trim();
         if (fallbackWidestRaw
             && string.Equals(trimmed, CompositionStandards.RawAluminumAlloyPrefix, StringComparison.Ordinal))
         {
@@ -104,7 +104,7 @@ public static class StandardGradeLookup
         }
 
         // 杂质总和兜底核查（纯铝/变形铝；避免各单元素均达标但杂质总和超限时无超标说明）
-        if (TryGetTotalImpurityLimit(effectiveAlloy, out var totalLimit))
+        if (TryGetTotalImpurityLimit(effectiveAlloy!, out var totalLimit))
         {
             var impuritySum = CheckedElements
                 .Where(e => e != "Al")
@@ -122,9 +122,9 @@ public static class StandardGradeLookup
 
     private static bool TryGetTotalImpurityLimit(string alloyType, out CompositionStandards.LimitItem limit)
     {
-        if (alloyType.StartsWith(CompositionStandards.RawAluminumAlloyPrefix, StringComparison.Ordinal))
+        if (alloyType!.StartsWith(CompositionStandards.RawAluminumAlloyPrefix, StringComparison.Ordinal))
         {
-            var grade = alloyType[CompositionStandards.RawAluminumAlloyPrefix.Length..].TrimStart('-', '－', ' ');
+            var grade = alloyType![CompositionStandards.RawAluminumAlloyPrefix.Length..].TrimStart('-', '－', ' ');
             var raw = CompositionStandards.RawAluminumGrades.FirstOrDefault(g => g.Grade == grade);
             if (raw is not null)
             {
@@ -133,9 +133,9 @@ public static class StandardGradeLookup
             }
         }
 
-        if (alloyType.StartsWith(CompositionStandards.WroughtAlloyPrefix, StringComparison.Ordinal))
+        if (alloyType!.StartsWith(CompositionStandards.WroughtAlloyPrefix, StringComparison.Ordinal))
         {
-            var grade = alloyType[CompositionStandards.WroughtAlloyPrefix.Length..].TrimStart('-', '－', ' ');
+            var grade = alloyType![CompositionStandards.WroughtAlloyPrefix.Length..].TrimStart('-', '－', ' ');
             if (CompositionStandards.WroughtCustomStandards.TryGetValue(grade, out var wrought)
                 && wrought.TotalImpurityMax is not null)
             {
@@ -160,9 +160,9 @@ public static class StandardGradeLookup
             return false;
         }
 
-        if (alloyType.StartsWith(CompositionStandards.RawAluminumAlloyPrefix, StringComparison.Ordinal))
+        if (alloyType!.StartsWith(CompositionStandards.RawAluminumAlloyPrefix, StringComparison.Ordinal))
         {
-            var grade = alloyType[CompositionStandards.RawAluminumAlloyPrefix.Length..].TrimStart('-', '－', ' ');
+            var grade = alloyType![CompositionStandards.RawAluminumAlloyPrefix.Length..].TrimStart('-', '－', ' ');
             var limits = CompositionStandards.RawAluminumGrades.FirstOrDefault(g => g.Grade == grade);
             if (limits is null)
             {
@@ -197,9 +197,9 @@ public static class StandardGradeLookup
         }
 
         // 变形铝：若数据库判定标准表已录入该牌号限值，按录入规格返回
-        if (alloyType.StartsWith(CompositionStandards.WroughtAlloyPrefix, StringComparison.Ordinal))
+        if (alloyType!.StartsWith(CompositionStandards.WroughtAlloyPrefix, StringComparison.Ordinal))
         {
-            var grade = alloyType[CompositionStandards.WroughtAlloyPrefix.Length..].TrimStart('-', '－', ' ');
+            var grade = alloyType![CompositionStandards.WroughtAlloyPrefix.Length..].TrimStart('-', '－', ' ');
             if (CompositionStandards.WroughtCustomStandards.TryGetValue(grade, out var wrought))
             {
                 if (element == "Al")
@@ -239,9 +239,9 @@ public static class StandardGradeLookup
         }
 
         // 纯铝：裸 "纯铝"（未知牌号待定级）返回最低合格档（Al99.00）基准并附待定级提示；具体牌号精确匹配
-        if (alloyType.StartsWith(CompositionStandards.RawAluminumAlloyPrefix, StringComparison.Ordinal))
+        if (alloyType!.StartsWith(CompositionStandards.RawAluminumAlloyPrefix, StringComparison.Ordinal))
         {
-            var grade = alloyType[CompositionStandards.RawAluminumAlloyPrefix.Length..].TrimStart('-', '－', ' ');
+            var grade = alloyType![CompositionStandards.RawAluminumAlloyPrefix.Length..].TrimStart('-', '－', ' ');
             if (string.IsNullOrEmpty(grade))
             {
                 var widest = CompositionStandards.GetWidestRawAluminumGrade();
@@ -271,9 +271,9 @@ public static class StandardGradeLookup
         }
 
         // 变形铝：优先读取数据库已录入的自定义限值；未录入时返回未录入提示
-        if (alloyType.StartsWith(CompositionStandards.WroughtAlloyPrefix, StringComparison.Ordinal))
+        if (alloyType!.StartsWith(CompositionStandards.WroughtAlloyPrefix, StringComparison.Ordinal))
         {
-            var grade = alloyType[CompositionStandards.WroughtAlloyPrefix.Length..].TrimStart('-', '－', ' ');
+            var grade = alloyType![CompositionStandards.WroughtAlloyPrefix.Length..].TrimStart('-', '－', ' ');
             if (CompositionStandards.WroughtCustomStandards.TryGetValue(grade, out var wrought))
             {
                 return BuildWroughtInfo(wrought);

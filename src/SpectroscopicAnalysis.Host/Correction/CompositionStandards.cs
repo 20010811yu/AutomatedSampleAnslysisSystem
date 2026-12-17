@@ -1,5 +1,6 @@
 using SpectroscopicAnalysis.Host.Data.Models;
 
+using SpectroscopicAnalysis.Host.Compatibility;
 namespace SpectroscopicAnalysis.Host.Correction;
 
 /// <summary>
@@ -80,7 +81,7 @@ public static class CompositionStandards
         }
 
         return string.Equals(trimmed, RawAluminumAlloyPrefix, StringComparison.Ordinal)
-            || trimmed.StartsWith($"{RawAluminumAlloyPrefix}-", StringComparison.Ordinal);
+            || (trimmed ?? string.Empty).StartsWith($"{RawAluminumAlloyPrefix}-", StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -130,7 +131,7 @@ public static class CompositionStandards
     /// <summary>用数据库表 Grading_Standard 的全量记录刷新运行时标准快照（启动加载与界面增删后调用）。</summary>
     public static void LoadFrom(IEnumerable<GradingStandard> standards)
     {
-        ArgumentNullException.ThrowIfNull(standards);
+        Guard.NotNull(standards, nameof(standards));
         _snapshot = BuildSnapshot(standards);
     }
 
@@ -421,7 +422,7 @@ public static class CompositionStandards
 
         foreach (var s in all)
         {
-            var display = string.IsNullOrWhiteSpace(s.DisplayName) ? s.Grade : s.DisplayName;
+            var display = string.IsNullOrWhiteSpace(s.DisplayName) ? s.Grade : s.DisplayName!;
             if (s.Category == RawAluminumAlloyPrefix)
             {
                 var elemLimits = new Dictionary<string, LimitItem>();
@@ -468,9 +469,9 @@ public static class CompositionStandards
                     TotalImpurityLimit = new LimitItem(s.TotalImpurityMax ?? 0.15, s.TotalImpurityDecimals),
                 };
                 castingDict[s.Grade] = limits;
-                if (!string.IsNullOrWhiteSpace(s.Alias))
+                if (s.Alias is { } alias && !string.IsNullOrWhiteSpace(alias))
                 {
-                    castingDict[s.Alias.Trim()] = limits;
+                    castingDict[alias.Trim()] = limits;
                 }
                 castingChoices.Add(new AlloyOption(s.Grade, display));
             }

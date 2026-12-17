@@ -1,3 +1,4 @@
+using SpectroscopicAnalysis.Host.Compatibility;
 using System.IO;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -69,7 +70,7 @@ public class LaserMarkingService : ILaserMarkingService
             // 原子写入：先写临时文件再替换，避免写一半被 EzCad2 读取到残缺内容
             var tempPath = _contentFilePath + ".tmp";
             File.WriteAllText(tempPath, content);
-            File.Move(tempPath, _contentFilePath, overwrite: true);
+            CompatFile.MoveOverwrite(tempPath, _contentFilePath);
             _logger.LogInformation("打标文本已写回：{ContentFilePath}", _contentFilePath);
             return true;
         }

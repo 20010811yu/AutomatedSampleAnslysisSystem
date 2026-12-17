@@ -91,7 +91,7 @@ public sealed class SampleRegistrationService : ISampleRegistrationService
                 var prefix = ProductionIdPrefix;
                 var maxSeq = _production.GetAll()
                     .Where(p => p.SampleId.StartsWith(prefix, StringComparison.Ordinal))
-                    .Select(p => int.TryParse(p.SampleId.AsSpan(prefix.Length), out var n) ? n : 0)
+                    .Select(p => int.TryParse(p.SampleId!.Substring(prefix.Length), out var n) ? n : 0)
                     .DefaultIfEmpty(0).Max();
                 var quantity = int.Parse(form.Quantity);
                 for (var i = 1; i <= quantity; i++)
@@ -347,7 +347,7 @@ public sealed class SampleRegistrationService : ISampleRegistrationService
         {
             return "请选择牌号";
         }
-        var trimmed = alloyType.Trim();
+        var trimmed = alloyType!.Trim();
         if (requireSpecificRawGrade
             && string.Equals(trimmed, Correction.CompositionStandards.RawAluminumAlloyPrefix, StringComparison.Ordinal))
         {
@@ -387,7 +387,7 @@ public sealed class SampleRegistrationService : ISampleRegistrationService
         {
             SampleId = form.SampleId.Trim(),
             SampleType = form.SampleType,
-            AlloyType = string.IsNullOrWhiteSpace(form.AlloyType) ? null : form.AlloyType.Trim(),
+            AlloyType = string.IsNullOrWhiteSpace(form.AlloyType) ? null : form.AlloyType!.Trim(),
             RackPosition = form.RackPosition?.Trim(), // 校验已确保非空
             InitialThickness = hasInitial ? init : 0,
             CurrentThickness = hasInitial ? init : 0, // 已填：当前厚度 = 初始厚度；未填：0=厚度未知

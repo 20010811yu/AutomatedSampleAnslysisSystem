@@ -1,3 +1,4 @@
+using SpectroscopicAnalysis.Host.Compatibility;
 using SpectroscopicAnalysis.Host.DeviceInterface;
 
 namespace SpectroscopicAnalysis.Tests;

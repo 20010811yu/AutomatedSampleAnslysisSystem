@@ -5,9 +5,8 @@ public sealed record VisionOperationResult(bool Success, string Message);
 
 /// <summary>
 /// 海康 VisionMaster 视觉方案与流程运行服务抽象（任务清单第七节）。
-/// VisionMaster 4.4.0 SDK 仅支持 .NET Framework 进程内运行，主程序（.NET 10）经
-/// VmPanelBridgeService 桥接独立视觉面板进程（tools/VmVisionPanel，net48）实现，
-/// 渲染画面由面板进程经窗口嵌入方式显示在视觉页。
+/// VisionMaster 4.4.0 SDK 仅支持 .NET Framework 进程内运行，主程序（net48）进程内直接承载：
+/// 方案加载/流程执行在本服务完成，渲染由视觉页挂接的 VmRenderControl 原生显示（2026-12-17 起废弃面板子进程自绘链路）。
 /// </summary>
 public interface IVisionSolutionService
 {
@@ -26,17 +25,17 @@ public interface IVisionSolutionService
     /// <summary>当前方案内包含的所有流程名称列表（只读快照）。</summary>
     IReadOnlyList<string> Procedures { get; }
 
-    /// <summary>视觉面板窗口句柄（0 = 面板进程未就绪；宿主经此句柄把面板画面嵌入视觉页）。</summary>
-    long PanelWindowHandle { get; }
+    /// <summary>最近一次单次执行的流程输出值快照（键=输出名，值=格式化文本；激发点规划坐标展示用）。</summary>
+    IReadOnlyDictionary<string, string> LastRunValues { get; }
 
-    /// <summary>方案/流程/连续运行/面板句柄等状态发生变化时触发（任意线程，UI 消费方须经 IUiDispatcher 调度）。</summary>
+    /// <summary>方案/流程/连续运行等状态发生变化时触发（任意线程，UI 消费方须经 IUiDispatcher 调度）。</summary>
     event Action? StateChanged;
 
-    /// <summary>自绘显示：收到面板进程回传的最新帧（JPEG 字节）时触发（面板 UI 线程，消费方自行调度）。</summary>
-    event Action<byte[]>? FrameArrived;
+    /// <summary>把视觉页的 VmRenderControl 挂接到服务（服务在其上绑定流程渲染源并补绑当前流程）。</summary>
+    void AttachRenderControl(object renderControl);
 
-    /// <summary>自绘显示多路输出：收到某输出键的最新帧时触发（key=流程输出图像键，消费方自行调度）。</summary>
-    event Action<string, byte[]>? KeyedFrameArrived;
+    /// <summary>视觉页卸载/关闭时摘除渲染控件（服务清空渲染源引用）。</summary>
+    void DetachRenderControl();
 
     /// <summary>异步加载指定 .sol 视觉方案，并刷新流程列表。</summary>
     Task<VisionOperationResult> LoadSolutionAsync(string solutionPath, string? password = null, CancellationToken cancellationToken = default);

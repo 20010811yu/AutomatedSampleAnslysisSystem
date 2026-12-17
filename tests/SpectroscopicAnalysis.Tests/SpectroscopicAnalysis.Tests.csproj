@@ -1,20 +1,30 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <!-- 目标框架与主工程对齐（net10.0-windows），否则无法引用 WPF 工程 -->
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- 目标框架与主工程对齐（net48，主工程已回退适配海康 SDK），否则无法引用 WPF 工程 -->
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <UseWPF>true</UseWPF>
+    <!-- 关闭自动绑定重定向：自动生成会把 System.Collections 指到 8.0.0.0（System.Text.Json 8.x 门面引用），
+         net48 无该程序集导致 testhost 崩溃；改用手工维护的 SpectroscopicAnalysis.Tests.dll.config（降级到 GAC 门面 4.0.0.0） -->
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- 引用主工程时传递 LiveCharts2 的 NU1701 已知回退警告（同主工程豁免说明） -->
-    <NoWarn>$(NoWarn);NU1701</NoWarn>
+    <NoWarn>$(NoWarn);NU1701;CS8600;CS8601;CS8602;CS8603;CS8604;CS8609;CS8613;CS8618;CS8619;CS8620;CS8622;CS8625;CS8629;CS8632;CS8634;CS8762;CS8765;CS8767;CS8769</NoWarn>
 
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <!-- 编译器合成类型垫片（Index/Range/required 等，net48 BCL 缺失） -->
+    <PackageReference Include="PolySharp" Version="1.17.1" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Bcl.TimeProvider" Version="8.0.0" />
+    <PackageReference Include="System.Text.Json" Version="8.0.5" />
     <PackageReference Include="coverlet.collector" Version="6.0.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
     <PackageReference Include="xunit" Version="2.5.3" />
@@ -22,11 +32,29 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 主工程 net48 兼容垫片源文件直接链接（内插字符串处理器/扩展方法/PeriodicTimer 等，internal 于测试程序集内可见） -->
+    <Compile Include="..\..\src\SpectroscopicAnalysis.Host\Compatibility\Net48Shims.cs" Link="Compatibility\Net48Shims.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\SpectroscopicAnalysis.Host\SpectroscopicAnalysis.Host.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 手工绑定重定向配置（见文件头注释；AutoGenerateBindingRedirects 已关闭） -->
+    <None Include="SpectroscopicAnalysis.Tests.dll.config" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
+
+  <Target Name="CopySqliteNative" AfterTargets="Build">
+    <!-- net48 输出无 runtimes 布局提升：把 e_sqlite3 原生库拷到输出根目录，SQLitePCL 动态加载才能探测到 -->
+    <Copy SourceFiles="$(OutDir)runtimes\win-x64\native\e_sqlite3.dll"
+          DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true"
+          Condition="Exists('$(OutDir)runtimes\win-x64\native\e_sqlite3.dll')" />
+  </Target>
 
 </Project>

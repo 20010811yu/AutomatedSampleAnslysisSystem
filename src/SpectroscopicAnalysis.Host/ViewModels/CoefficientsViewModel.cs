@@ -1,3 +1,4 @@
+using SpectroscopicAnalysis.Host.Compatibility;
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -185,7 +186,7 @@ public sealed partial class CoefficientsViewModel : ObservableObject, IPageLifec
     {
         var rows = FilteredCoefficients().ToList();
         var totalPages = Math.Max(1, (int)Math.Ceiling(rows.Count / (double)PageSize));
-        page = Math.Clamp(page, 1, totalPages);
+        page = CompatMath.Clamp(page, 1, totalPages);
 
         _ui.Invoke(() =>
         {
@@ -286,7 +287,7 @@ public sealed partial class CoefficientsViewModel : ObservableObject, IPageLifec
     private void ShowChangePage(int page)
     {
         var totalPages = Math.Max(1, (int)Math.Ceiling(_allChanges.Count / (double)PageSize));
-        page = Math.Clamp(page, 1, totalPages);
+        page = CompatMath.Clamp(page, 1, totalPages);
 
         _ui.Invoke(() =>
         {

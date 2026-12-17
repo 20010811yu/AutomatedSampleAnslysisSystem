@@ -1,3 +1,4 @@
+using SpectroscopicAnalysis.Host.Compatibility;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -55,11 +56,11 @@ public class AbbRobotServerTests
         var runTask = server.StartAsync(cts.Token);
 
         string? received = null;
-        var receivedSignal = new TaskCompletionSource();
+        var receivedSignal = new TaskCompletionSource<string>();
         server.RawLineReceived += (_, e) =>
         {
             received = e.Line;
-            receivedSignal.TrySetResult();
+            receivedSignal.TrySetResult(e.Line ?? string.Empty);
         };
 
         await WaitForListeningAsync(port);
@@ -68,10 +69,10 @@ public class AbbRobotServerTests
         await robot.ConnectAsync(IPAddress.Loopback, port);
         var stream = robot.GetStream();
         var bytes = Encoding.UTF8.GetBytes("hello robot\n");
-        await stream.WriteAsync(bytes);
+        await stream.WriteAsync(bytes, 0, bytes.Length);
         await stream.FlushAsync();
 
-        await receivedSignal.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await receivedSignal.Task.WithCancellationNet48(new CancellationTokenSource(TimeSpan.FromSeconds(5)).Token);
         Assert.Equal("hello robot", received);
         Assert.Empty(errors.Collected); // 纯文本不做 JSON 解析，无解析错误
 
@@ -80,11 +81,11 @@ public class AbbRobotServerTests
         _ = Task.Run(async () =>
         {
             var buffer = new byte[1024];
-            var n = await stream.ReadAsync(buffer);
+            var n = await stream.ReadAsync(buffer, 0, buffer.Length);
             recvSignal.TrySetResult(Encoding.UTF8.GetString(buffer, 0, n));
         });
         await server.SendRawAsync("Server wrote-", CancellationToken.None);
-        var sent = await recvSignal.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var sent = await recvSignal.Task.WithCancellationNet48(new CancellationTokenSource(TimeSpan.FromSeconds(5)).Token);
         Assert.Equal("Server wrote-\n", sent);
 
         cts.Cancel();
@@ -101,11 +102,11 @@ public class AbbRobotServerTests
         var runTask = server.StartAsync(cts.Token);
 
         var lines = new List<string>();
-        var receivedSignal = new TaskCompletionSource();
+        var receivedSignal = new TaskCompletionSource<string>();
         server.RawLineReceived += (_, e) =>
         {
             lines.Add(e.Line);
-            receivedSignal.TrySetResult();
+            receivedSignal.TrySetResult(e.Line ?? string.Empty);
         };
 
         await WaitForListeningAsync(port);
@@ -113,10 +114,10 @@ public class AbbRobotServerTests
         await robot.ConnectAsync(IPAddress.Loopback, port);
         var stream = robot.GetStream();
         // 模拟 RAPID SocketSend：发送 "hello" 后不加换行符
-        await stream.WriteAsync(Encoding.UTF8.GetBytes("hello"));
+        await stream.WriteAsync(Encoding.UTF8.GetBytes("hello"), 0, 5);
         await stream.FlushAsync();
 
-        await receivedSignal.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await receivedSignal.Task.WithCancellationNet48(new CancellationTokenSource(TimeSpan.FromSeconds(5)).Token);
         Assert.Equal(["hello"], lines);
 
         cts.Cancel();
@@ -133,7 +134,7 @@ public class AbbRobotServerTests
         var runTask = server.StartAsync(cts.Token);
 
         var connected = 0;
-        var twoConnections = new TaskCompletionSource();
+        var twoConnections = new TaskCompletionSource<string>();
         server.ConnectionChanged += (_, e) =>
         {
             if (e.Connected)
@@ -141,7 +142,7 @@ public class AbbRobotServerTests
                 connected++;
                 if (connected == 2)
                 {
-                    twoConnections.TrySetResult();
+                    twoConnections.TrySetResult(string.Empty);
                 }
             }
         };
@@ -156,7 +157,7 @@ public class AbbRobotServerTests
         using var robot2 = new TcpClient();
         await robot2.ConnectAsync(IPAddress.Loopback, port);
 
-        await twoConnections.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await twoConnections.Task.WithCancellationNet48(new CancellationTokenSource(TimeSpan.FromSeconds(5)).Token);
 
         cts.Cancel();
         await Task.WhenAny(runTask, Task.Delay(2000));

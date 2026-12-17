@@ -1,3 +1,4 @@
+using SpectroscopicAnalysis.Host.Compatibility;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -272,7 +273,7 @@ public class EzCad2Launcher : BackgroundService, IEzCad2Controller
             {
                 // 直接强制结束：WM_CLOSE 优雅关闭会让 EzCad2 在退出途中弹出闪屏（隐藏守护此时已停止），
                 // 强杀则窗口根本不会出现。EzCad2 自带 AUTOSAVE 机制，强杀无数据丢失风险。
-                process.Kill(entireProcessTree: true);
+                process.KillTree();
                 _logger.LogInformation("EzCad2 已随上位机关闭");
             }
 
@@ -283,7 +284,7 @@ public class EzCad2Launcher : BackgroundService, IEzCad2Controller
                 {
                     if (!leftover.HasExited)
                     {
-                        leftover.Kill(entireProcessTree: true);
+                        leftover.KillTree();
                         _logger.LogWarning("已强制结束残留 EzCad2 进程（PID {Pid}）", leftover.Id);
                     }
                 }
@@ -440,11 +441,11 @@ public class EzCad2Launcher : BackgroundService, IEzCad2Controller
 
         // 等待窗口就绪：找到主窗口后再短留 2 秒（让工程文件加载完）即提前结束，避免钩子长期与
         // EzCad2 的重复显示窗口行为互相争抢（显示→隐藏→显示……造成任务栏图标持续闪烁）
-        var deadline = Environment.TickCount64 + timeoutMs;
-        var minWaitUntil = Environment.TickCount64 + 2000;
-        while (Environment.TickCount64 < deadline && !stoppingToken.IsCancellationRequested)
+        // net48 无 Environment.TickCount64（原实现），改用 Stopwatch 毫秒计时（长整型，无回绕问题）
+        var waitClock = Stopwatch.StartNew();
+        while (waitClock.ElapsedMilliseconds < timeoutMs && !stoppingToken.IsCancellationRequested)
         {
-            if (_mainWindowHandle != IntPtr.Zero && IsWindow(_mainWindowHandle) && Environment.TickCount64 >= minWaitUntil)
+            if (_mainWindowHandle != IntPtr.Zero && IsWindow(_mainWindowHandle) && waitClock.ElapsedMilliseconds >= 2000)
             {
                 break;
             }
@@ -499,8 +500,10 @@ public class EzCad2Launcher : BackgroundService, IEzCad2Controller
         // 自激循环防护：SW_MINIMIZE/SW_HIDE 自身会再触发 EVENT_OBJECT_SHOW，回调经消息泵重入自己。
         // 已隐藏的窗口不会再发 SHOW，但最小化动画期间同窗口 SHOW 事件会连发；同窗口 300ms 内重复事件直接忽略，
         // 否则 隐藏→SHOW→隐藏 无限自旋（单核满载 + 全系统窗口管理器被 flood，整机卡顿）
-        var nowTick = Environment.TickCount64;
-        if (hwnd == _lastHiddenHwnd && nowTick - Interlocked.Read(ref _lastHiddenTick) < 300)
+        // net48 无 Environment.TickCount64（原实现），改用 Environment.TickCount（int）：
+        // 比较用 unchecked 减法，24.9 天回绕仍正确（有符号差值语义不变）
+        var nowTick = Environment.TickCount;
+        if (hwnd == _lastHiddenHwnd && unchecked(nowTick - (int)Interlocked.Read(ref _lastHiddenTick)) < 300)
         {
             return;
         }
@@ -534,7 +537,6 @@ public class EzCad2Launcher : BackgroundService, IEzCad2Controller
     /// <summary>上次隐藏的窗口句柄与时刻：拦截 隐藏→再触发 SHOW→再隐藏 的自激循环。</summary>
     private IntPtr _lastHiddenHwnd;
     private long _lastHiddenTick;
-
     /// <summary>
     /// 配置路径优先，为空或不存在时回退到当前用户桌面；
     /// 桌面上常见的是快捷方式（.lnk），需解析其目标 exe 实际路径。
@@ -632,7 +634,7 @@ public class EzCad2Launcher : BackgroundService, IEzCad2Controller
 
                     if (!process.WaitForExit(ShutdownGraceMs) && !process.HasExited)
                     {
-                        process.Kill(entireProcessTree: true);
+                        process.KillTree();
                         _logger.LogWarning("EzCad2 优雅关闭超时，已强制结束残留进程（PID {Pid}）", process.Id);
                     }
                     else

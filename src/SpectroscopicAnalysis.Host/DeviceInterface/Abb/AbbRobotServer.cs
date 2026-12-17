@@ -1,3 +1,5 @@
+using System.Threading.Tasks;
+using SpectroscopicAnalysis.Host.Compatibility;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -119,7 +121,7 @@ public sealed class AbbRobotServer : BackgroundService, IAbbRobotServer
     {
         try
         {
-            return await listener.AcceptTcpClientAsync(ct);
+            return await listener.AcceptTcpClientAsync().WithCancellationNet48(ct);
         }
         catch (OperationCanceledException)
         {
@@ -158,7 +160,7 @@ public sealed class AbbRobotServer : BackgroundService, IAbbRobotServer
         var pending = new StringBuilder();
         while (!ct.IsCancellationRequested)
         {
-            var n = await stream.ReadAsync(buffer, ct);
+            var n = await stream.ReadAsync(buffer, 0, buffer.Length, ct);
             if (n <= 0)
             {
                 DispatchLine(pending.ToString()); // 对端关闭：残留未换行内容也作为一行处理
@@ -212,7 +214,7 @@ public sealed class AbbRobotServer : BackgroundService, IAbbRobotServer
         {
             var stream = robot.GetStream();
             var bytes = Encoding.UTF8.GetBytes(line + "\n");
-            await stream.WriteAsync(bytes, ct);
+            await stream.WriteAsync(bytes, 0, bytes.Length, ct);
             await stream.FlushAsync(ct);
             _commLog.Write($"[发送] id_command={message.IdCommand} data={message.Data}");
         }
@@ -237,7 +239,7 @@ public sealed class AbbRobotServer : BackgroundService, IAbbRobotServer
         {
             var stream = robot.GetStream();
             var bytes = Encoding.UTF8.GetBytes(line + "\n");
-            await stream.WriteAsync(bytes, ct);
+            await stream.WriteAsync(bytes, 0, bytes.Length, ct);
             await stream.FlushAsync(ct);
             _commLog.Write($"[发送-原文 {DateTime.Now:HH:mm:ss.fff}] {Truncate(line)}");
         }

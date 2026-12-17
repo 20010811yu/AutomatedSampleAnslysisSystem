@@ -26,7 +26,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
-        // 首帧渲染完成后再预挂载视觉页：CreateVmRenderControl 含 SDK 探测 + Qt 原生层初始化（实测十余秒），
+        // 首帧渲染完成后再预挂载视觉页：VmRenderControl 构造含 SDK 探测 + 原生渲染层初始化（实测十余秒），
         // 若在首帧前同步执行会阻塞首次布局渲染，窗口显示后呈现长时间白屏
         ContentRendered += (_, _) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,
             PreloadVisionPage);
@@ -74,8 +74,8 @@ public partial class MainWindow : Window
         PageHost.Content = page;
     }
 
-    /// <summary>启动即把视觉页预挂载到隐藏容器（Hidden 参与布局，保证 VmRenderControl 原生窗口创建与 Loaded 触发），
-    /// 渲染就绪后 VisionViewModel 自动加载 VM 方案；页面实例写入缓存，导航时由 ShowPage 复用并移回 PageHost。</summary>
+    /// <summary>启动即把视觉页预挂载到隐藏容器（Hidden 参与布局，保证 VmRenderControl 原生窗口创建与 Loaded 触发，
+    /// 页面 Loaded 即把渲染控件挂接到进程内视觉服务补绑流程渲染源）；页面实例写入缓存，导航时由 ShowPage 复用并移回 PageHost。</summary>
     private void PreloadVisionPage()
     {
         if (_navSource is null)

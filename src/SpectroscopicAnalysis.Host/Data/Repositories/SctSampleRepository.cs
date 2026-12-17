@@ -132,7 +132,7 @@ public sealed class SctSampleRepository : ISctSampleRepository
         var ids = new List<string> { sampleId };
         if (!string.IsNullOrEmpty(pairId) && pairId != sampleId)
         {
-            ids.Add(pairId);
+            ids.Add(pairId!);
         }
 
         foreach (var table in new[] { "ControlLimit", "SCT_CertifiedValue", "SCT_Sample" })

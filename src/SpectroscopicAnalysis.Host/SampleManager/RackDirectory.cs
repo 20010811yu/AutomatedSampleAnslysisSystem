@@ -34,7 +34,7 @@ public static class RackDirectory
         {
             if (!string.IsNullOrEmpty(s.RackPosition))
             {
-                occupied.Add(s.RackPosition.Trim());
+                occupied.Add((s.RackPosition ?? string.Empty).Trim());
             }
         }
 

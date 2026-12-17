@@ -1,3 +1,4 @@
+using SpectroscopicAnalysis.Host.Compatibility;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -393,7 +394,7 @@ public sealed partial class ProductionMonitorViewModel : ObservableObject, IPage
         }
 
         QueuePageJumpInput = string.Empty;
-        QueuePage = Math.Clamp(page, 1, QueueTotalPages);
+        QueuePage = CompatMath.Clamp(page, 1, QueueTotalPages);
     }
 
     /// <summary>手动调整任务优先级：把等待中的生产任务在队列内置顶（引擎同档生效，留痕全流程日志），成功后即时刷新队列。</summary>
@@ -818,7 +819,7 @@ public sealed partial class ProductionMonitorViewModel : ObservableObject, IPage
 
     private async Task GoToPageAsync(int page)
     {
-        CurrentPage = Math.Clamp(page, 1, TotalPages);
+        CurrentPage = CompatMath.Clamp(page, 1, TotalPages);
         ShowPage(CurrentPage);
         await Task.CompletedTask;
     }
@@ -837,7 +838,7 @@ public sealed partial class ProductionMonitorViewModel : ObservableObject, IPage
         }
 
         PageJumpInput = string.Empty;
-        await GoToPageAsync(Math.Clamp(page, 1, TotalPages));
+        await GoToPageAsync(CompatMath.Clamp(page, 1, TotalPages));
     }
 
     /// <summary>日志行映射（分表归类、操作类型/结果状态中文映射，以及生产样分析判定与超标元素组装）。</summary>

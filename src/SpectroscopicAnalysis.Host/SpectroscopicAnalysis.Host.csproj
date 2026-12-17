@@ -2,19 +2,36 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- 海康 VisionMaster 4.4.0 SDK 仅支持 .NET Framework 进程内运行，宿主回退 net48（2026-12-16） -->
+    <TargetFramework>net48</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <!-- 项目显示名称（窗口标题/程序集元数据），程序集与命名空间保持 SpectroscopicAnalysis.Host 不变 -->
+    <!-- 海康 VMControls.WPF.Release 程序集内部引用 System.Windows.Forms，需要 WinForms 引用解析（VmVisionPanel 同款做法） -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- net48 默认 C# 7.3，显式 latest 以支持 file-scoped namespace/records/raw string 等现代语法（VmVisionPanel 同款做法） -->
+    <LangVersion>latest</LangVersion>
+    <!-- net48 运行时依赖绑定重定向统一程序集版本（dotnet CLI 构建时需配合生成 .config） -->
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
+    <!-- net48 WinExe 默认 Prefer32Bit=true（CorFlags 32BITPREFERRED），x64 测试宿主/进程拒绝加载，显式关闭 -->
+    <Prefer32Bit>false</Prefer32Bit>
+    <!-- 显式 x64：进程内承载海康 VisionMaster SDK（原生依赖仅 x64），AnyCPU 在部分宿主下被推导为 x86 导致拒绝加载 -->
+    <PlatformTarget>x64</PlatformTarget>
     <Product>Automated Sample Analysis System</Product>
     <AssemblyTitle>Automated Sample Analysis System</AssemblyTitle>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- LiveCharts2 的 WPF 适配层传递依赖 OpenTK/SkiaSharp.Views.WPF（仅发布 .NET Framework 程序集，经兼容垫片运行），NU1701 为已知固有回退警告，显式豁免 -->
-    <NoWarn>$(NoWarn);NU1701</NoWarn>
+    <NoWarn>$(NoWarn);NU1701;CS8600;CS8601;CS8602;CS8603;CS8604;CS8609;CS8613;CS8618;CS8619;CS8620;CS8622;CS8625;CS8629;CS8632;CS8634;CS8762;CS8765;CS8767;CS8769</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- 无 VS / dotnet CLI 环境构建 net48 需要引用程序集包（VmVisionPanel 同款先例） -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <!-- 编译器合成类型垫片（IsExternalInit/required/Index/Range/内插字符串处理器等，net48 BCL 缺失） -->
+    <PackageReference Include="PolySharp" Version="1.17.1" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Bcl.TimeProvider" Version="8.0.0" />
+    <PackageReference Include="System.Text.Json" Version="8.0.5" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="HandyControl" Version="3.5.1" />
     <PackageReference Include="HelixToolkit.Wpf" Version="3.1.2" />
@@ -34,18 +51,47 @@
     <Content Include="Assets\Robot\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <!-- VisionMaster 安装目录：优先显式指定（环境变量/命令行 -p），否则按候选列表探测首个存在的安装。
+         必须先于下方引用 ItemGroup 定义——MSBuild 顺序求值，属性后置会导致 HintPath 求值时为空（VmVisionPanel 同款做法） -->
+    <VisionMasterDir Condition="'$(VisionMasterDir)' == '' and Exists('D:\VisionMaster4.4.0\Development\V4.x\ComControls\Assembly\VMControls.WPF.Release.dll')">D:\VisionMaster4.4.0</VisionMasterDir>
+    <VisionMasterDir Condition="'$(VisionMasterDir)' == '' and Exists('C:\Users\YK\VisionMaster4.4.0\Development\V4.x\ComControls\Assembly\VMControls.WPF.Release.dll')">C:\Users\YK\VisionMaster4.4.0</VisionMasterDir>
+    <VisionMasterDir Condition="'$(VisionMasterDir)' == ''">D:\VisionMaster4.4.0</VisionMasterDir>
+  </PropertyGroup>
+
   <ItemGroup>
-    <!-- 视觉面板进程（net48：VisionMaster 4.4.0 SDK 仅支持 .NET Framework 进程内运行）。
-         仅参与构建与产物拷贝，主程序不引用其程序集（跨进程经命名管道 JSON + 窗口嵌入交互） -->
-    <ProjectReference Include="..\..\tools\VmVisionPanel\VmVisionPanel.csproj" ReferenceOutputAssembly="false" />
+    <!-- 海康 VisionMaster 4.4.0 SDK：视觉页进程内承载 VmRenderControl（2026-12-17 起废弃面板子进程自绘链路）。
+         Private=False 运行时经安装目录解析（VmVisionPanel 同款先例） -->
+    <Reference Include="VM.Core">
+      <HintPath>$(VisionMasterDir)\Development\V4.x\ComControls\Assembly\VM.Core.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="VM.PlatformSDKCS">
+      <HintPath>$(VisionMasterDir)\Development\V4.x\ComControls\Assembly\VM.PlatformSDKCS.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="VMControls.BaseInterface">
+      <HintPath>$(VisionMasterDir)\Development\V4.x\ComControls\Assembly\VMControls.BaseInterface.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="VMControls.Interface">
+      <HintPath>$(VisionMasterDir)\Development\V4.x\ComControls\Assembly\VMControls.Interface.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="VMControls.RenderInterface">
+      <HintPath>$(VisionMasterDir)\Development\V4.x\ComControls\Assembly\VMControls.RenderInterface.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="VMControls.WPF.Release">
+      <HintPath>$(VisionMasterDir)\Development\V4.x\ComControls\Assembly\VMControls.WPF.Release.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
   </ItemGroup>
 
-  <Target Name="CopyVmVisionPanel" AfterTargets="Build">
-    <!-- 面板产物拷入主程序输出目录 VmVisionPanel\（appsettings "Vision":PanelExecutablePath 按此路径拉起） -->
-    <ItemGroup>
-      <VmPanelFiles Include="..\..\tools\VmVisionPanel\bin\$(Configuration)\net48\**\*.*" />
-    </ItemGroup>
-    <Copy SourceFiles="@(VmPanelFiles)" DestinationFolder="$(OutDir)VmVisionPanel\%(RecursiveDir)" SkipUnchangedFiles="true" />
-  </Target>
+  <ItemGroup>
+    <!-- 移除 WinForms 隐式全局 using（System.Windows.Forms/System.Drawing），避免与 WPF 同名类型冲突（Brush 等；VmVisionPanel 同款做法） -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
 
 </Project>

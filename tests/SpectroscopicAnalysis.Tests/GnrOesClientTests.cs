@@ -1,3 +1,4 @@
+using SpectroscopicAnalysis.Host.Compatibility;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -157,7 +158,7 @@ public class GnrOesClientTests
         await client.GetStatusAsync(CancellationToken.None);
 
         var logDir = Path.Combine(AppContext.BaseDirectory, "logs", "gnr");
-        var logFile = Directory.GetFiles(logDir, "gnr-*.log").MaxBy(File.GetLastWriteTime);
+        var logFile = Directory.GetFiles(logDir, "gnr-*.log").OrderByDescending(File.GetLastWriteTime).First();
         Assert.NotNull(logFile);
         var content = File.ReadAllText(logFile);
         Assert.Contains("[发送]", content);
@@ -212,7 +213,7 @@ public class GnrOesClientTests
             {
                 try
                 {
-                    var client = await _listener.AcceptTcpClientAsync(_cts.Token);
+                    var client = await _listener.AcceptTcpClientAsync().WithCancellationNet48(_cts.Token);
                     _ = HandleClientAsync(client);
                 }
                 catch (OperationCanceledException)
@@ -241,10 +242,10 @@ public class GnrOesClientTests
                 }
 
                 var stream = client.GetStream();
-                using var reader = new StreamReader(stream, Encoding.UTF8, leaveOpen: true);
+                using var reader = new StreamReader(stream, Encoding.UTF8, false, 4096, true);
                 while (!_cts.IsCancellationRequested)
                 {
-                    var line = await reader.ReadLineAsync(_cts.Token);
+                    var line = await reader.ReadLineAsync().WithCancellationNet48(_cts.Token);
                     if (line is null or { Length: 0 })
                     {
                         return;
@@ -260,7 +261,7 @@ public class GnrOesClientTests
                     if (ReplyFor.TryGetValue(command, out var reply))
                     {
                         var bytes = Encoding.UTF8.GetBytes(reply + "\n");
-                        await stream.WriteAsync(bytes, _cts.Token);
+                        await stream.WriteAsync(bytes, 0, bytes.Length, _cts.Token);
                     }
                 }
             }

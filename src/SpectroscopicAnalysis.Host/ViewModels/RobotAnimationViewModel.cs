@@ -1,3 +1,4 @@
+using SpectroscopicAnalysis.Host.Compatibility;
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -44,7 +45,7 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     public static double ComputeDurationSeconds(double maxDeltaDegrees, double factor)
     {
         var speed = BaseDegreesPerSecond * (factor <= 0 ? 1.0 : factor);
-        return Math.Clamp(maxDeltaDegrees / speed, MinDurationSeconds, MaxDurationSeconds);
+        return CompatMath.Clamp(maxDeltaDegrees / speed, MinDurationSeconds, MaxDurationSeconds);
     }
 
     private readonly IUiDispatcher _ui;
@@ -208,7 +209,7 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     /// </summary>
     public static double[] Interpolate(double[] start, double[] target, double t)
     {
-        var clamped = Math.Clamp(t, 0, 1);
+        var clamped = CompatMath.Clamp(t, 0, 1);
         var eased = clamped * clamped * (3 - 2 * clamped);
         var result = new double[start.Length];
         for (var i = 0; i < start.Length; i++)

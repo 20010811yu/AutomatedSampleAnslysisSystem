@@ -1,3 +1,4 @@
+using SpectroscopicAnalysis.Host.Compatibility;
 using SpectroscopicAnalysis.Host.Data.Models;
 using SpectroscopicAnalysis.Host.Data.Repositories;
 using SpectroscopicAnalysis.Host.ViewModels;
@@ -11,7 +12,7 @@ public sealed class CoefficientsViewModelTests
         string method = "GB/T 7999-A", string element = "Si", int version = 125,
         bool isCurrent = true, string time = "2026-01-01 08:00:00", string? source = "SUS-001") => new()
     {
-        CoeffId = Random.Shared.NextInt64(),
+        CoeffId = DateTime.UtcNow.Ticks,
         MethodId = method,
         Element = element,
         Slope = 1.234567,

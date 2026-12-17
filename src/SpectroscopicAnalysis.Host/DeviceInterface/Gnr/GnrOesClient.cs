@@ -1,3 +1,5 @@
+using System.Threading.Tasks;
+using SpectroscopicAnalysis.Host.Compatibility;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
@@ -59,7 +61,7 @@ public sealed class GnrOesClient : IGnrOesClient
                 var client = new TcpClient();
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeoutCts.CancelAfter(_options.ConnectTimeoutMs);
-                await client.ConnectAsync(_options.Host, _options.Port, timeoutCts.Token).ConfigureAwait(false);
+                await client.ConnectAsync(_options.Host, _options.Port).WithCancellationNet48(timeoutCts.Token).ConfigureAwait(false);
                 _tcp = client;
                 LogComm("连接", $"{_options.Host}:{_options.Port} 建连成功");
                 return;
@@ -263,7 +265,7 @@ public sealed class GnrOesClient : IGnrOesClient
     private async Task WriteFrameAsync(NetworkStream stream, string payload, CancellationToken ct)
     {
         var bytes = Encoding.UTF8.GetBytes(payload + '\n');
-        await stream.WriteAsync(bytes, ct).ConfigureAwait(false);
+        await stream.WriteAsync(bytes, 0, bytes.Length, ct).ConfigureAwait(false);
         await stream.FlushAsync(ct).ConfigureAwait(false);
     }
 
@@ -272,8 +274,8 @@ public sealed class GnrOesClient : IGnrOesClient
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(_options.ReadWriteTimeoutMs);
-        using var reader = new StreamReader(stream, Encoding.UTF8, leaveOpen: true);
-        var line = await reader.ReadLineAsync(timeoutCts.Token).ConfigureAwait(false);
+        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, bufferSize: 4096, leaveOpen: true);
+        var line = await reader.ReadLineAsync().WithCancellationNet48(timeoutCts.Token).ConfigureAwait(false);
         // 空帧 = 对端关闭连接（传输层故障），抛 IOException 走可重试路径（区别于"非法 JSON"的解析失败）
         return line is { Length: > 0 } text
             ? text

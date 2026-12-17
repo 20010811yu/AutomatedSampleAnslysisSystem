@@ -1,3 +1,4 @@
+using SpectroscopicAnalysis.Host.Compatibility;
 using System.IO;
 using Microsoft.Extensions.Logging.Abstractions;
 using SpectroscopicAnalysis.Host.DeviceInterface;
@@ -125,13 +126,13 @@ public sealed class DeviceSettingsServiceTests : IDisposable
         Assert.Equal(9101, _service.GetAbbOptions().Port);
 
         // 写回后的文件仍可被解析（注释丢失不破坏结构），且 Database 等其他节保留
-        var json = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(_filePath),
+        var json = System.Text.Json.JsonDocument.Parse(await System.Threading.Tasks.Task.Run(() => File.ReadAllText(_filePath)),
             new System.Text.Json.JsonDocumentOptions { CommentHandling = System.Text.Json.JsonCommentHandling.Skip });
         Assert.Equal("10.0.0.10", json.RootElement.GetProperty("Plc").GetProperty("Host").GetString());
         Assert.Equal(1502, json.RootElement.GetProperty("Plc").GetProperty("Port").GetInt32());
         Assert.Equal("10.0.0.60", json.RootElement.GetProperty("Abb").GetProperty("Host").GetString());
         Assert.Equal("Data/spectro.db", json.RootElement.GetProperty("Database").GetProperty("Path").GetString());
         // 文件头说明注释保留
-        Assert.StartsWith("//", await File.ReadAllTextAsync(_filePath));
+        Assert.StartsWith("//", await System.Threading.Tasks.Task.Run(() => File.ReadAllText(_filePath)));
     }
 }

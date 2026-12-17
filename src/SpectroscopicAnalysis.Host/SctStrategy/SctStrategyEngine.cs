@@ -419,7 +419,7 @@ public sealed class SctStrategyEngine : ISctStrategyEngine
     {
         // 注意：生产样档案在 Production_Sample 表（SCT 仓储查不到返回 null），null 不代表事件无效——
         // 必须先做按数量插入计数再判空返回（此前 null 提前 return 导致 ByCount 计数恒 0、KPI 不更新）
-        var sample = _samples.GetById(sampleId);
+        var sample = _samples.GetById(sampleId!);
         var policy = _policyStore.Load();
         var now = _time.GetLocalNow().DateTime;
 
@@ -527,7 +527,7 @@ public sealed class SctStrategyEngine : ISctStrategyEngine
             // 仅标准样（SettingUp）标准化完成才刷新定期标准化计时；
             // 类型标准化（TypeStd）同样经本回喂（withCoeffUpdate=true），完成只应刷新类型标准化期限（见 NotifyAnalysisCompleted），
             // 不应顺带重置定期标准化倒计时（此前无条件赋值导致类型标准化完成后定期倒计时被误重置）
-            var sample = _samples.GetById(sampleId);
+            var sample = _samples.GetById(sampleId!);
             if (sample is null || sample.SampleType == SampleType.SettingUp)
             {
                 _lastStandardizeTime = _time.GetLocalNow().DateTime;
@@ -544,7 +544,7 @@ public sealed class SctStrategyEngine : ISctStrategyEngine
     /// <inheritdoc />
     public void NotifyHeightMeasured(string sampleId, double thickness)
     {
-        var sample = _samples.GetById(sampleId);
+        var sample = _samples.GetById(sampleId!);
         if (sample is null)
         {
             return;
@@ -561,7 +561,7 @@ public sealed class SctStrategyEngine : ISctStrategyEngine
             _samples.Update(sample);
             // 留痕由编排层完成行承载（厚度前后值/失败状态并入轨迹日志），引擎不再单独写日志
             // 报警附货架号：报废更换需到架取样（架位未登记时明确提示）
-            var rack = string.IsNullOrWhiteSpace(sample.RackPosition) ? "未登记" : sample.RackPosition.Trim();
+            var rack = string.IsNullOrWhiteSpace(sample.RackPosition) ? "未登记" : sample.RackPosition!.Trim();
             _errors.Collect(ErrorCodes.SctThicknessBelowMinimum,
                 $"标样 {sampleId} 测高后厚度 {thickness:0.##} 低于最小厚度 {sample.MinThickness:0.##}，请更换（货架 {rack}）", sampleId);
             return;
@@ -850,7 +850,7 @@ public sealed class SctStrategyEngine : ISctStrategyEngine
         // 牌号匹配：纯铝按大类匹配任意可用纯铝检查样（无需精确到具体纯铝牌号）；其余合金精确匹配；牌号未知按全局轮换兜底
         if (!string.IsNullOrWhiteSpace(alloyType))
         {
-            var target = alloyType.Trim();
+            var target = alloyType!.Trim();
             candidates = candidates.Where(s => Correction.CompositionStandards.IsAlloyScheduleMatch(s.AlloyType, target));
         }
 
@@ -879,7 +879,7 @@ public sealed class SctStrategyEngine : ISctStrategyEngine
     private SctSample? SelectTypeStdSample(string? alloyType, SctPolicyOptions policy)
     {
         // 需测高样兜底候选语义同 SelectStandardSample（执行前由编排器强制前置测高）
-        var target = string.IsNullOrWhiteSpace(alloyType) ? null : alloyType.Trim();
+        var target = string.IsNullOrWhiteSpace(alloyType) ? null : alloyType!.Trim();
         return _samples.GetAll()
             .Where(s => (s.Status == SampleStatus.Normal && s.IsActive) || s.Status == SampleStatus.NeedMeasure)
             .Where(s => s.SampleType == SampleType.TypeStd
@@ -902,13 +902,13 @@ public sealed class SctStrategyEngine : ISctStrategyEngine
             return false;
         }
 
-        var sample = _samples.GetById(sampleId);
+        var sample = _samples.GetById(sampleId!);
         if (sample is null || sample.SampleType != SampleType.TypeStd || string.IsNullOrEmpty(sample.PairSampleId))
         {
             return false;
         }
 
-        var pair = _samples.GetById(sample.PairSampleId);
+        var pair = _samples.GetById(sample.PairSampleId!);
         return pair is not null && pair.SampleType == SampleType.Control;
     }
 
@@ -925,7 +925,7 @@ public sealed class SctStrategyEngine : ISctStrategyEngine
         {
             return true;    // 空目标=入队后自动选样，选样阶段自会按类型过滤
         }
-        var sample = _samples.GetById(sampleId);
+        var sample = _samples.GetById(sampleId!);
         if (sample is null || sample.SampleType == SampleType.Production)
         {
             return true;    // 生产样无 SCT 档案（档案恒查不到），不属两类 SCT 任务类型校验范畴

@@ -1,3 +1,5 @@
+using System.Threading.Tasks;
+using SpectroscopicAnalysis.Host.Compatibility;
 using System.Net;
 using System.Net.Sockets;
 using System.Diagnostics;
@@ -23,7 +25,7 @@ public sealed class ConnectionTester : IConnectionTester
         timeoutCts.CancelAfter(timeoutMs);
         try
         {
-            await client.ConnectAsync(host, port, timeoutCts.Token);
+            await client.ConnectAsync(host, port).WithCancellationNet48(timeoutCts.Token);
             sw.Stop();
             _logger.LogInformation("连接测试成功：{Host}:{Port}（{ElapsedMs}ms）", host, port, sw.ElapsedMilliseconds);
             return new ConnectionTestResult(true, $"连接成功（{sw.ElapsedMilliseconds}ms）", (int)sw.ElapsedMilliseconds);

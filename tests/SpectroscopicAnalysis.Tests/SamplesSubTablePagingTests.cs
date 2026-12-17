@@ -1,3 +1,4 @@
+using SpectroscopicAnalysis.Host.Compatibility;
 using SpectroscopicAnalysis.Host.Data.Models;
 using SpectroscopicAnalysis.Host.ViewModels;
 
@@ -185,7 +186,7 @@ public sealed class SamplesSubTablePagingTests
         await vm.SetTableCommand.ExecuteAsync(SamplesViewModel.TableSample);
         await SelectSampleAndWaitAsync(vm, "HC-PG", 25);
 
-        Assert.True(await totalChanged.Task.WaitAsync(TimeSpan.FromSeconds(5)), "详情加载后应发出 DetailLogTotalCount 变更通知");
+        Assert.True(await totalChanged.Task.WithCancellationNet48(new CancellationTokenSource(TimeSpan.FromSeconds(5)).Token), "详情加载后应发出 DetailLogTotalCount 变更通知");
 
         Assert.Equal(25, vm.DetailLogTotalCount);               // 全量 25 条不再截断最近 10 条
         Assert.Equal(3, vm.DetailLogTotalPages);

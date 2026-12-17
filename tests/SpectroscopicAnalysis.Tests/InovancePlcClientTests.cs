@@ -1,3 +1,4 @@
+using SpectroscopicAnalysis.Host.Compatibility;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -43,21 +44,21 @@ public class InovancePlcClientTests
                     try
                     {
                         // MBAP 6 字节头 → 依长度字段读齐 PDU
-                        await stream.ReadExactlyAsync(buffer.AsMemory(0, 6));
+                        await stream.ReadExactlyNet48Async(buffer, 0, 6);
                         int pduLength = (buffer[4] << 8) | buffer[5];
-                        await stream.ReadExactlyAsync(buffer.AsMemory(6, pduLength));
+                        await stream.ReadExactlyNet48Async(buffer, 6, pduLength);
                         len = 6 + pduLength;
                     }
                     catch (EndOfStreamException)
                     {
                         return; // 客户端断开
                     }
-                    _lastRequest = buffer[..len];
+                    _lastRequest = buffer.Take(len).ToArray();
                     var funcCode = buffer[7];
                     var unitId = buffer[6]; // MBAP UnitId
                     if (funcCode == 0x05)
                     {
-                        _lastWriteRequest = buffer[..len];
+                        _lastWriteRequest = buffer.Take(len).ToArray();
                     }
                     byte[] response;
                 if (funcCode == 0x05) // 写单线圈：应答 PDU=功能码+地址(2)+值(2)
@@ -80,7 +81,8 @@ public class InovancePlcClientTests
                 mbap[4] = (byte)(total >> 8);
                 mbap[5] = (byte)(total & 0xFF);
                 var pdu = new byte[] { (byte)unitId }.Concat(response).ToArray();
-                await stream.WriteAsync(mbap.Concat(pdu).ToArray());
+                var frame = mbap.Concat(pdu).ToArray();
+                await stream.WriteAsync(frame, 0, frame.Length);
                 }
             }
             catch (Exception ex)
@@ -118,7 +120,7 @@ public class InovancePlcClientTests
             await Task.Delay(20);
         }
         Assert.True(condition(),
-            $"等待条件超时（{timeoutMs}ms） lastReq={(_lastRequest == null ? "null" : Convert.ToHexString(_lastRequest))} " +
+            $"等待条件超时（{timeoutMs}ms） lastReq={(_lastRequest == null ? "null" : BitConverter.ToString(_lastRequest!).Replace("-", string.Empty))} " +
             $"errors={string.Join(" | ", errors.Collected.Select(c => $"{c.Code}:{c.Message}"))}");
     }
 

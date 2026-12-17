@@ -1,3 +1,4 @@
+using SpectroscopicAnalysis.Host.Compatibility;
 using CommunityToolkit.Mvvm.ComponentModel;
 using System.Linq;
 using SpectroscopicAnalysis.Host.LoggingAlarm;
@@ -46,7 +47,7 @@ public sealed class MainViewModelTests
         new SctViewModel(new FakeSampleRepository(), new FakeOperationLogRepository(), new FakeSctPolicyStore(),
             new FakeUiDispatcher(), new FakeDialogService(), new FakeErrorCollector()),
         new CoefficientsViewModel(new FakeCoefficientRepository(), new FakeOperationLogRepository(), new FakeUiDispatcher(), new FakeErrorCollector()),
-        new VisionViewModel(new FakeVisionSolutionService(), new FakeDialogService(), new FakeHikVisionLogger(), new FakeErrorCollector(), new FakeUiDispatcher(), new VisionOptions()),
+        new VisionViewModel(new FakeVisionSolutionService(), new FakeHikVisionLogger(), new FakeErrorCollector(), new FakeUiDispatcher(), new VisionOptions()),
         new DebugViewModel(
             new SpectrometerDebugViewModel(new FakeGnrOesClient(), new FakeDeviceSettingsService(), new FakeConnectionTester(), new GnrConnectionOptions(), new FakeUiDispatcher()),
             new AbbRobotDebugViewModel(new FakeAbbRobotServer(), new FakeDeviceSettingsService(), new SpectroscopicAnalysis.Host.DeviceInterface.Abb.AbbConnectionOptions(), new FakeUiDispatcher())),
@@ -186,7 +187,7 @@ public sealed class MainViewModelTests
             new SctViewModel(new FakeSampleRepository(), new FakeOperationLogRepository(), new FakeSctPolicyStore(),
                 new FakeUiDispatcher(), new FakeDialogService(), new FakeErrorCollector()),
             new CoefficientsViewModel(new FakeCoefficientRepository(), new FakeOperationLogRepository(), new FakeUiDispatcher(), new FakeErrorCollector()),
-            new VisionViewModel(new FakeVisionSolutionService(), new FakeDialogService(), new FakeHikVisionLogger(), new FakeErrorCollector(), new FakeUiDispatcher(), new VisionOptions()),
+            new VisionViewModel(new FakeVisionSolutionService(), new FakeHikVisionLogger(), new FakeErrorCollector(), new FakeUiDispatcher(), new VisionOptions()),
             new DebugViewModel(
                 new SpectrometerDebugViewModel(new FakeGnrOesClient(), new FakeDeviceSettingsService(), new FakeConnectionTester(), new GnrConnectionOptions(), new FakeUiDispatcher()),
                 new AbbRobotDebugViewModel(new FakeAbbRobotServer(), new FakeDeviceSettingsService(), new SpectroscopicAnalysis.Host.DeviceInterface.Abb.AbbConnectionOptions(), new FakeUiDispatcher())),
@@ -197,7 +198,7 @@ public sealed class MainViewModelTests
 
         main.SetModeCommand.Execute(modeText);
 
-        var mode = Enum.Parse<Workflow.SystemMode>(modeText);
+        var mode = (Workflow.SystemMode)Enum.Parse(typeof(Workflow.SystemMode), modeText);
         Assert.Equal(mode, main.SystemMode);
         Assert.Equal(mode == Workflow.SystemMode.Auto, main.IsAutoMode);
         Assert.Equal(mode == Workflow.SystemMode.Manual, main.IsManualMode);

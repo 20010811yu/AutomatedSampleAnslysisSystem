@@ -309,7 +309,7 @@ public partial class MainWindow : Window
                 _ = SendAsync(new { ev = "bindResult", ok = true, message = "流程绑定成功：" + _boundProcedure });
                 break;
             case "runOnce":
-                await HandleRunOnceAsync(msg.Str("procedure"));
+                await HandleRunOnceAsync(msg.Str("procedure"), msg.StrList("valueKeys"));
                 break;
             case "startContinuous":
                 await HandleStartContinuousAsync(msg.Str("procedure"));
@@ -425,7 +425,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task HandleRunOnceAsync(string? procedure)
+    private async Task HandleRunOnceAsync(string? procedure, List<string>? valueKeys = null)
     {
         if (!_solutionLoaded)
         {
@@ -441,6 +441,7 @@ public partial class MainWindow : Window
                 proc.Run();
                 await SendAsync(new { ev = "runOnceResult", ok = true, message = $"流程「{procedure}」单次执行完成" });
                 TrySendFrame(procedure!); // 自绘显示：单次执行后回传一帧结果图像
+                TrySendOutputValues(procedure!, proc, valueKeys); // 输出值回传（激发点规划坐标展示）
             }
             else
             {
@@ -450,6 +451,70 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             await SendAsync(new { ev = "runOnceResult", ok = false, message = Describe(ex) });
+        }
+    }
+
+    /// <summary>按宿主下发的键名单逐个尝试取流程输出值并回传 runOnceValues（键值对均为文本；
+    /// 数值输出按 float→int→string 顺序尝试，单键失败不影响其余键；方案未配置该输出属正常）。</summary>
+    private void TrySendOutputValues(string procedure, VmProcedure proc, List<string>? valueKeys)
+    {
+        var values = new System.Collections.Generic.Dictionary<string, string>();
+        foreach (var key in valueKeys ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(key) || proc.ModuResult is null)
+            {
+                continue;
+            }
+
+            try
+            {
+                var text = TryGetOutputValueText(proc.ModuResult, key);
+                if (!string.IsNullOrEmpty(text))
+                {
+                    values[key] = text;
+                }
+            }
+            catch (Exception keyEx)
+            {
+                Dbg($"value[{key}] skip: " + Describe(keyEx));
+            }
+        }
+
+        _ = SendAsync(new { ev = "runOnceValues", procedure, values });
+    }
+
+    /// <summary>按 float→int→string 顺序尝试读取流程输出值并格式化为文本（均失败返回空串；
+    /// ModuResult 为 ProcedureResult，SDK 无统一 object 取值 API，只能按类型逐个尝试）。</summary>
+    private static string TryGetOutputValueText(VM.Core.ProcedureResult moduResult, string key)
+    {
+        try
+        {
+            var f = moduResult.GetOutputFloat(key);
+            return Convert.ToString(f, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+        }
+        catch
+        {
+            // 该键不是浮点输出，继续尝试其他类型
+        }
+
+        try
+        {
+            var i = moduResult.GetOutputInt(key);
+            return Convert.ToString(i, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+        }
+        catch
+        {
+            // 该键不是整数输出，继续尝试字符串
+        }
+
+        try
+        {
+            // GetOutputString 返回 StringDataArray（SDK 自定义字符串结构），其 ToString 即文本内容
+            return moduResult.GetOutputString(key).ToString() ?? string.Empty;
+        }
+        catch
+        {
+            return string.Empty; // 三类取值均失败：方案未配置该输出键
         }
     }
 

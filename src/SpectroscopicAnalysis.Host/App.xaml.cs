@@ -21,14 +21,21 @@ public partial class App
 {
     private readonly IHost _host;
 
+    /// <summary>视图层服务访问入口（严格限定纯视觉行为使用，如视觉页挂接渲染控件；业务逻辑仍走 ViewModel 构造注入）。</summary>
+    internal static T GetRequiredService<T>() where T : class
+        => Current is App app ? app._host.Services.GetRequiredService<T>()
+        : throw new InvalidOperationException("应用尚未初始化完成");
+
     /// <summary>
     /// 判断是否已有「可用」的上位机实例在运行：同名进程存在且拥有可见主窗口。
     /// 按窗口判断而非互斥体——强杀残留的僵尸进程（无窗口）不应阻止新实例启动。
     /// </summary>
     private static bool HasVisibleRunningInstance()
     {
-        var currentId = Environment.ProcessId;
-        var exeName = Environment.ProcessPath is { } path ? System.IO.Path.GetFileNameWithoutExtension(path) : null;
+        // net48 无 Environment.ProcessId/ProcessPath（原实现），改用 System.Diagnostics.Process
+        using var currentProcess = System.Diagnostics.Process.GetCurrentProcess();
+        var currentId = currentProcess.Id;
+        var exeName = currentProcess.MainModule is { } module ? System.IO.Path.GetFileNameWithoutExtension(module.FileName) : null;
 
         // 只按进程名精确查询（Process.GetProcesses 全量枚举并逐个读 MainWindowHandle 非常慢，可达数秒，
         // 是启动期可感知的卡顿来源；同名进程通常只有个位数）
@@ -82,16 +89,17 @@ public partial class App
                 services.AddSingleton<DeviceInterface.IPlcCommLogger, DeviceInterface.PlcCommLogger>();
                 // 海康VM专用日志（独立子文件夹 logs/hikvm/；预注册，海康视觉集成代码直接注入埋点）
                 services.AddSingleton<Vision.IHikVisionLogger, Vision.HikVisionLogger>();
-                // 海康 VisionMaster 视觉配置（appsettings.json "Vision" 节）+ 视觉面板桥接服务
-                // （VisionMaster 4.4.0 SDK 仅支持 .NET Framework 进程内运行，主程序 .NET 10 经
-                //   独立面板进程 tools/VmVisionPanel 桥接：渲染与方案加载在面板进程完成，画面窗口嵌入视觉页）
+                // 海康 VisionMaster 视觉配置（appsettings.json "Vision" 节）+ 进程内视觉方案服务
+                // （VisionMaster 4.4.0 SDK 仅支持 .NET Framework 进程内运行，宿主已回退 net48 x64，
+                //   方案加载/流程执行在本进程完成，画面由视觉页挂接的 VmRenderControl 原生渲染；
+                //   2026-12-17 起废弃 tools/VmVisionPanel 面板子进程 + 管道 + JPEG 自绘链路）
                 var visionOptions = new Vision.VisionOptions();
                 context.Configuration.GetSection("Vision").Bind(visionOptions);
                 visionOptions.Validate();
                 services.AddSingleton(visionOptions);
-                services.AddSingleton<Vision.VmPanelBridgeService>();
-                services.AddHostedService(sp => sp.GetRequiredService<Vision.VmPanelBridgeService>());
-                services.AddSingleton<Vision.IVisionSolutionService>(sp => sp.GetRequiredService<Vision.VmPanelBridgeService>());
+                services.AddSingleton<Vision.VmInProcessSolutionService>();
+                services.AddHostedService(sp => sp.GetRequiredService<Vision.VmInProcessSolutionService>());
+                services.AddSingleton<Vision.IVisionSolutionService>(sp => sp.GetRequiredService<Vision.VmInProcessSolutionService>());
                 var workflowOptions = new Workflow.WorkflowOptions();
                 context.Configuration.GetSection("Workflow").Bind(workflowOptions);
                 services.AddSingleton(workflowOptions);
@@ -214,9 +222,9 @@ public partial class App
             Log.CloseAndFlush();
         };
 
-        // 先显示窗口再启动宿主：托管服务串行启动中 VmPanelBridgeService.StartAsync 会同步等待视觉面板
-        // 冷启动（PanelConnectTimeoutMs 最长 60s）并等待 .sol 方案加载完成（设备启动时序约束保留在宿主内部），
-        // 若在窗口显示前 await Host.Start，这段数十秒里窗口不出现，表现为"双击后长时间无反应"
+        // 先显示窗口再启动宿主：视觉方案服务 StartAsync 会在 UI 线程同步加载 .sol 方案
+        // （设备启动时序约束保留在宿主内部），若在窗口显示前 await Host.Start，
+        // 这段加载时间里窗口不出现，表现为"双击后长时间无反应"
         var mainWindow = _host.Services.GetRequiredService<MainWindow>();
         mainWindow.DataContext = _host.Services.GetRequiredService<ViewModels.MainViewModel>();
         mainWindow.Show();
@@ -230,11 +238,11 @@ public partial class App
         var systemLog = _host.Services.GetRequiredService<LoggingAlarm.ISystemLogCollector>();
         systemLog.Log("应用", "上位机启动（Generic Host 就绪）");
         systemLog.Log("PLC连接", "汇川 Modbus TCP 客户端已随宿主启动（心跳 MX1000.0/系统状态 MX1000.1）；任务下发/状态/安全仍为 Stub 模拟器（寄存器地址待现场确认）", "Warning");
-        // 视觉模块启动提示：面板进程由 VmPanelBridgeService 随宿主拉起（VisionMaster SDK 仅支持 Framework 进程内运行）
+        // 视觉模块启动提示：方案由 VmInProcessSolutionService 随宿主在 UI 线程加载（VisionMaster SDK 仅支持 Framework 进程内运行）
         var visionOptions = _host.Services.GetRequiredService<Vision.VisionOptions>();
         var visionStartHint = visionOptions.AutoLoadOnStartup && !string.IsNullOrWhiteSpace(visionOptions.SolutionPath)
-            ? $"海康 VM 视觉模块已接入（面板进程桥接），启动期同步加载方案（加载完成后才启动 PLC 连接）：{visionOptions.SolutionPath}"
-            : "海康 VM 视觉模块已接入（面板进程桥接），可在左侧「视觉」页选择 .sol 方案并实时预览相机图像";
+            ? $"海康 VM 视觉模块已接入（进程内承载），启动期同步加载方案（加载完成后才启动 PLC 连接）：{visionOptions.SolutionPath}"
+            : "海康 VM 视觉模块已接入（进程内承载），可在左侧「视觉」页选择 .sol 方案并实时预览相机图像";
         systemLog.Log("海康VM", visionStartHint);
 
         // 建库（幂等，轻量）——失败记录并终止启动（启动期硬失败）

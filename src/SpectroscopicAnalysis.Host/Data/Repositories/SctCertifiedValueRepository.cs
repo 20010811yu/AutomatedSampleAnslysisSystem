@@ -123,6 +123,6 @@ public sealed class SctCertifiedValueRepository : ISctCertifiedValueRepository
         {
             return own;
         }
-        return GetBySampleId(pairSampleId);
+        return GetBySampleId(pairSampleId!);
     }
 }

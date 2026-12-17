@@ -1,3 +1,4 @@
+using SpectroscopicAnalysis.Host.Compatibility;
 using System.IO;
 using Microsoft.Data.Sqlite;
 using SpectroscopicAnalysis.Host.Data;
@@ -55,7 +56,7 @@ public sealed class SeedBulkTests
             {
                 cmd.CommandText = "SELECT COUNT(*) FROM SCT_Sample WHERE RackPosition IS NOT NULL";
                 var totalRacked = (long)cmd.ExecuteScalar()!;
-                cmd.CommandText = $"SELECT COUNT(*) FROM SCT_Sample WHERE RackPosition IN ({string.Join(',', allPositions.Select(p => $"'{p}'"))})";
+                cmd.CommandText = $"SELECT COUNT(*) FROM SCT_Sample WHERE RackPosition IN ({string.Join(",", allPositions.Select(p => $"'{p}'"))})";
                 var inRack = (long)cmd.ExecuteScalar()!;
                 outOfRack = totalRacked - inRack;
             }

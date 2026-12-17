@@ -881,7 +881,7 @@ public sealed class DbInitializer
         {
             // 存在指向 X_old 的外键且 X_old 已删、基表 X 在 → 需要修复
             var staleRefs = System.Text.RegularExpressions.Regex.Matches(ddl, "\"(\\w+)_old\"")
-                .Select(m => m.Groups[1].Value)
+                .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value)
                 .Where(baseTable => TableExists(conn, baseTable) && !TableExists(conn, $"{baseTable}_old"))
                 .Distinct()
                 .ToList();

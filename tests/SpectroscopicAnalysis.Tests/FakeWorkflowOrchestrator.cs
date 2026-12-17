@@ -1,3 +1,4 @@
+using SpectroscopicAnalysis.Host.Compatibility;
 using SpectroscopicAnalysis.Host.Workflow;
 
 namespace SpectroscopicAnalysis.Tests;
@@ -20,5 +21,5 @@ internal sealed class FakeWorkflowOrchestrator : IWorkflowOrchestrator
 
     public Task EmergencyStopAsync(string reason) => Task.CompletedTask;
 
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    public ValueTask DisposeAsync() => default(ValueTask);
 }

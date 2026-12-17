@@ -1,3 +1,5 @@
+using System.Threading.Tasks;
+using SpectroscopicAnalysis.Host.Compatibility;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -104,7 +106,7 @@ public sealed class DeviceSettingsService : IDeviceSettingsService
         using (var stream = File.OpenRead(_filePath))
         using (var reader = new StreamReader(stream))
         {
-            text = await reader.ReadToEndAsync(ct);
+            text = await reader.ReadToEndAsync().WithCancellationNet48(ct);
         }
         var root = JsonNode.Parse(text, documentOptions: parseOptions)
             ?? throw new InvalidOperationException("appsettings.json 解析结果为空，无法写回配置");
@@ -116,7 +118,7 @@ public sealed class DeviceSettingsService : IDeviceSettingsService
         var header = HeaderComment + Environment.NewLine;
         var body = root.ToJsonString(options);
         var tmpPath = _filePath + ".tmp";
-        await File.WriteAllTextAsync(tmpPath, header + body, ct);
+        await System.Threading.Tasks.Task.Run(() => File.WriteAllText(tmpPath, header + body), ct);
         if (File.Exists(_filePath))
         {
             File.Delete(_filePath);
@@ -137,7 +139,7 @@ public sealed class DeviceSettingsService : IDeviceSettingsService
         using (var stream = File.OpenRead(_filePath))
         using (var reader = new StreamReader(stream))
         {
-            text = await reader.ReadToEndAsync(ct);
+            text = await reader.ReadToEndAsync().WithCancellationNet48(ct);
         }
         var root = JsonNode.Parse(text, documentOptions: parseOptions)
             ?? throw new InvalidOperationException("appsettings.json 解析结果为空，无法写回配置");
@@ -150,7 +152,7 @@ public sealed class DeviceSettingsService : IDeviceSettingsService
         var header = HeaderComment + Environment.NewLine;
         var body = root.ToJsonString(options);
         var tmpPath = _filePath + ".tmp";
-        await File.WriteAllTextAsync(tmpPath, header + body, ct);
+        await System.Threading.Tasks.Task.Run(() => File.WriteAllText(tmpPath, header + body), ct);
         // Windows 上 File.Move(overwrite) 对已存在目标可能抛 UnauthorizedAccessException，先删目标再换名
         if (File.Exists(_filePath))
         {

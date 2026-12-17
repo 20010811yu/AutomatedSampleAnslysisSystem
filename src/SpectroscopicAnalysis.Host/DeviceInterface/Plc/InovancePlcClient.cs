@@ -1,3 +1,5 @@
+using System.Threading.Tasks;
+using SpectroscopicAnalysis.Host.Compatibility;
 using System.IO;
 using System.Net.Sockets;
 using Microsoft.Extensions.Hosting;
@@ -104,7 +106,7 @@ public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSyste
                 var client = new TcpClient();
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeoutCts.CancelAfter(_options.ConnectTimeoutMs);
-                await client.ConnectAsync(_options.Host, _options.Port, timeoutCts.Token);
+                await client.ConnectAsync(_options.Host, _options.Port).WithCancellationNet48(timeoutCts.Token);
                 client.SendTimeout = client.ReceiveTimeout = _options.ReadWriteTimeoutMs;
 
                 var master = new ModbusFactory().CreateMaster(client);

@@ -1,3 +1,4 @@
+using SpectroscopicAnalysis.Host.Compatibility;
 using SpectroscopicAnalysis.Host.Data.Models;
 using SpectroscopicAnalysis.Host.Data.Repositories;
 
@@ -43,7 +44,7 @@ internal sealed class FakeProductionSampleRepository : IProductionSampleReposito
         if (backward)
         {
             // 与真实 SQL（ASC LIMIT 后反转）等价：游标之后（更新）的相邻一页，保持倒序返回
-            return ordered.TakeLast(pageSize).ToList();
+            return ordered.Reverse().Take(pageSize).ToList();
         }
 
         return ordered.Take(pageSize).ToList();

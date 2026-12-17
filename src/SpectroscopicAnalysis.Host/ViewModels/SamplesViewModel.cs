@@ -1,3 +1,4 @@
+using SpectroscopicAnalysis.Host.Compatibility;
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -641,7 +642,7 @@ public sealed partial class SamplesViewModel : ObservableObject, IPageLifecycle
     /// <summary>全量缓存按当前页切片刷新 DetailLogs（分页页码属性已带变更通知）。</summary>
     private void ApplyDetailLogPageSlice()
     {
-        var page = Math.Clamp(DetailLogCurrentPage, 1, Math.Max(DetailLogTotalPages, 1));
+        var page = CompatMath.Clamp(DetailLogCurrentPage, 1, Math.Max(DetailLogTotalPages, 1));
         var rows = _detailLogAllCache
             .Skip((page - 1) * DetailLogPageSize)
             .Take(DetailLogPageSize)
@@ -662,7 +663,7 @@ public sealed partial class SamplesViewModel : ObservableObject, IPageLifecycle
             return;
         }
 
-        DetailLogCurrentPage = Math.Clamp(page, 1, Math.Max(DetailLogTotalPages, 1));
+        DetailLogCurrentPage = CompatMath.Clamp(page, 1, Math.Max(DetailLogTotalPages, 1));
         ApplyDetailLogPageSlice();
         DetailLogPageJumpInput = string.Empty;
     }
@@ -2147,7 +2148,7 @@ public sealed partial class SamplesViewModel : ObservableObject, IPageLifecycle
     [RelayCommand]
     private void GoToPage(int page)
     {
-        var target = Math.Clamp(page, 1, TotalPages);
+        var target = CompatMath.Clamp(page, 1, TotalPages);
         if (target == CurrentPage)
         {
             return;

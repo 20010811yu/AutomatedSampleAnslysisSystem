@@ -1,4 +1,5 @@
 namespace SpectroscopicAnalysis.Host.Correction;
+using SpectroscopicAnalysis.Host.Compatibility;
 
 /// <summary>
 /// 校正计算引擎实现（纯计算，无 I/O；任务清单第六节）：
@@ -19,8 +20,8 @@ public sealed class CorrectionEngine : ICorrectionEngine
         IReadOnlyList<ElementCorrectionInput> inputs,
         IReadOnlyList<InterferenceFactor> interferenceFactors)
     {
-        ArgumentNullException.ThrowIfNull(inputs);
-        ArgumentNullException.ThrowIfNull(interferenceFactors);
+        Guard.NotNull(inputs, nameof(inputs));
+        Guard.NotNull(interferenceFactors, nameof(interferenceFactors));
 
         // 线性初值（原始数据；干扰项的迭代起点）
         foreach (var input in inputs)

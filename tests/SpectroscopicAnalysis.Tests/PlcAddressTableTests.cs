@@ -1,3 +1,4 @@
+using SpectroscopicAnalysis.Host.Compatibility;
 using System.IO;
 using SpectroscopicAnalysis.Host.DeviceInterface;
 using Xunit;
@@ -24,7 +25,7 @@ public class PlcAddressTableTests
             Assert.Equal("PLC地址,方向,数据内容说明", lines[0]);
             Assert.Equal(PlcAddressTable.Entries.Count + 1, lines.Length);
             // 每条数据行均为三列：地址,方向(发送/接收),说明
-            Assert.All(lines[1..], l =>
+            Assert.All(lines.Skip(1).ToArray(), l =>
             {
                 var cols = l.Split(',');
                 Assert.Equal(3, cols.Length);

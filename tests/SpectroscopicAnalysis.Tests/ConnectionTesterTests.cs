@@ -1,3 +1,4 @@
+using SpectroscopicAnalysis.Host.Compatibility;
 using System.Net;
 using System.Net.Sockets;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -15,7 +16,7 @@ public class ConnectionTesterTests
     [Fact]
     public async Task 监听端口_测试成功()
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         // 后台接受连接（仅建连，不收发）
@@ -46,7 +47,7 @@ public class ConnectionTesterTests
         Assert.True(ok.Success);
 
         // 占用一个端口（Any 网卡）后，同端口探测应失败（探测同样绑 Any，必然冲突）
-        using var listener = new TcpListener(IPAddress.Any, 0);
+        var listener = new TcpListener(IPAddress.Any, 0);
         listener.Start();
         var occupied = ((IPEndPoint)listener.LocalEndpoint).Port;
         var bad = await tester.TestTcpListenerAsync(occupied, CancellationToken.None);

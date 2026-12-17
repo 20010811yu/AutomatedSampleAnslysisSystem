@@ -1,3 +1,4 @@
+using SpectroscopicAnalysis.Host.Compatibility;
 using System.Collections.ObjectModel;
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -505,7 +506,7 @@ public sealed partial class SctViewModel : ObservableObject, IPageLifecycle
             return;
         }
 
-        CurrentPage = Math.Clamp(page, 1, TotalPages);
+        CurrentPage = CompatMath.Clamp(page, 1, TotalPages);
         RefreshSampleView();
         PageJumpInput = string.Empty;
     }
@@ -545,7 +546,7 @@ public sealed partial class SctViewModel : ObservableObject, IPageLifecycle
             return;
         }
 
-        LogCurrentPage = Math.Clamp(page, 1, LogTotalPages);
+        LogCurrentPage = CompatMath.Clamp(page, 1, LogTotalPages);
         RefreshLogView();
         LogPageJumpInput = string.Empty;
     }
