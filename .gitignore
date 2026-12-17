@@ -82,3 +82,5 @@ bin-tmp/
 # 场景资产目录临时文件
 __pycache__/
 src/SpectroscopicAnalysis.Host/Assets/Robot/scene/dec.py
+env-backup-*.txt
+tmp.binlog
