@@ -13,7 +13,7 @@ import MeshPart
 ROBOT_NAME_KEYWORDS = ("robot", "irb", "机械臂", "abb")
 JUNK_TYPE_KEYWORDS = ("origin", "plane", "line", "point", "axis", "datum")
 # 文件机器人组成几何（无 IRB 名称但实测位于机器人包围盒内的对象，2026-12-17 人工圈注确认）
-ALWAYS_SKIP_LABELS = ("scanner_lens", "scanner+lens", "solid", "shell", "compound476", "compound478", "compound499")
+ALWAYS_SKIP_LABELS = ("scanner_lens", "scanner+lens", "solid", "shell", "compound476", "compound478", "compound499", "compound557")
 # 已知真实周边件关键字：即使落在机器人包围盒内也不跳过
 PERIPHERAL_KEYWORDS = ("MVL", "MV-CS", "E2E", "M5X", "M4X", "M3X", "M5.", "GL-", "D55X8",
                        "fenxishebei", "SIRIUS", "FV60", "MSBR", "放线")
@@ -88,9 +88,33 @@ def main():
               if hasattr(o, "Shape") and not o.Shape.isNull()
               and not is_hidden_recursive(o)]
     robots = [o for o in solids if is_robot_object(o)]
-    parts = [o for o in solids if not is_robot_object(o) and not is_junk(o)]
 
-    print(f"实体 {len(solids)}，机器人 {len(robots)}，垃圾过滤后部件 {len(parts)}")
+    # 机器人模块层级跳过：属于机器人对象（如 IRB1200_5-90_IRC5_Standard_rev0 模块）层级树下的
+    # 所有子对象一律视为机器人几何（其名称可能不含 IRB 关键字，如模块内的通用命名子件）
+    robot_names = {o.Name for o in robots} | {o.Label for o in robots}
+
+    def belongs_to_robot_module(obj):
+        for parent in obj.InList:
+            if parent.Name in robot_names or parent.Label in robot_names:
+                return True
+            if parent.Name not in seen_parent:
+                seen_parent.add(parent.Name)
+                if belongs_to_robot_module(parent):
+                    return True
+        return False
+
+    seen_parent = set()
+    for o in solids:
+        seen_parent.add(o.Name)
+        if o not in robots and belongs_to_robot_module(o):
+            robot_names.add(o.Name)
+            robot_names.add(o.Label)
+
+    module_skipped = [o for o in solids if o.Name in robot_names or o.Label in robot_names]
+    parts = [o for o in solids if not is_junk(o) and o not in module_skipped]
+
+    print(f"实体 {len(solids)}，机器人 {len(robots)}，机器人模块层级对象 {len(module_skipped)}，"
+          f"垃圾过滤后部件 {len(parts)}")
 
     # 机器人基座位置（用于把场景平移到程序机器人原点）
     base_objs = [o for o in robots if "base" in (o.Name + o.Label).lower()]
@@ -193,7 +217,7 @@ def main():
     robot_z_deg = round(math.degrees(math.atan2(z_axis.y, z_axis.x)), 1)
 
     manifest = {
-        "robot_skipped_count": len(robots),
+        "robot_skipped_count": len(module_skipped),
         "robot_base": [round(robot_origin.x, 1), round(robot_origin.y, 1), round(robot_origin.z, 1)],
         "robotZRotationDeg": robot_z_deg,
         "robot_geom_skipped": skipped_robot_geom,

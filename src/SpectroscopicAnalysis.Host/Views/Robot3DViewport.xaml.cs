@@ -83,10 +83,18 @@ public partial class Robot3DViewport
         try
         {
             var assetsDir = Path.Combine(AppContext.BaseDirectory, "Assets", "Robot");
+            File.AppendAllText(Path.Combine(Path.GetTempPath(), "robot3d_debug.log"),
+                $"{DateTime.Now:HH:mm:ss.fff} load start\n");
             var (joints, partFiles) = await Task.Run(() => LoadRig(assetsDir));
+            File.AppendAllText(Path.Combine(Path.GetTempPath(), "robot3d_debug.log"),
+                $"{DateTime.Now:HH:mm:ss.fff} rig ok: joints={joints.Count} parts={partFiles.Count}\n");
             // STL 解析在后台线程（几何逐件冻结解除线程亲和）；材质为 UI 资源，须在 UI 线程组装
             var loadedGeometries = await Task.Run(() => LoadPartGeometries(assetsDir, partFiles));
+            File.AppendAllText(Path.Combine(Path.GetTempPath(), "robot3d_debug.log"),
+                $"{DateTime.Now:HH:mm:ss.fff} geoms ok: {loadedGeometries.Count}\n");
             var loadedModels = BuildPartModels(loadedGeometries);
+            File.AppendAllText(Path.Combine(Path.GetTempPath(), "robot3d_debug.log"),
+                $"{DateTime.Now:HH:mm:ss.fff} models built\n");
 
             // ===== 构建嵌套关节链：J1 → J2 → … → J6（FK 由视觉树层级自然组合） =====
             JointNode? head = null;
@@ -156,9 +164,17 @@ public partial class Robot3DViewport
             LoadingHint.Visibility = Visibility.Collapsed;
             return true;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             // 资产缺失/损坏不阻断主控台：保留加载提示为错误文案（模型动画降级为不可用）
+            try
+            {
+                File.AppendAllText(Path.Combine(Path.GetTempPath(), "robot3d_debug.log"),
+                    $"{DateTime.Now:HH:mm:ss.fff} load FAIL: {ex.Message}\n");
+            }
+            catch
+            {
+            }
             LoadingHint.Text = "机器人模型加载失败（资产缺失）";
             return false;
         }
