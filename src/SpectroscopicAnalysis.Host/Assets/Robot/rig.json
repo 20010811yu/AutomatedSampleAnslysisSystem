@@ -11,7 +11,6 @@
   ],
   "parts": [
     { "file": "base_column.stl", "joint": null },
-    { "file": "scene/scene_merged.stl", "joint": null },
     { "file": "upper_arm.stl", "joint": "J1" },
     { "file": "lower_arm.stl", "joint": "J2" },
     { "file": "housing.stl", "joint": "J3" },

@@ -37,11 +37,11 @@ public partial class Robot3DViewport
     {
         // 相机（Z 轴向上；机器人前方 +X，从右前上方观察，可鼠标左键旋转/滚轮缩放）。
         // 视线目标锁定机器人本体中心 (0,0,450)，距离按点位运动最大包络（半径 ~700mm、高 ~1100mm）外扩，
-        // 保证任意姿态下机器人完整居中显示、不出画；2026-12-17 加入 CAD 场景周边部件后相机略拉远以覆盖工作台
+        // 保证任意姿态下机器人完整居中显示、不出画
         Viewport.Camera = new PerspectiveCamera
         {
-            Position = new Point3D(2700, -2500, 1800),
-            LookDirection = new Vector3D(-2000, 2200, -1200),
+            Position = new Point3D(2350, -2100, 1500),
+            LookDirection = new Vector3D(-2350, 2100, -1050),
             UpDirection = new Vector3D(0, 0, 1),
             FieldOfView = 42,
             NearPlaneDistance = 10,
@@ -83,18 +83,10 @@ public partial class Robot3DViewport
         try
         {
             var assetsDir = Path.Combine(AppContext.BaseDirectory, "Assets", "Robot");
-            File.AppendAllText(Path.Combine(Path.GetTempPath(), "robot3d_debug.log"),
-                $"{DateTime.Now:HH:mm:ss.fff} load start\n");
             var (joints, partFiles) = await Task.Run(() => LoadRig(assetsDir));
-            File.AppendAllText(Path.Combine(Path.GetTempPath(), "robot3d_debug.log"),
-                $"{DateTime.Now:HH:mm:ss.fff} rig ok: joints={joints.Count} parts={partFiles.Count}\n");
             // STL 解析在后台线程（几何逐件冻结解除线程亲和）；材质为 UI 资源，须在 UI 线程组装
             var loadedGeometries = await Task.Run(() => LoadPartGeometries(assetsDir, partFiles));
-            File.AppendAllText(Path.Combine(Path.GetTempPath(), "robot3d_debug.log"),
-                $"{DateTime.Now:HH:mm:ss.fff} geoms ok: {loadedGeometries.Count}\n");
             var loadedModels = BuildPartModels(loadedGeometries);
-            File.AppendAllText(Path.Combine(Path.GetTempPath(), "robot3d_debug.log"),
-                $"{DateTime.Now:HH:mm:ss.fff} models built\n");
 
             // ===== 构建嵌套关节链：J1 → J2 → … → J6（FK 由视觉树层级自然组合） =====
             JointNode? head = null;
@@ -164,17 +156,9 @@ public partial class Robot3DViewport
             LoadingHint.Visibility = Visibility.Collapsed;
             return true;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
             // 资产缺失/损坏不阻断主控台：保留加载提示为错误文案（模型动画降级为不可用）
-            try
-            {
-                File.AppendAllText(Path.Combine(Path.GetTempPath(), "robot3d_debug.log"),
-                    $"{DateTime.Now:HH:mm:ss.fff} load FAIL: {ex.Message}\n");
-            }
-            catch
-            {
-            }
             LoadingHint.Text = "机器人模型加载失败（资产缺失）";
             return false;
         }
@@ -321,7 +305,6 @@ public partial class Robot3DViewport
     {
         var key = file.StartsWith("base", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Base"
             : file.StartsWith("wrist", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Wrist"
-            : file.StartsWith("scene", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Scene"
             : "Brush.Robot.Body";
         return System.Windows.Application.Current.TryFindResource(key) as Brush ?? Brushes.Gray;
     }
