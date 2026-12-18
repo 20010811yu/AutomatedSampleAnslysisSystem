@@ -6,10 +6,5 @@
       0.0
     ],
     "rotZDeg": 0.0
-  },
-  "excluded": [
-    "fenxishebei-01-00（ABB机器人+夹爪）",
-    "IRB1200/IRC5 机器人模块对象"
-  ],
-  "parts_count": 760
+  }
 }

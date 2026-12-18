@@ -15,6 +15,7 @@ import os
 import sys
 import json
 import math
+import re
 
 import FreeCAD
 import Mesh
@@ -26,12 +27,17 @@ SCENE_MIN = (-5000, -5000, -1000)
 SCENE_MAX = (5000, 5000, 4000)
 JUNK_TYPE_KEYWORDS = ("origin", "plane", "line", "point", "axis", "datum")
 
-EXCLUDE_NAME_KEYWORDS = ("fenxishebei-01-00", "fenxishebei_01_00", "irb1200", "irc5")
+EXCLUDE_NAME_KEYWORDS = ("fenxishebei-01-00", "fenxishebei_01_00", "irb1200", "irc5",
+    "scanner+lens", "e-elgps40", "solid005", "fenxishebei-01-02",
+    "fenxishebei-04-001", "fenxishebei-04-04", "fenxishebei-04-05")
 BASE_LABEL = "COMPOUND404"
 
 
 def is_excluded(obj):
+    name_u = (obj.Name + " " + obj.Label).upper()
     name = (obj.Name + " " + obj.Label).lower()
+    if re.search(r"COMPOUND(38[4-9]|39[0-9]|40[01])", name_u):
+        return True  # 文件机器人腕部组件与散落螺栓（圈1）
     return any(k in name for k in EXCLUDE_NAME_KEYWORDS)
 
 
@@ -119,6 +125,43 @@ def main():
         if not is_junk(o):
             scene_objs.append(o)
     print(f"场景对象：{len(scene_objs)}")
+
+    # ---- 漂浮杂件过滤：小零件（最大边 <800mm）与其他所有几何的包围盒间距 >50mm（完全悬空）→ 删除 ----
+    boxes = []
+    for o in scene_objs:
+        s = o.Shape.copy()
+        s.Placement = o.getGlobalPlacement()
+        bb = s.BoundBox
+        boxes.append((o, (bb.XMin, bb.YMin, bb.ZMin), (bb.XMax, bb.YMax, bb.ZMax),
+                      max(bb.XLength, bb.YLength, bb.ZLength)))
+
+    def bbox_gap(a_lo, a_hi, b_lo, b_hi):
+        gaps = [max(0, b_lo[k] - a_hi[k]) for k in range(3)] + [max(0, a_lo[k] - b_hi[k]) for k in range(3)]
+        return math.sqrt(sum(g * g for g in gaps))
+
+    floating = []
+    kept = []
+    for i, (o, lo, hi, mx) in enumerate(boxes):
+        if mx >= 800:
+            kept.append(o)  # 结构大件不删
+            continue
+        near = False
+        for j, (q, qlo, qhi, qmx) in enumerate(boxes):
+            if j == i:
+                continue
+            if bbox_gap(lo, hi, qlo, qhi) <= 50.0:
+                near = True
+                break
+        if near:
+            kept.append(o)
+        else:
+            floating.append(o)
+
+    print(f"漂浮杂件过滤：{len(scene_objs)} → 保留 {len(kept)}，删除悬浮 {len(floating)}")
+    for o in floating[:20]:
+        s = o.Shape.BoundBox
+        print(f"  删除 {o.Label[:36]:36s} 中心({(s.XMin+s.XMax)/2:.0f},{(s.YMin+s.YMax)/2:.0f},{(s.ZMin+s.ZMax)/2:.0f})")
+    scene_objs = kept
 
     # ---- 合并场景 ----
     merged_scene = Mesh.Mesh()

@@ -40,14 +40,16 @@ public partial class Robot3DViewport
         // 保证任意姿态下机器人完整居中显示、不出画
         Viewport.Camera = new PerspectiveCamera
         {
-            Position = new Point3D(2900, -2600, 1900),
-            LookDirection = new Vector3D(-2100, 2300, -1250),
+            Position = new Point3D(-2600, -2500, 1800),
+            LookDirection = new Vector3D(2100, 2300, -1150),
             UpDirection = new Vector3D(0, 0, 1),
             FieldOfView = 42,
             NearPlaneDistance = 10,
             FarPlaneDistance = 30000,
         };
         GroundGrid.Fill = (TryFindResource("Brush.Border.Default") as Brush) ?? Brushes.LightGray;
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "robot3d_debug.log"),
+            $"{DateTime.Now:HH:mm:ss.fff} OnLoaded camera set\n");
 
         if (DataContext is not RobotAnimationViewModel vm)
         {
@@ -118,6 +120,8 @@ public partial class Robot3DViewport
                 ? await Task.Run(() => LoadCadRig(cadRigPath))
                 : await Task.Run(() => LoadRig(assetsDir));
             _basePlacement = basePlacement;
+            File.AppendAllText(Path.Combine(Path.GetTempPath(), "robot3d_debug.log"),
+                $"{DateTime.Now:HH:mm:ss.fff} rig: joints={joints.Count} parts={partFiles.Count} base={basePlacement?.Pos.ToString() ?? "null"}\n");
             // STL 解析在后台线程（几何逐件冻结解除线程亲和）；材质为 UI 资源，须在 UI 线程组装
             var loadedGeometries = await Task.Run(() => LoadPartGeometries(assetsDir, partFiles));
             var loadedModels = BuildPartModels(loadedGeometries);
