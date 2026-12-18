@@ -9,7 +9,7 @@
                                ZoomExtentsWhenLoaded="False">
             <helix:DefaultLights />
             <!-- 地面网格（基座脚下 3m×3m 浅色参考面；颜色经代码按主题刷设置） -->
-            <helix:GridLinesVisual3D x:Name="GroundGrid" Width="3000" Length="3000"
+            <helix:GridLinesVisual3D x:Name="GroundGrid" Width="4500" Length="4500"
                                      MinorDistance="100" MajorDistance="500" Thickness="1" />
             <!-- 机器人模型根节点（代码后置按 rig.json 构建嵌套关节链） -->
             <ModelVisual3D x:Name="RobotRoot" />

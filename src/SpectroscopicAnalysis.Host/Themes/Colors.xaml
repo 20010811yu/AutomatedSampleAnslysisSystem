@@ -44,4 +44,5 @@
     <Color x:Key="Color.Robot.Base">#9CA3AF</Color>
     <Color x:Key="Color.Robot.Body">#D6D9DE</Color>
     <Color x:Key="Color.Robot.Wrist">#2563EB</Color>
+    <Color x:Key="Color.Robot.Scene">#6B7280</Color>
 </ResourceDictionary>

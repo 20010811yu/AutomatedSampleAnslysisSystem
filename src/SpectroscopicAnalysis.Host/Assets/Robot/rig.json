@@ -1,6 +1,11 @@
 {
   "comment": "IRB1200-7/0.9 关节装配清单。所有坐标为装配位姿世界坐标，单位 mm，Z 轴向上。joint 表示带动该分件的最末端关节（渲染时按 J1→J6 顺序累积旋转）。J3 肘轴取臂身与前臂壳体贴合区质心 (20,0,880)——2026-12-16 修正：lower_arm 竖直主臂挂 J2（肩）、housing 水平前臂挂 J3（肘），修复任意姿态下腕部/前臂脱开；upper_arm 摆动罩壳挂 J1——仅随底座竖轴平面回转，始终贴合底座不产生倾角；J2 肩轴移至绿/橙贴合区质心 (0,0,400)——绕结合面旋转，任何姿态绿橙不脱离。",
   "units": "mm",
+  "basePlacement": {
+    "comment": "机器人基座在场景中的摆放位姿（来自 1218.FCStd COMPOUND404 全局 Placement，2026-12-18）：整机绕基座原点 Z 旋转后平移至该位置",
+    "position": [110.0, 0.0, 0.0],
+    "rotZDeg": 0.0
+  },
   "joints": [
     { "id": "J1", "pivot": [0.0, 0.0, 0.0], "axis": [0.0, 0.0, 1.0], "homeAngle": 0.0 },
     { "id": "J2", "pivot": [0.0, 0.0, 400.0], "axis": [0.0, 1.0, 0.0], "homeAngle": 0.0 },
@@ -10,6 +15,7 @@
     { "id": "J6", "pivot": [528.0, 0.0, 889.0], "axis": [1.0, 0.0, 0.0], "homeAngle": 0.0 }
   ],
   "parts": [
+    { "file": "scene/scene_static.stl", "joint": null },
     { "file": "base_column.stl", "joint": null },
     { "file": "upper_arm.stl", "joint": "J1" },
     { "file": "lower_arm.stl", "joint": "J2" },

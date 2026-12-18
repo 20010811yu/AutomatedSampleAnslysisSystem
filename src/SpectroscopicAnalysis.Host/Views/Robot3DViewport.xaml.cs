@@ -40,8 +40,8 @@ public partial class Robot3DViewport
         // 保证任意姿态下机器人完整居中显示、不出画
         Viewport.Camera = new PerspectiveCamera
         {
-            Position = new Point3D(2350, -2100, 1500),
-            LookDirection = new Vector3D(-2350, 2100, -1050),
+            Position = new Point3D(2900, -2600, 1900),
+            LookDirection = new Vector3D(-2100, 2300, -1250),
             UpDirection = new Vector3D(0, 0, 1),
             FieldOfView = 42,
             NearPlaneDistance = 10,
@@ -77,13 +77,47 @@ public partial class Robot3DViewport
     /// <summary>场景（相机/标记/机器人模型）是否已构建完成（幂等加载守卫）。</summary>
     private bool _sceneReady;
 
+    /// <summary>机器人整体摆放位姿（rig.json basePlacement；来自 CAD 底座 COMPOUND404 全局 Placement）。</summary>
+    private BasePlacement? _basePlacement;
+
+    /// <summary>解析 cad_rig.json（CAD 场景模式：枢轴为世界坐标父相对偏移；部件含 scene 静态与 Link 分件）。</summary>
+    private static (List<RigJoint> Joints, List<(string File, string? Joint)> Parts, BasePlacement? BasePlacement) LoadCadRig(string path)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+        var joints = new List<RigJoint>();
+        foreach (var j in doc.RootElement.GetProperty("joints").EnumerateArray())
+        {
+            joints.Add(new RigJoint(
+                j.GetProperty("id").GetString() ?? string.Empty,
+                ToVector(j.GetProperty("axis")),
+                ToPoint(j.GetProperty("pivot"))));
+        }
+
+        var parts = new List<(string, string?)>();
+        foreach (var p in doc.RootElement.GetProperty("parts").EnumerateArray())
+        {
+            parts.Add((p.GetProperty("file").GetString() ?? string.Empty,
+                p.TryGetProperty("joint", out var joint) && joint.ValueKind == System.Text.Json.JsonValueKind.String
+                    ? joint.GetString()
+                    : null));
+        }
+
+        return (joints, parts, null);
+    }
+
     /// <summary>异步加载 rig.json 与各分件 STL（I/O 与网格解析在后台线程；组合在 UI 线程）。返回是否加载成功。</summary>
     private async Task<bool> LoadRobotAsync()
     {
         try
         {
             var assetsDir = Path.Combine(AppContext.BaseDirectory, "Assets", "Robot");
-            var (joints, partFiles) = await Task.Run(() => LoadRig(assetsDir));
+            // CAD 模式：scene/cad_rig.json 存在时加载 CAD 场景装配（scene_static + 机器人 Link 分件，
+            // 关节枢轴为世界坐标父相对偏移），程序原始 STL 分件不加载；否则回退程序 rig.json 模型
+            var cadRigPath = Path.Combine(assetsDir, "scene", "cad_rig.json");
+            var (joints, partFiles, basePlacement) = File.Exists(cadRigPath)
+                ? await Task.Run(() => LoadCadRig(cadRigPath))
+                : await Task.Run(() => LoadRig(assetsDir));
+            _basePlacement = basePlacement;
             // STL 解析在后台线程（几何逐件冻结解除线程亲和）；材质为 UI 资源，须在 UI 线程组装
             var loadedGeometries = await Task.Run(() => LoadPartGeometries(assetsDir, partFiles));
             var loadedModels = BuildPartModels(loadedGeometries);
@@ -151,8 +185,24 @@ public partial class Robot3DViewport
                 robotRoot.Content = staticGroup;
             }
 
-            // 不清空 RobotRoot：场景由 _sceneReady 保证只构建一次
-            RobotRoot.Children.Add(robotRoot);
+            // 机器人整体摆放位姿（rig.json basePlacement，来自 CAD 底座 COMPOUND404 全局 Placement）：
+            // 先绕基座原点 Z 旋转对齐朝向，再平移到底座位置；缺省时与现状一致（原点、无旋转）
+            if (_basePlacement is not null)
+            {
+                var placement = new Transform3DGroup();
+                placement.Children.Add(new RotateTransform3D(
+                    new AxisAngleRotation3D(new Vector3D(0, 0, 1), _basePlacement.RotZDeg), new Point3D(0, 0, 0)));
+                placement.Children.Add(new TranslateTransform3D(
+                    _basePlacement.Pos.X, _basePlacement.Pos.Y, _basePlacement.Pos.Z));
+                var wrapper = new ModelVisual3D { Transform = placement };
+                wrapper.Children.Add(robotRoot); // Visual3D 容器嵌套（Content 只接受 Model3D）
+                RobotRoot.Children.Add(wrapper);
+            }
+            else
+            {
+                RobotRoot.Children.Add(robotRoot);
+            }
+
             LoadingHint.Visibility = Visibility.Collapsed;
             return true;
         }
@@ -205,7 +255,10 @@ public partial class Robot3DViewport
 
     private sealed record RigJoint(string Id, Vector3D Axis, Point3D Pivot);
 
-    private static (List<RigJoint> Joints, List<(string File, string? Joint)> Parts) LoadRig(string assetsDir)
+    /// <summary>机器人整体摆放位姿（rig.json basePlacement；来自 CAD 底座 COMPOUND404 全局 Placement）。</summary>
+    private sealed record BasePlacement(Point3D Pos, double RotZDeg);
+
+    private static (List<RigJoint> Joints, List<(string File, string? Joint)> Parts, BasePlacement? BasePlacement) LoadRig(string assetsDir)
     {
         using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(assetsDir, "rig.json")));
         var joints = new List<RigJoint>();
@@ -226,7 +279,16 @@ public partial class Robot3DViewport
                     : null));
         }
 
-        return (joints, parts);
+        // 可选 basePlacement：机器人整体摆放位姿（position + rotZDeg）
+        BasePlacement? basePlacement = null;
+        if (doc.RootElement.TryGetProperty("basePlacement", out var bp) && bp.ValueKind == System.Text.Json.JsonValueKind.Object)
+        {
+            var pos = ToPoint(bp.GetProperty("position"));
+            var rotZ = bp.TryGetProperty("rotZDeg", out var rz) && rz.ValueKind == System.Text.Json.JsonValueKind.Number ? rz.GetDouble() : 0;
+            basePlacement = new BasePlacement(pos, rotZ);
+        }
+
+        return (joints, parts, basePlacement);
     }
 
     private static Vector3D ToVector(System.Text.Json.JsonElement el) => new(
@@ -300,11 +362,13 @@ public partial class Robot3DViewport
         return result;
     }
 
-    /// <summary>分件材质刷（只取主题资源键，禁止硬编码——开发规范 UI 规则 7；后台线程取自 App 级字典）。</summary>
+    /// <summary>分件材质刷（只取主题资源键，禁止硬编码——开发规范 UI 规则 7；后台线程取自 App 级字典）。
+    /// CAD 场景静态件（scene_static）→ 场景灰；link6/腕部 → 主色蓝；基座/其余 → 机身灰。</summary>
     private static Brush MaterialBrushFor(string file)
     {
-        var key = file.StartsWith("base", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Base"
-            : file.StartsWith("wrist", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Wrist"
+        var key = file.Contains("scene_static", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Scene"
+            : file.Contains("link6", StringComparison.OrdinalIgnoreCase) || file.StartsWith("wrist", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Wrist"
+            : file.Contains("base", StringComparison.OrdinalIgnoreCase) || file.StartsWith("base", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Base"
             : "Brush.Robot.Body";
         return System.Windows.Application.Current.TryFindResource(key) as Brush ?? Brushes.Gray;
     }
