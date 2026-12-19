@@ -46,6 +46,7 @@
     <SolidColorBrush x:Key="Brush.Robot.Body" Color="{StaticResource Color.Robot.Body}" />
     <SolidColorBrush x:Key="Brush.Robot.Wrist" Color="{StaticResource Color.Robot.Wrist}" />
     <SolidColorBrush x:Key="Brush.Robot.Scene" Color="{StaticResource Color.Robot.Scene}" />
+    <SolidColorBrush x:Key="Brush.Robot.LightGray" Color="{StaticResource Color.Robot.LightGray}" />
 
     <!-- HandyControl 主题键覆盖（核心集；合并顺序保证覆盖生效） -->
     <SolidColorBrush x:Key="PrimaryBrush" Color="{StaticResource Color.Primary}" />

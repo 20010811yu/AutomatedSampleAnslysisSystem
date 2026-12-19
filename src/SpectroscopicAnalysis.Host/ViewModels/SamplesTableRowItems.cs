@@ -1,3 +1,5 @@
+using SpectroscopicAnalysis.Host.Data.Models;
+
 namespace SpectroscopicAnalysis.Host.ViewModels;
 
 /// <summary>支持生产日志跳转时间匹配高亮的行模型（RawTime 参与最近匹配，IsLocateHighlighted 驱动视图着色）。</summary>
@@ -238,6 +240,19 @@ public sealed class RackSlotItem
     public string StateText { get; init; } = "空位";
     /// <summary>ToolTip 完整文案（占用=样品号+状态中文；空位=「空位」）。</summary>
     public string ToolTipText { get; init; } = "空位";
+
+    /// <summary>SCT 样品 → 库位状态映射（Status 优先：过薄报废红、需测高黄，均不受人工停用影响；
+    /// 仅 Status 正常且被人工停用才展示橙「人工禁用」。货架卡与三维监控库位渲染共用同一映射）。</summary>
+    public static (string State, string StateText) StateFor(SctSample s)
+    {
+        return s.Status switch
+        {
+            SampleStatus.Disabled => (StateDisabled, "过薄"),
+            SampleStatus.NeedMeasure => (StateNeedMeasure, "需测高"),
+            _ when !s.IsActive => (StateManualDisabled, "人工禁用"),
+            _ => (StateNormal, "可用"),
+        };
+    }
 }
 
 /// <summary>货架示意行（一行 8 个库位）。</summary>

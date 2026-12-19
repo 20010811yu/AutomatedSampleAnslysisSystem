@@ -103,6 +103,11 @@
       "joint": null
     },
     {
+      "comment": "分析工位 fenxishebei-02-00 聚合分件（1218.FCStd 同名实体，251 实体；114832 面，2.0mm/0.35° 细分）。2026-12-19 从 scene_static 拆出单独上色：浅灰（Brush.Robot.LightGray）。包围盒 (-112.5,-770.5,-1.0)-(1007.5,182.5,619.3)（STL 即场景坐标）",
+      "file": "scene/fenxi02.stl",
+      "joint": null
+    },
+    {
       "comment": "打标机完整装配（dabiao.FCStd：GL-01 打标头融合体含伸出轴 + scanner+lens 组件[转接座 HousingSAPZ11A + JG+SL+1064 激光器 + 10mm 光束扩束镜片]，2026-12-19 补齐此前遗漏的 scanner+lens 部分；67060 面，1.5mm/0.35° 细分）。放置位置（场景坐标 mm）：全局包围盒 (841.9,-386.2,990.1)-(953.1,307.8,1121.5)（STL 即场景坐标，无需变换）",
       "file": "scene/dabiao.stl",
       "joint": null

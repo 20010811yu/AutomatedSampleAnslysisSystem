@@ -85,6 +85,9 @@ def is_junk(obj):
 
 
 def iter_shapes(o, excluded):
+    # fenxishebei-02-00 聚合实体单独分件导出（浅灰上色），不并入场景静态件
+    if o.Name == "fenxishebei_02_00":
+        return
     """对象的几何。
 
     Group 容器（如顶层装配 fenxishebei_00_00）即使有聚合 Shape 也必须递归子对象——
@@ -128,6 +131,11 @@ def main():
     base_obj = next((o for o in doc.Objects if o.Label.upper() == BASE_LABEL), None)
     if base_obj is not None:
         robot_roots.append(base_obj)
+    # D55X8 货架子树（D55X8-025/D55X8-057，库位分件由 export_d55_slots.py 单独导出）不并入场景静态件
+    for slot_root_name in ("D55X8_1", "D55X8_2"):
+        slot_root = next((o for o in doc.Objects if o.Name == slot_root_name), None)
+        if slot_root is not None:
+            robot_roots.append(slot_root)
     excluded = collect_excluded_tree(robot_roots)
     print(f"排除对象（机器人模块子树/底座/散件）：{len(excluded)}")
 

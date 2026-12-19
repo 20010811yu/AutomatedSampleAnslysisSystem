@@ -73,12 +73,23 @@ public partial class Robot3DViewport
             return;
         }
 
-        // 加载完成立即应用当前关节角（VM 可能在加载期间已推进动画）
+        // 加载完成立即应用当前关节角与库位状态（VM 可能在加载期间已推进动画/刷新档案）
         ApplyJointAngles(vm.JointAngles);
+        ApplySlotStates(vm.SlotStates);
     }
 
     /// <summary>场景（相机/标记/机器人模型）是否已构建完成（幂等加载守卫）。</summary>
     private bool _sceneReady;
+
+    /// <summary>货架库位分件（D55X8 子结构；code → 模型与容器视觉，可见性/材质按样品状态切换）。
+    /// Visual3D 无 Visibility 属性：空位=从场景容器摘除，有样=挂回。</summary>
+    private readonly List<(string Code, GeometryModel3D Model, ModelVisual3D Visual)> _slotParts = new();
+
+    /// <summary>库位分件的挂载容器（LoadSlotPartsAsync 赋值；空位摘除/有样挂回操作目标）。</summary>
+    private ModelVisual3D? _slotContainer;
+
+    /// <summary>库位状态材质缓存（同状态复用同一 DiffuseMaterial，避免每次刷新分配）。</summary>
+    private readonly Dictionary<string, DiffuseMaterial> _slotStateMaterials = new();
 
     /// <summary>机器人整体摆放位姿（rig.json basePlacement；来自 CAD 底座 COMPOUND404 全局 Placement）。</summary>
     private BasePlacement? _basePlacement;
@@ -197,6 +208,10 @@ public partial class Robot3DViewport
 
             // 机器人整体摆放位姿（rig.json basePlacement，来自 CAD 底座 COMPOUND404 全局 Placement）：
             // 先绕基座原点 Z 旋转对齐朝向，再平移到底座位置；缺省时与现状一致（原点、无旋转）
+            // 货架库位分件（D55X8 子结构）与机器人同一容器（共用 basePlacement 变换）
+            var sceneContent = new ModelVisual3D();
+            sceneContent.Children.Add(robotRoot);
+            await LoadSlotPartsAsync(assetsDir, sceneContent);
             if (_basePlacement is not null)
             {
                 var placement = new Transform3DGroup();
@@ -205,12 +220,12 @@ public partial class Robot3DViewport
                 placement.Children.Add(new TranslateTransform3D(
                     _basePlacement.Pos.X, _basePlacement.Pos.Y, _basePlacement.Pos.Z));
                 var wrapper = new ModelVisual3D { Transform = placement };
-                wrapper.Children.Add(robotRoot); // Visual3D 容器嵌套（Content 只接受 Model3D）
+                wrapper.Children.Add(sceneContent); // Visual3D 容器嵌套（Content 只接受 Model3D）
                 RobotRoot.Children.Add(wrapper);
             }
             else
             {
-                RobotRoot.Children.Add(robotRoot);
+                RobotRoot.Children.Add(sceneContent);
             }
 
             LoadingHint.Visibility = Visibility.Collapsed;
@@ -245,12 +260,21 @@ public partial class Robot3DViewport
         return null;
     }
 
-    /// <summary>VM 关节角变化 → 应用到关节链（每帧 6 次角度赋值，代价可忽略）。</summary>
+    /// <summary>VM 关节角/库位状态变化 → 应用到场景（每帧 6 次角度赋值，代价可忽略）。</summary>
     private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (sender is RobotAnimationViewModel vm && e.PropertyName == nameof(RobotAnimationViewModel.JointAngles))
+        if (sender is not RobotAnimationViewModel vm)
+        {
+            return;
+        }
+
+        if (e.PropertyName == nameof(RobotAnimationViewModel.JointAngles))
         {
             ApplyJointAngles(vm.JointAngles);
+        }
+        else if (e.PropertyName == nameof(RobotAnimationViewModel.SlotStates))
+        {
+            ApplySlotStates(vm.SlotStates);
         }
     }
 
@@ -261,6 +285,122 @@ public partial class Robot3DViewport
         {
             node.Rotation.Angle = angles[i];
         }
+    }
+
+    // ==================== 货架库位分件（slots.json + 子结构 STL；状态着色/空位隐藏） ====================
+
+    /// <summary>异步加载货架库位分件（slots.json 映射 + 逐子结构 STL；I/O 与解析在后台线程）。
+    /// 分件挂到场景静态容器（与机器人共用 basePlacement 变换），初始隐藏（等首次 SlotStates 应用）。</summary>
+    private async Task LoadSlotPartsAsync(string assetsDir, ModelVisual3D container)
+    {
+        var manifestPath = Path.Combine(assetsDir, "scene", "slots", "slots.json");
+        if (!File.Exists(manifestPath))
+        {
+            return;
+        }
+
+        // 后台线程：解析清单 + 逐件读取 STL（冻结几何解除线程亲和）
+        var loaded = await Task.Run(() =>
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(manifestPath));
+            var result = new List<(string Code, MeshGeometry3D Mesh)>();
+            var missing = new List<string>();
+            foreach (var slot in doc.RootElement.GetProperty("slots").EnumerateArray())
+            {
+                var code = slot.GetProperty("positionCode").GetString() ?? string.Empty;
+                var file = slot.GetProperty("file").GetString() ?? string.Empty;
+                var path = Path.Combine(assetsDir, "scene", file);
+                if (!File.Exists(path))
+                {
+                    missing.Add(file);
+                    continue;
+                }
+
+                var reader = new StLReader();
+                var group = reader.Read(path);
+                if (group?.Children.Count == 1 &&
+                    group.Children[0] is GeometryModel3D { Geometry: MeshGeometry3D mesh })
+                {
+                    mesh.Freeze();
+                    result.Add((code, mesh));
+                }
+                else
+                {
+                    missing.Add(file + " (parse)");
+                }
+            }
+
+            if (missing.Count > 0)
+            {
+                File.AppendAllText(Path.Combine(Path.GetTempPath(), "robot3d_debug.log"),
+                    $"{DateTime.Now:HH:mm:ss.fff} slots missing/parse-fail: {string.Join(",", missing.Take(10))} (共{missing.Count})\n");
+            }
+
+            return result;
+        });
+
+        // UI 线程：组装分件模型（初始不挂载=隐藏；材质在首次 ApplySlotStates 时按状态赋予）
+        _slotContainer = container;
+        foreach (var (code, mesh) in loaded)
+        {
+            var model = new GeometryModel3D { Geometry = mesh, Material = new DiffuseMaterial() };
+            var visual = new ModelVisual3D { Content = model };
+            _slotParts.Add((code, model, visual));
+        }
+    }
+
+    /// <summary>应用货架库位状态（UI 线程）：有样=挂回容器并按状态着色（可用绿/需测高黄/禁用过薄红），空位=摘除隐藏。</summary>
+    private void ApplySlotStates(Dictionary<string, string> states)
+    {
+        var container = _slotContainer;
+        if (container is null)
+        {
+            return;
+        }
+
+        foreach (var (code, model, visual) in _slotParts)
+        {
+            if (states.TryGetValue(code, out var state))
+            {
+                if (!container.Children.Contains(visual))
+                {
+                    container.Children.Add(visual);
+                }
+
+                model.Material = MaterialForSlotState(state);
+            }
+            else
+            {
+                container.Children.Remove(visual);
+            }
+        }
+
+        var shown = _slotParts.Count(p => states.ContainsKey(p.Code));
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "robot3d_debug.log"),
+            $"{DateTime.Now:HH:mm:ss.fff} slots: parts={_slotParts.Count} shown={shown} hidden={_slotParts.Count - shown} states={string.Join(",", states.Take(8).Select(kv => kv.Key + ":" + kv.Value))}\n");
+    }
+
+    /// <summary>库位状态 → 材质（只取主题资源键，后台组装线程取自 App 级字典；同状态缓存复用）。
+    /// 可用=绿（Status.Running）/ 需测高=黄（Status.Warning）/ 禁用·过薄·人工禁用=红（Status.Failed）。</summary>
+    private DiffuseMaterial MaterialForSlotState(string state)
+    {
+        var key = state switch
+        {
+            RackSlotItem.StateNormal => "Brush.Status.Running",
+            RackSlotItem.StateNeedMeasure => "Brush.Status.Warning",
+            _ => "Brush.Status.Failed",
+        };
+        if (_slotStateMaterials.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+
+        var material = new DiffuseMaterial
+        {
+            Brush = System.Windows.Application.Current.TryFindResource(key) as Brush ?? Brushes.Gray,
+        };
+        _slotStateMaterials[key] = material;
+        return material;
     }
 
     // ==================== rig.json 解析与 STL 加载（后台线程） ====================
@@ -376,10 +516,12 @@ public partial class Robot3DViewport
     }
 
     /// <summary>分件材质刷（只取主题资源键，禁止硬编码——开发规范 UI 规则 7；后台线程取自 App 级字典）。
-    /// CAD 场景静态件（scene_static / dabiao 打标机）→ 场景灰；link6/腕部 → 主色蓝；基座/其余 → 机身灰。</summary>
+    /// fenxi02（分析工位 fenxishebei-02-00 聚合分件）→ 浅灰；CAD 场景静态件（scene_static / dabiao 打标机）→ 场景灰；
+    /// link6/腕部 → 主色蓝；基座/其余 → 机身灰。</summary>
     private static Brush MaterialBrushFor(string file)
     {
-        var key = file.Contains("scene_static", StringComparison.OrdinalIgnoreCase) || file.Contains("dabiao", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Scene"
+        var key = file.Contains("fenxi02", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.LightGray"
+            : file.Contains("scene_static", StringComparison.OrdinalIgnoreCase) || file.Contains("dabiao", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Scene"
             : file.Contains("link6", StringComparison.OrdinalIgnoreCase) || file.StartsWith("wrist", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Wrist"
             : file.Contains("base", StringComparison.OrdinalIgnoreCase) || file.StartsWith("base", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Base"
             : "Brush.Robot.Body";
