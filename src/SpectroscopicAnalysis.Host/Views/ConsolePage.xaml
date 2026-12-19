@@ -236,20 +236,20 @@
                                                                 <Style.Triggers>
                                                                     <!-- 库位状态着色：蓝=可用 / 黄=需测高 / 红=过薄禁用 / 橙=人工禁用 / 灰=空位 -->
                                                                     <DataTrigger Binding="{Binding SlotState}" Value="Normal">
-                                                                        <Setter Property="Background" Value="{DynamicResource Brush.Badge.Info.Bg}" />
-                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Badge.Info.Bg}" />
+                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.Info.Bg}" />
+                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.Info.Bg}" />
                                                                     </DataTrigger>
                                                                     <DataTrigger Binding="{Binding SlotState}" Value="NeedMeasure">
-                                                                        <Setter Property="Background" Value="{DynamicResource Brush.Badge.Warning.Bg}" />
-                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Badge.Warning.Bg}" />
+                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.Warning.Bg}" />
+                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.Warning.Bg}" />
                                                                     </DataTrigger>
                                                                     <DataTrigger Binding="{Binding SlotState}" Value="Disabled">
-                                                                        <Setter Property="Background" Value="{DynamicResource Brush.Badge.Failed.Bg}" />
-                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Badge.Failed.Bg}" />
+                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.Failed.Bg}" />
+                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.Failed.Bg}" />
                                                                     </DataTrigger>
                                                                     <DataTrigger Binding="{Binding SlotState}" Value="ManualDisabled">
-                                                                        <Setter Property="Background" Value="{DynamicResource Brush.Badge.ManualDisabled.Bg}" />
-                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Badge.ManualDisabled.Bg}" />
+                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.ManualDisabled.Bg}" />
+                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.ManualDisabled.Bg}" />
                                                                     </DataTrigger>
                                                                 </Style.Triggers>
                                                             </Style>
@@ -304,19 +304,19 @@
                             </Style>
                         </StackPanel.Resources>
                         <StackPanel Style="{StaticResource LegendItem}">
-                            <Border Style="{StaticResource LegendSwatch}" Background="{DynamicResource Brush.Badge.Info.Bg}" />
+                            <Border Style="{StaticResource LegendSwatch}" Background="{DynamicResource Brush.RackSlot.Info.Bg}" />
                             <TextBlock Text="可用" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
                         </StackPanel>
                         <StackPanel Style="{StaticResource LegendItem}">
-                            <Border Style="{StaticResource LegendSwatch}" Background="{DynamicResource Brush.Badge.Warning.Bg}" />
+                            <Border Style="{StaticResource LegendSwatch}" Background="{DynamicResource Brush.RackSlot.Warning.Bg}" />
                             <TextBlock Text="需测高" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
                         </StackPanel>
                         <StackPanel Style="{StaticResource LegendItem}">
-                            <Border Style="{StaticResource LegendSwatch}" Background="{DynamicResource Brush.Badge.Failed.Bg}" />
+                            <Border Style="{StaticResource LegendSwatch}" Background="{DynamicResource Brush.RackSlot.Failed.Bg}" />
                             <TextBlock Text="过薄" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
                         </StackPanel>
                         <StackPanel Style="{StaticResource LegendItem}">
-                            <Border Style="{StaticResource LegendSwatch}" Background="{DynamicResource Brush.Badge.ManualDisabled.Bg}" />
+                            <Border Style="{StaticResource LegendSwatch}" Background="{DynamicResource Brush.RackSlot.ManualDisabled.Bg}" />
                             <TextBlock Text="人工禁用" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
                         </StackPanel>
                         <StackPanel Style="{StaticResource LegendItem}">
@@ -364,20 +364,20 @@
                                                                 <Style.Triggers>
                                                                     <!-- 库位状态着色：蓝=可用 / 黄=需测高 / 红=过薄禁用 / 橙=人工禁用 / 灰=空位（与货架A 同语义） -->
                                                                     <DataTrigger Binding="{Binding SlotState}" Value="Normal">
-                                                                        <Setter Property="Background" Value="{DynamicResource Brush.Badge.Info.Bg}" />
-                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Badge.Info.Bg}" />
+                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.Info.Bg}" />
+                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.Info.Bg}" />
                                                                     </DataTrigger>
                                                                     <DataTrigger Binding="{Binding SlotState}" Value="NeedMeasure">
-                                                                        <Setter Property="Background" Value="{DynamicResource Brush.Badge.Warning.Bg}" />
-                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Badge.Warning.Bg}" />
+                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.Warning.Bg}" />
+                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.Warning.Bg}" />
                                                                     </DataTrigger>
                                                                     <DataTrigger Binding="{Binding SlotState}" Value="Disabled">
-                                                                        <Setter Property="Background" Value="{DynamicResource Brush.Badge.Failed.Bg}" />
-                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Badge.Failed.Bg}" />
+                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.Failed.Bg}" />
+                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.Failed.Bg}" />
                                                                     </DataTrigger>
                                                                     <DataTrigger Binding="{Binding SlotState}" Value="ManualDisabled">
-                                                                        <Setter Property="Background" Value="{DynamicResource Brush.Badge.ManualDisabled.Bg}" />
-                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Badge.ManualDisabled.Bg}" />
+                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.ManualDisabled.Bg}" />
+                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.ManualDisabled.Bg}" />
                                                                     </DataTrigger>
                                                                 </Style.Triggers>
                                                             </Style>
@@ -432,19 +432,19 @@
                             </Style>
                         </StackPanel.Resources>
                         <StackPanel Style="{StaticResource ProdLegendItem}">
-                            <Border Style="{StaticResource ProdLegendSwatch}" Background="{DynamicResource Brush.Badge.Info.Bg}" />
+                            <Border Style="{StaticResource ProdLegendSwatch}" Background="{DynamicResource Brush.RackSlot.Info.Bg}" />
                             <TextBlock Text="可用" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
                         </StackPanel>
                         <StackPanel Style="{StaticResource ProdLegendItem}">
-                            <Border Style="{StaticResource ProdLegendSwatch}" Background="{DynamicResource Brush.Badge.Warning.Bg}" />
+                            <Border Style="{StaticResource ProdLegendSwatch}" Background="{DynamicResource Brush.RackSlot.Warning.Bg}" />
                             <TextBlock Text="需测高" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
                         </StackPanel>
                         <StackPanel Style="{StaticResource ProdLegendItem}">
-                            <Border Style="{StaticResource ProdLegendSwatch}" Background="{DynamicResource Brush.Badge.Failed.Bg}" />
+                            <Border Style="{StaticResource ProdLegendSwatch}" Background="{DynamicResource Brush.RackSlot.Failed.Bg}" />
                             <TextBlock Text="过薄" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
                         </StackPanel>
                         <StackPanel Style="{StaticResource ProdLegendItem}">
-                            <Border Style="{StaticResource ProdLegendSwatch}" Background="{DynamicResource Brush.Badge.ManualDisabled.Bg}" />
+                            <Border Style="{StaticResource ProdLegendSwatch}" Background="{DynamicResource Brush.RackSlot.ManualDisabled.Bg}" />
                             <TextBlock Text="人工禁用" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
                         </StackPanel>
                         <StackPanel Style="{StaticResource ProdLegendItem}">

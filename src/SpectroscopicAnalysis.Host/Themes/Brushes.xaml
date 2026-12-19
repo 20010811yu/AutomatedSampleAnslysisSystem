@@ -41,6 +41,12 @@
     <SolidColorBrush x:Key="Brush.Badge.ManualDisabled.Bg" Color="{StaticResource Color.Badge.ManualDisabled.Bg}" />
     <SolidColorBrush x:Key="Brush.Badge.ManualDisabled.Fg" Color="{StaticResource Color.Badge.ManualDisabled.Fg}" />
 
+    <!-- 货架示意图库位专用（加深版；与 Colors.xaml RackSlot 段对应） -->
+    <SolidColorBrush x:Key="Brush.RackSlot.Normal.Bg" Color="{StaticResource Color.RackSlot.Normal.Bg}" />
+    <SolidColorBrush x:Key="Brush.RackSlot.NeedMeasure.Bg" Color="{StaticResource Color.RackSlot.NeedMeasure.Bg}" />
+    <SolidColorBrush x:Key="Brush.RackSlot.Disabled.Bg" Color="{StaticResource Color.RackSlot.Disabled.Bg}" />
+    <SolidColorBrush x:Key="Brush.RackSlot.ManualDisabled.Bg" Color="{StaticResource Color.RackSlot.ManualDisabled.Bg}" />
+
     <!-- 机器人三维材质（外观层次，非状态语义） -->
     <SolidColorBrush x:Key="Brush.Robot.Base" Color="{StaticResource Color.Robot.Base}" />
     <SolidColorBrush x:Key="Brush.Robot.Body" Color="{StaticResource Color.Robot.Body}" />
