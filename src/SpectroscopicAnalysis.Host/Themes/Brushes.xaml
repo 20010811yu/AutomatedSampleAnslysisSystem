@@ -43,8 +43,10 @@
 
     <!-- 货架示意图库位专用（加深版；与 Colors.xaml RackSlot 段对应） -->
     <SolidColorBrush x:Key="Brush.RackSlot.Info.Bg" Color="{StaticResource Color.RackSlot.Info.Bg}" />
+    <SolidColorBrush x:Key="Brush.RackSlot.Info.Fg" Color="{StaticResource Color.RackSlot.Info.Fg}" />
     <SolidColorBrush x:Key="Brush.RackSlot.Warning.Bg" Color="{StaticResource Color.RackSlot.Warning.Bg}" />
     <SolidColorBrush x:Key="Brush.RackSlot.Failed.Bg" Color="{StaticResource Color.RackSlot.Failed.Bg}" />
+    <SolidColorBrush x:Key="Brush.RackSlot.Failed.Fg" Color="{StaticResource Color.RackSlot.Failed.Fg}" />
     <SolidColorBrush x:Key="Brush.RackSlot.ManualDisabled.Bg" Color="{StaticResource Color.RackSlot.ManualDisabled.Bg}" />
 
     <!-- 机器人三维材质（外观层次，非状态语义） -->

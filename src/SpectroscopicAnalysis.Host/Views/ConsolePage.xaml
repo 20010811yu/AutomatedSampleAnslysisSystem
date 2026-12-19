@@ -260,13 +260,13 @@
                                                                     <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}" />
                                                                     <Style.Triggers>
                                                                         <DataTrigger Binding="{Binding SlotState}" Value="Normal">
-                                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Badge.Info.Fg}" />
+                                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.RackSlot.Info.Fg}" />
                                                                         </DataTrigger>
                                                                         <DataTrigger Binding="{Binding SlotState}" Value="NeedMeasure">
                                                                             <Setter Property="Foreground" Value="{DynamicResource Brush.Badge.Warning.Fg}" />
                                                                         </DataTrigger>
                                                                         <DataTrigger Binding="{Binding SlotState}" Value="Disabled">
-                                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Badge.Failed.Fg}" />
+                                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.RackSlot.Failed.Fg}" />
                                                                         </DataTrigger>
                                                                         <DataTrigger Binding="{Binding SlotState}" Value="ManualDisabled">
                                                                             <Setter Property="Foreground" Value="{DynamicResource Brush.Badge.ManualDisabled.Fg}" />
@@ -388,13 +388,13 @@
                                                                     <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}" />
                                                                         <Style.Triggers>
                                                                             <DataTrigger Binding="{Binding SlotState}" Value="Normal">
-                                                                                <Setter Property="Foreground" Value="{DynamicResource Brush.Badge.Info.Fg}" />
+                                                                                <Setter Property="Foreground" Value="{DynamicResource Brush.RackSlot.Info.Fg}" />
                                                                             </DataTrigger>
                                                                             <DataTrigger Binding="{Binding SlotState}" Value="NeedMeasure">
                                                                                 <Setter Property="Foreground" Value="{DynamicResource Brush.Badge.Warning.Fg}" />
                                                                             </DataTrigger>
                                                                             <DataTrigger Binding="{Binding SlotState}" Value="Disabled">
-                                                                                <Setter Property="Foreground" Value="{DynamicResource Brush.Badge.Failed.Fg}" />
+                                                                                <Setter Property="Foreground" Value="{DynamicResource Brush.RackSlot.Failed.Fg}" />
                                                                             </DataTrigger>
                                                                             <DataTrigger Binding="{Binding SlotState}" Value="ManualDisabled">
                                                                                 <Setter Property="Foreground" Value="{DynamicResource Brush.Badge.ManualDisabled.Fg}" />
