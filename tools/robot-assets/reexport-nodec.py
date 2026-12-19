@@ -28,12 +28,13 @@ def is_excluded(obj):
     return any(k in name for k in EXCLUDE_NAME_KEYWORDS)
 
 def collect_excluded_tree(roots):
+    """排除根 + Group 向下递归子树（只走容器包含关系，不沿依赖链扩散）。"""
     seen = set(); stack = list(roots); out = set()
     while stack:
         cur = stack.pop()
         if cur.Name in seen: continue
         seen.add(cur.Name); out.add(cur.Name)
-        stack.extend(cur.InList)
+        stack.extend(getattr(cur, "Group", None) or [])
     return out
 
 def is_junk(o):
@@ -45,11 +46,12 @@ def is_junk(o):
     bb = s.BoundBox
     return any(x > 1e6 for x in (bb.XLength, bb.YLength, bb.ZLength))
 
-def iter_shapes(o):
-    if hasattr(o, "Shape") and not o.Shape.isNull():
+def iter_shapes(o, excluded):
+    if hasattr(o, "Shape") and not o.Shape.isNull() and not getattr(o, "Group", None):
         s = o.Shape.copy(); s.Placement = o.getGlobalPlacement(); yield s; return
-    for c in getattr(o, "Group", []) or []:
-        yield from iter_shapes(c)
+    for c in getattr(o, "Group", None) or []:
+        if c.Name in excluded: continue  # 被排除的子树（机器人）：跳过
+        yield from iter_shapes(c, excluded)
 
 out_dir = sys.argv[sys.argv.index("--")+2]
 doc = FreeCAD.openDocument(sys.argv[sys.argv.index("--")+1])
@@ -66,7 +68,7 @@ scene_objs = [o for o in doc.Objects if o.Name not in excluded and (base_obj is 
 merged = Mesh.Mesh(); tri = 0
 for o in scene_objs:
     try:
-        for shape in iter_shapes(o):
+        for shape in iter_shapes(o, excluded):
             m = MeshPart.meshFromShape(Shape=shape, LinearDeflection=LINEAR_DEFLECTION, AngularDeflection=ANGULAR_DEFLECTION, Relative=False)
             if m.CountFacets == 0: continue
             merged.addMesh(m); tri += m.CountFacets

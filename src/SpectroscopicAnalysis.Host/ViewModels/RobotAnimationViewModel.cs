@@ -15,8 +15,9 @@ namespace SpectroscopicAnalysis.Host.ViewModels;
 /// </summary>
 public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLifecycle
 {
-    /// <summary>动画推进周期（秒）：40ms ≈ 25fps，动画平滑且 CPU 开销极低。</summary>
-    private static readonly TimeSpan TickInterval = TimeSpan.FromMilliseconds(40);
+    /// <summary>动画推进周期（毫秒）：80ms ≈ 12.5fps——工业监控视觉足够平滑，
+    /// 且关节角变化频率减半直接降低 WPF 3D 全场景重绘率（GPU 负载的主要驱动）。</summary>
+    private static readonly TimeSpan TickInterval = TimeSpan.FromMilliseconds(80);
 
     /// <summary>插值时长下限/上限（秒）：按最大轴角增量以 90°/s×速度百分比 折算后夹在此区间。</summary>
     private const double MinDurationSeconds = 0.5;

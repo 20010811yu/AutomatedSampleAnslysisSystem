@@ -27,7 +27,7 @@ SCENE_MIN = (-5000, -5000, -1000)
 SCENE_MAX = (5000, 5000, 4000)
 JUNK_TYPE_KEYWORDS = ("origin", "plane", "line", "point", "axis", "datum")
 
-EXCLUDE_NAME_KEYWORDS = ("fenxishebei-01-00", "fenxishebei_01_00", "irb1200", "irc5",
+EXCLUDE_NAME_KEYWORDS = ("fenxishebei-01", "fenxishebei_01", "irb1200", "irc5",
     "scanner+lens", "e-elgps40", "solid005", "fenxishebei-01-02",
     "fenxishebei-04-001", "fenxishebei-04-04", "fenxishebei-04-05")
 BASE_LABEL = "COMPOUND404"
@@ -42,17 +42,25 @@ def is_excluded(obj):
 
 
 def collect_excluded_tree(excluded_roots):
-    """排除对象 + 其层级子对象（经 InList 递归引用）。"""
+    """排除根 + 其「容器包含」层级的子对象（Group 向下递归）。
+
+    只向下遍历容器包含关系，不走通用依赖链（OutList 沿 BRep 依赖级联扩散会错误排除整个文档）、
+    不向上走引用（会级联到同容器的场景设备）。
+    """
     seen = set()
     stack = list(excluded_roots)
     excluded = set()
+
+    def group_children(o):
+        return getattr(o, "Group", None) or []
+
     while stack:
         cur = stack.pop()
         if cur.Name in seen:
             continue
         seen.add(cur.Name)
         excluded.add(cur.Name)
-        for o in cur.InList:
+        for o in group_children(cur):
             if o.Name not in seen:
                 stack.append(o)
     return excluded
@@ -76,15 +84,24 @@ def is_junk(obj):
     return False
 
 
-def iter_shapes(o):
-    """对象的几何：优先自身 Shape；App::Part 容器则递归其子对象（应用全局 Placement）。"""
+def iter_shapes(o, excluded):
+    """对象的几何。
+
+    Group 容器（如顶层装配 fenxishebei_00_00）即使有聚合 Shape 也必须递归子对象——
+    否则被排除的机器人几何会随聚合 Shape 混入场景；跳过 excluded 中的子对象。
+    递归到叶子（无 Group）时取自身 Shape（应用全局 Placement）。
+    """
+    group = getattr(o, "Group", None) or []
+    if group:
+        for c in group:
+            if c.Name in excluded:
+                continue  # 被排除的子树（机器人等）：不输出其几何
+            yield from iter_shapes(c, excluded)
+        return
     if hasattr(o, "Shape") and not o.Shape.isNull():
         s = o.Shape.copy()
         s.Placement = o.getGlobalPlacement()
         yield s
-        return
-    for c in getattr(o, "Group", []) or []:
-        yield from iter_shapes(c)
 
 
 def main():
@@ -95,10 +112,24 @@ def main():
 
     doc = FreeCAD.openDocument(fcstd_path)
 
-    # ---- 排除集：机器人拷贝 + 机器人模块对象 ----
-    excluded_roots = [o for o in doc.Objects if is_excluded(o)]
-    excluded = collect_excluded_tree(excluded_roots)
-    print(f"排除对象（机器人拷贝/模块）：{len(excluded)}")
+    # ---- 排除集：机器人模块子树（IRB1200_5-90_IRC5_Standard_rev0 容器及其 Group 子树）、
+    #      IRB 命名散件（Link/Base 实体与装饰）、COMPOUND404 及其子树 ----
+    # 注意：fenxishebei_01_00 是总装配容器（机器人模块与场景设备都在其 Group 下），
+    # 不可整体排除——只排除其中的机器人模块子树，保留场景设备。
+    robot_roots = []
+    for o in doc.Objects:
+        name_u = (o.Name + " " + o.Label).upper()
+        if "IRB1200" not in name_u or "IRC5" not in name_u:
+            continue
+        if o.TypeId == "App::Part" and "STANDARD" in name_u:
+            robot_roots.append(o)  # 机器人模块容器（向下 Group 递归覆盖全部 Link）
+        elif "LINK" in name_u or "BASE" in name_u:
+            robot_roots.append(o)  # 模块外的 Link/Base 散件
+    base_obj = next((o for o in doc.Objects if o.Label.upper() == BASE_LABEL), None)
+    if base_obj is not None:
+        robot_roots.append(base_obj)
+    excluded = collect_excluded_tree(robot_roots)
+    print(f"排除对象（机器人模块子树/底座/散件）：{len(excluded)}")
 
     # ---- COMPOUND404 机器人底座位置记录 ----
     base_obj = next((o for o in doc.Objects if o.Label.upper() == BASE_LABEL), None)
@@ -115,10 +146,10 @@ def main():
     else:
         print(f"!! 未找到 {BASE_LABEL}")
 
-    # ---- 分类：COMPOUND404 不导出几何；其余非排除对象进场景 ----
+    # ---- 分类：COMPOUND404 不导出几何；机器人名称排除 + 排除树内的对象都跳过；其余进场景 ----
     scene_objs = []
     for o in doc.Objects:
-        if o.Name in excluded:
+        if o.Name in excluded or is_excluded(o):
             continue
         if base_obj is not None and o.Name == base_obj.Name:
             continue  # 底座由程序机器人模型替代
@@ -168,7 +199,7 @@ def main():
     tri = 0
     for o in scene_objs:
         try:
-            for shape in iter_shapes(o):
+            for shape in iter_shapes(o, excluded):
                 m = MeshPart.meshFromShape(Shape=shape, LinearDeflection=LINEAR_DEFLECTION,
                                            AngularDeflection=ANGULAR_DEFLECTION, Relative=False)
                 if m.CountFacets == 0:

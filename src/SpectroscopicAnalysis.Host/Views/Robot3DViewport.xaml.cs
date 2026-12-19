@@ -354,11 +354,12 @@ public partial class Robot3DViewport
                 Brush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xEE, 0xEE, 0xEE)),
                 SpecularPower = 40,
             });
+            // 所有 STL 均为封闭实体（CAD 实体导出），背面不可见——不设 BackMaterial，
+            // 避免 WPF 3D 双面着色使逐三角形开销翻倍（动画期间 GPU 利用率的主要来源之一）
             var model = new GeometryModel3D
             {
                 Geometry = mesh,
                 Material = body,
-                BackMaterial = body,
             };
             result.Add((model, joint));
         }
