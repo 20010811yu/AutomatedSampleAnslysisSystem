@@ -209,14 +209,14 @@ public sealed class ConsoleViewModelTests
         Assert.Equal(25, vm.RackTotalCount);
 
         // 货架B：本用例无 B 编号占用，示意恒为空位（卡片保留展示，规格 8×4）
-        Assert.Equal(8, vm.ProductionRows.Count);
-        Assert.All(vm.ProductionRows, r => Assert.Equal(4, r.Slots.Count));
-        Assert.All(vm.ProductionRows.SelectMany(r => r.Slots),
+        Assert.Equal(8, vm.RackBRows.Count);
+        Assert.All(vm.RackBRows, r => Assert.Equal(4, r.Slots.Count));
+        Assert.All(vm.RackBRows.SelectMany(r => r.Slots),
             s => Assert.Equal(RackSlotItem.StateEmpty, s.SlotState));
-        Assert.Equal("B03", vm.ProductionRows[0].Slots[2].PositionCode);   // 编号示意仍在
+        Assert.Equal("B03", vm.RackBRows[0].Slots[2].PositionCode);   // 编号示意仍在
 
-        Assert.Equal(0, vm.ProdOccupiedCount);
-        Assert.Equal(0, vm.ProdOutOfRangeCount);
+        Assert.Equal(0, vm.RackBOccupiedCount);
+        Assert.Equal(0, vm.RackBOutOfRangeCount);
     }
 
     [Fact]
@@ -238,11 +238,11 @@ public sealed class ConsoleViewModelTests
         Assert.Equal(0, vm.RackOutOfRangeCount);
 
         // 货架B：B01 第1行第1格展示占用，其余空位
-        Assert.Equal(1, vm.ProdOccupiedCount);
-        Assert.Equal(RackSlotItem.StateNormal, vm.ProductionRows[0].Slots[0].SlotState);
-        Assert.True(vm.ProductionRows[0].Slots[0].IsOccupied);
-        Assert.Equal("TS-201", vm.ProductionRows[0].Slots[0].SampleIdText);
-        Assert.Equal(0, vm.ProdOutOfRangeCount);
+        Assert.Equal(1, vm.RackBOccupiedCount);
+        Assert.Equal(RackSlotItem.StateNormal, vm.RackBRows[0].Slots[0].SlotState);
+        Assert.True(vm.RackBRows[0].Slots[0].IsOccupied);
+        Assert.Equal("TS-201", vm.RackBRows[0].Slots[0].SampleIdText);
+        Assert.Equal(0, vm.RackBOutOfRangeCount);
     }
 
     [Fact]

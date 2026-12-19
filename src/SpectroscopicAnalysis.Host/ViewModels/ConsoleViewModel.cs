@@ -13,7 +13,7 @@ namespace SpectroscopicAnalysis.Host.ViewModels;
 
 /// <summary>
 /// 主控台 ViewModel：报警面板 + 全流程运行日志 + 货架示意 + 激光打标面板（只读）+ GNR 光谱仪（静态占位）。
-/// 数据源：ErrorCollector 内存报警表 / SystemLogCollector 全流程日志 / SCT+生产样档案架位；
+/// 数据源：ErrorCollector 内存报警表 / SystemLogCollector 全流程日志 / SCT 样档案架位（货架A+货架B）；
 /// 刷新走 30 秒 PeriodicTimer（模式同生产监控 KPI），I/O 在后台线程、结果经 IUiDispatcher 回 UI（开发规范第 4 节）。
 /// </summary>
 public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
@@ -27,10 +27,10 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
     private static readonly string[] RackRowLabels = { "1", "2", "3", "4", "5" };
 
     /// <summary>货架B 示意规格（8 行 × 4 列；行标识 1–8，架位码 B01–B32 行优先连续编号）。</summary>
-    public const int ProdRackRowsCount = 8;
-    public const int ProdRackColumnsCount = 4;
+    public const int RackBRowsCount = 8;
+    public const int RackBColumnsCount = 4;
     /// <summary>货架B 行标签（行首架位序号 1–8）。</summary>
-    private static readonly string[] ProdRackRowLabels = { "1", "2", "3", "4", "5", "6", "7", "8" };
+    private static readonly string[] RackBRowLabels = { "1", "2", "3", "4", "5", "6", "7", "8" };
 
     private readonly IErrorCollector _errors;
     private readonly ISystemLogCollector _systemLog;
@@ -249,7 +249,7 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
 
     // ==================== 货架示意（5×5） ====================
 
-    /// <summary>架位总数（示意范围内，SCT 与分析样货架同规格）。</summary>
+    /// <summary>货架A 架位总数（示意范围内）。</summary>
     public int RackTotalCount => RackRowsCount * RackColumnsCount;
 
     /// <summary>超出示意范围的架位占用数（如迁移前遗留的旧编号 C03 等）。</summary>
@@ -263,13 +263,13 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
 
     /// <summary>货架B 行（SCT 样在货架B 的占用；与货架A 分卡展示）。</summary>
     [ObservableProperty]
-    private ObservableCollection<RackRowItem> _productionRows = new();
+    private ObservableCollection<RackRowItem> _rackBRows = new();
 
     /// <summary>货架B 占用数（示意范围内）。</summary>
-    public int ProdOccupiedCount => ProductionRows.Sum(r => r.Slots.Count(s => s.IsOccupied));
+    public int RackBOccupiedCount => RackBRows.Sum(r => r.Slots.Count(s => s.IsOccupied));
 
-    /// <summary>分析样货架超出示意范围的架位占用数。</summary>
-    public int ProdOutOfRangeCount { get; private set; }
+    /// <summary>货架B 超出示意范围的架位占用数。</summary>
+    public int RackBOutOfRangeCount { get; private set; }
 
     /// <summary>刷新货架占用（档案查询在后台线程，避免 UI 卡顿；公开供测试确定性刷新）。
         /// SCT 样按架位码分流：A01–A25 画货架A，B01–B32 画货架B，其余旧编号计入货架A 范围外。</summary>
@@ -294,19 +294,19 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
         }
 
         var sctRows = BuildRackRows(rackAOccupancy, RackRowLabels, RackColumnsCount, (label, col) => $"A{((int.Parse(label) - 1) * RackColumnsCount + col):00}", out var sctOutOfRange);
-        var prodRows = BuildRackRows(rackBOccupancy, ProdRackRowLabels, ProdRackColumnsCount, (label, col) => $"B{((int.Parse(label) - 1) * ProdRackColumnsCount + col):00}", out var prodOutOfRange);
+        var rackBRows = BuildRackRows(rackBOccupancy, RackBRowLabels, RackBColumnsCount, (label, col) => $"B{((int.Parse(label) - 1) * RackBColumnsCount + col):00}", out var rackBOutOfRange);
 
         _ui.Invoke(() =>
         {
             RackRows = new ObservableCollection<RackRowItem>(sctRows);
             RackOutOfRangeCount = sctOutOfRange;
-            ProductionRows = new ObservableCollection<RackRowItem>(prodRows);
-            ProdOutOfRangeCount = prodOutOfRange;
+            RackBRows = new ObservableCollection<RackRowItem>(rackBRows);
+            RackBOutOfRangeCount = rackBOutOfRange;
             OnPropertyChanged(nameof(RackOccupiedCount));
             OnPropertyChanged(nameof(RackTotalCount));
             OnPropertyChanged(nameof(RackOutOfRangeCount));
-            OnPropertyChanged(nameof(ProdOccupiedCount));
-            OnPropertyChanged(nameof(ProdOutOfRangeCount));
+            OnPropertyChanged(nameof(RackBOccupiedCount));
+            OnPropertyChanged(nameof(RackBOutOfRangeCount));
         });
     }
 
