@@ -375,11 +375,6 @@ public partial class Robot3DViewport
             }
         }
 
-        var shown = _slotParts.Count(p => states.ContainsKey(p.Code));
-        File.AppendAllText(Path.Combine(Path.GetTempPath(), "robot3d_debug.log"),
-            $"{DateTime.Now:HH:mm:ss.fff} slots: parts={_slotParts.Count} shown={shown} hidden={_slotParts.Count - shown} states={string.Join(",", states.Take(8).Select(kv => kv.Key + ":" + kv.Value))}\n");
-    }
-
     /// <summary>库位状态 → 材质（只取主题资源键，后台组装线程取自 App 级字典；同状态缓存复用）。
     /// 可用=绿（Status.Running）/ 需测高=黄（Status.Warning）/ 禁用·过薄·人工禁用=红（Status.Failed）。</summary>
     private DiffuseMaterial MaterialForSlotState(string state)
