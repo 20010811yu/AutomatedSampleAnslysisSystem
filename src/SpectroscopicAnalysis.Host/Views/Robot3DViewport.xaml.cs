@@ -36,12 +36,13 @@ public partial class Robot3DViewport
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         // 相机（Z 轴向上；机器人前方 +X，从右前上方观察，可鼠标左键旋转/滚轮缩放）。
-        // 视线目标锁定机器人本体中心 (0,0,450)，距离按点位运动最大包络（半径 ~700mm、高 ~1100mm）外扩，
-        // 保证任意姿态下机器人完整居中显示、不出画
+        // 视线目标 (200,0,600)：兼顾机器人本体中心与打标机 (890,10,1050) 同框——主控台卡片为宽扁视口
+        // （aspect≈3，垂直半角仅 ~7-8°），目标锁定机器人中心时打标头恰好被裁出画面顶部（2026-12-19 修正）；
+        // 距离按点位运动最大包络（半径 ~700mm、高 ~1100mm）外扩，保证任意姿态下机器人完整显示
         Viewport.Camera = new PerspectiveCamera
         {
-            Position = new Point3D(-2600, -2500, 1800),
-            LookDirection = new Vector3D(2100, 2300, -1150),
+            Position = new Point3D(-3000, -3000, 2200),
+            LookDirection = new Vector3D(3200, 3000, -1600),
             UpDirection = new Vector3D(0, 0, 1),
             FieldOfView = 42,
             NearPlaneDistance = 10,
@@ -124,6 +125,11 @@ public partial class Robot3DViewport
                 $"{DateTime.Now:HH:mm:ss.fff} rig: joints={joints.Count} parts={partFiles.Count} base={basePlacement?.Pos.ToString() ?? "null"}\n");
             // STL 解析在后台线程（几何逐件冻结解除线程亲和）；材质为 UI 资源，须在 UI 线程组装
             var loadedGeometries = await Task.Run(() => LoadPartGeometries(assetsDir, partFiles));
+            foreach (var (mesh, file, _) in loadedGeometries)
+            {
+                File.AppendAllText(Path.Combine(Path.GetTempPath(), "robot3d_debug.log"),
+                    $"{DateTime.Now:HH:mm:ss.fff} part {file}: tris={mesh.TriangleIndices.Count / 3} bounds={mesh.Bounds}\n");
+            }
             var loadedModels = BuildPartModels(loadedGeometries);
 
             // ===== 构建嵌套关节链：J1 → J2 → … → J6（FK 由视觉树层级自然组合） =====
@@ -210,9 +216,11 @@ public partial class Robot3DViewport
             LoadingHint.Visibility = Visibility.Collapsed;
             return true;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             // 资产缺失/损坏不阻断主控台：保留加载提示为错误文案（模型动画降级为不可用）
+            File.AppendAllText(Path.Combine(Path.GetTempPath(), "robot3d_debug.log"),
+                $"{DateTime.Now:HH:mm:ss.fff} LOAD FAILED: {ex.GetType().Name}: {ex.Message}\n");
             LoadingHint.Text = "机器人模型加载失败（资产缺失）";
             return false;
         }
@@ -368,10 +376,10 @@ public partial class Robot3DViewport
     }
 
     /// <summary>分件材质刷（只取主题资源键，禁止硬编码——开发规范 UI 规则 7；后台线程取自 App 级字典）。
-    /// CAD 场景静态件（scene_static）→ 场景灰；link6/腕部 → 主色蓝；基座/其余 → 机身灰。</summary>
+    /// CAD 场景静态件（scene_static / dabiao 打标机）→ 场景灰；link6/腕部 → 主色蓝；基座/其余 → 机身灰。</summary>
     private static Brush MaterialBrushFor(string file)
     {
-        var key = file.Contains("scene_static", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Scene"
+        var key = file.Contains("scene_static", StringComparison.OrdinalIgnoreCase) || file.Contains("dabiao", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Scene"
             : file.Contains("link6", StringComparison.OrdinalIgnoreCase) || file.StartsWith("wrist", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Wrist"
             : file.Contains("base", StringComparison.OrdinalIgnoreCase) || file.StartsWith("base", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Base"
             : "Brush.Robot.Body";

@@ -1,6 +1,7 @@
 {
   "comment": "IRB1200-7/0.9 关节装配清单。所有坐标为装配位姿世界坐标，单位 mm，Z 轴向上。joint 表示带动该分件的最末端关节（渲染时按 J1→J6 顺序累积旋转）。J3 肘轴取臂身与前臂壳体贴合区质心 (20,0,880)——2026-12-16 修正：lower_arm 竖直主臂挂 J2（肩）、housing 水平前臂挂 J3（肘），修复任意姿态下腕部/前臂脱开；upper_arm 摆动罩壳挂 J1——仅随底座竖轴平面回转，始终贴合底座不产生倾角；J2 肩轴移至绿/橙贴合区质心 (0,0,400)——绕结合面旋转，任何姿态绿橙不脱离。",
   "units": "mm",
+  "removedParts": [],
   "basePlacement": {
     "comment": "机器人基座在场景中的摆放位姿（来自 1218.FCStd COMPOUND404 全局 Placement，2026-12-18）：整机绕基座原点 Z 旋转后平移至该位置",
     "position": [
@@ -99,6 +100,11 @@
   "parts": [
     {
       "file": "scene/scene_static.stl",
+      "joint": null
+    },
+    {
+      "comment": "打标机完整装配（dabiao.FCStd：GL-01 打标头融合体含伸出轴 + scanner+lens 组件[转接座 HousingSAPZ11A + JG+SL+1064 激光器 + 10mm 光束扩束镜片]，2026-12-19 补齐此前遗漏的 scanner+lens 部分；67060 面，1.5mm/0.35° 细分）。放置位置（场景坐标 mm）：全局包围盒 (841.9,-386.2,990.1)-(953.1,307.8,1121.5)（STL 即场景坐标，无需变换）",
+      "file": "scene/dabiao.stl",
       "joint": null
     },
     {
