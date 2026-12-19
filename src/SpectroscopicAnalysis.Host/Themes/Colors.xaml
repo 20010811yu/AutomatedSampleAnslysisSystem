@@ -42,9 +42,9 @@
 
     <!-- 货架示意图库位专用（主控台货架A/B 卡片；在 Badge 浅底基础上加深一档，空位沿用 Badge.Idle 不变；
          文字仍用 Badge.*.Fg，加深后对比度仍足） -->
-    <Color x:Key="Color.RackSlot.Normal.Bg">#93C5FD</Color>
-    <Color x:Key="Color.RackSlot.NeedMeasure.Bg">#FDE68A</Color>
-    <Color x:Key="Color.RackSlot.Disabled.Bg">#FCA5A5</Color>
+    <Color x:Key="Color.RackSlot.Info.Bg">#93C5FD</Color>
+    <Color x:Key="Color.RackSlot.Warning.Bg">#FDE68A</Color>
+    <Color x:Key="Color.RackSlot.Failed.Bg">#FCA5A5</Color>
     <Color x:Key="Color.RackSlot.ManualDisabled.Bg">#FB923C</Color>
 
     <!-- 机器人三维材质（主控台机器人监控卡；非状态语义仅外观层次：基座中灰 / 机身浅灰 / 腕部主色点缀） -->
