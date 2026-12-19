@@ -261,23 +261,26 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
     [ObservableProperty]
     private ObservableCollection<RackRowItem> _rackRows = new();
 
-    /// <summary>货架B 行（生产样；与货架A 分卡展示）。</summary>
+    /// <summary>货架B 行（SCT 样在货架B 的占用；与货架A 分卡展示）。</summary>
     [ObservableProperty]
     private ObservableCollection<RackRowItem> _productionRows = new();
 
-    /// <summary>分析样货架占用数（示意范围内）。</summary>
+    /// <summary>货架B 占用数（示意范围内）。</summary>
     public int ProdOccupiedCount => ProductionRows.Sum(r => r.Slots.Count(s => s.IsOccupied));
 
     /// <summary>分析样货架超出示意范围的架位占用数。</summary>
     public int ProdOutOfRangeCount { get; private set; }
 
     /// <summary>刷新货架占用（档案查询在后台线程，避免 UI 卡顿；公开供测试确定性刷新）。
-        /// 货架A 用 A01–A25，货架B 用 B01–B32，分卡展示互不混画、互不占用。</summary>
+        /// SCT 样按架位码分流：A01–A25 画货架A，B01–B32 画货架B，其余旧编号计入货架A 范围外。</summary>
     public void RefreshRack()
     {
-        // SCT 货架：SampleID → (样品号, 库位状态)。
+        // SCT 样占用：SampleID → (样品号, 库位状态)。
         // Status 优先：过薄禁用=红、需测高=黄，均不受人工停用影响；仅 Status 正常样人工停用才展示橙色。
-        var sctOccupancy = new Dictionary<string, (string SampleId, string State, string StateText)>();
+        var rackAOccupancy = new Dictionary<string, (string SampleId, string State, string StateText)>();
+        var rackBOccupancy = new Dictionary<string, (string SampleId, string State, string StateText)>();
+        var rackACodes = new HashSet<string>(SampleManager.RackDirectory.RackAPositions);
+        var rackBCodes = new HashSet<string>(SampleManager.RackDirectory.RackBPositions);
         foreach (var s in _samples.GetAll())
         {
             if (string.IsNullOrEmpty(s.RackPosition))
@@ -286,14 +289,12 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
             }
 
             var (state, text) = RackSlotItem.StateFor(s);
-            sctOccupancy.TryAdd(s.RackPosition, (s.SampleId, state, text));
+            var target = rackBCodes.Contains(s.RackPosition) ? rackBOccupancy : rackAOccupancy;
+            target.TryAdd(s.RackPosition, (s.SampleId, state, text));
         }
 
-        // 分析样货架：生产样不再绑定架位（Production_Sample 无货架列），示意恒为空位
-        var prodOccupancy = new Dictionary<string, (string SampleId, string State, string StateText)>();
-
-        var sctRows = BuildRackRows(sctOccupancy, RackRowLabels, RackColumnsCount, (label, col) => $"A{((int.Parse(label) - 1) * RackColumnsCount + col):00}", out var sctOutOfRange);
-        var prodRows = BuildRackRows(prodOccupancy, ProdRackRowLabels, ProdRackColumnsCount, (label, col) => $"B{((int.Parse(label) - 1) * ProdRackColumnsCount + col):00}", out var prodOutOfRange);
+        var sctRows = BuildRackRows(rackAOccupancy, RackRowLabels, RackColumnsCount, (label, col) => $"A{((int.Parse(label) - 1) * RackColumnsCount + col):00}", out var sctOutOfRange);
+        var prodRows = BuildRackRows(rackBOccupancy, ProdRackRowLabels, ProdRackColumnsCount, (label, col) => $"B{((int.Parse(label) - 1) * ProdRackColumnsCount + col):00}", out var prodOutOfRange);
 
         _ui.Invoke(() =>
         {
