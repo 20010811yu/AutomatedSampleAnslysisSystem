@@ -208,9 +208,9 @@ public sealed class ConsoleViewModelTests
         Assert.Equal(1, vm.RackOutOfRangeCount);                                 // B12 示意外
         Assert.Equal(25, vm.RackTotalCount);
 
-        // 分析样货架：生产样无架位，示意恒为空位（卡片保留展示）
-        Assert.Equal(5, vm.ProductionRows.Count);
-        Assert.All(vm.ProductionRows, r => Assert.Equal(5, r.Slots.Count));
+        // 分析样货架：生产样无架位，示意恒为空位（卡片保留展示，规格 8×4）
+        Assert.Equal(8, vm.ProductionRows.Count);
+        Assert.All(vm.ProductionRows, r => Assert.Equal(4, r.Slots.Count));
         Assert.All(vm.ProductionRows.SelectMany(r => r.Slots),
             s => Assert.Equal(RackSlotItem.StateEmpty, s.SlotState));
         Assert.Equal("P03", vm.ProductionRows[0].Slots[2].PositionCode);   // 编号示意仍在

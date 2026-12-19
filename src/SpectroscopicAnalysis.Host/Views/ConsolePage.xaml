@@ -97,7 +97,7 @@
                 </StackPanel>
             </Border>
 
-            <!-- 顶行四列：GNR 光谱仪(占位) | 激光打标面板 | SCT货架(5×5) | 分析样货架(5×5) -->
+            <!-- 顶行四列：GNR 光谱仪(占位) | 激光打标面板 | SCT货架(5×5) | 分析样货架(8×4) -->
             <Grid Margin="{DynamicResource Spacing.CardGap}">
                 <Grid.ColumnDefinitions>
                     <!-- 光谱仪列微收、货架列微放（保证 5 列架位号完整展示） -->
@@ -327,7 +327,7 @@
                     </Grid>
                 </Border>
 
-                <!-- 列3：分析样货架（生产样；独立编号 P01–P25，待分析=黄 / 已完成=绿 / 灰=空位） -->
+                <!-- 列3：分析样货架（生产样；独立编号 P01–P32，待分析=黄 / 已完成=绿 / 灰=空位） -->
                 <Border Grid.Column="3" Style="{StaticResource Card}" Margin="6,0,0,0">
                     <Grid>
                     <Grid.ColumnDefinitions>
@@ -338,7 +338,7 @@
                         <DockPanel Margin="0,0,0,8" LastChildFill="False">
                             <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Caption}" VerticalAlignment="Center"
                                        Text="{Binding ProdOutOfRangeCount, StringFormat='范围外 {0} 位'}" ToolTip="示意范围外架位占用数" />
-                            <TextBlock Text="货架2（5×5）" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
+                            <TextBlock Text="货架2（8×4）" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
                         </DockPanel>
 
                         <ItemsControl ItemsSource="{Binding ProductionRows}">
@@ -350,7 +350,7 @@
                                         <ItemsControl ItemsSource="{Binding Slots}">
                                             <ItemsControl.ItemsPanel>
                                                 <ItemsPanelTemplate>
-                                                    <UniformGrid Columns="5" />
+                                                    <UniformGrid Columns="4" />
                                                 </ItemsPanelTemplate>
                                             </ItemsControl.ItemsPanel>
                                             <ItemsControl.ItemTemplate>
