@@ -146,7 +146,7 @@ public sealed partial class SampleRegisterFormViewModel : ObservableObject
         new[] { "Al" }.Concat(Data.Models.GradingStandard.ElementNames)
             .Select(e => new CertifiedValueInputRow(e)).ToList();
 
-    /// <summary>SCT 样可用架位（A01–E05；打开弹窗前由调用方按当前占用填充，默认全布局兜底）。
+    /// <summary>SCT 样可用架位（货架A A01–A25 + 货架B B01–B32；打开弹窗前由调用方按当前占用填充，默认全布局兜底）。
     /// 生产样不再绑定架位（编号自动生成、RackPosition 留空），架位选择仅 SCT 样使用。</summary>
     public IReadOnlyList<string> SctRackPositions { get; set; } =
         SampleManager.RackDirectory.AllPositions;
@@ -154,12 +154,12 @@ public sealed partial class SampleRegisterFormViewModel : ObservableObject
     /// <summary>当前类型的可用架位选项（仅 SCT 样显示架位行；生产样无架位绑定）。</summary>
     public IReadOnlyList<string> CurrentRackOptions => SctRackPositions;
 
-    /// <summary>货架已满提示（SCT 样货架 A01–E05 无空闲架位时红字提示；生产样无架位恒为 null）。</summary>
+    /// <summary>货架已满提示（SCT 样货架 A01–A25 与 B01–B32 均无空闲架位时红字提示；生产样无架位恒为 null）。</summary>
     public string? RackFullHint =>
         SampleType == Data.Models.SampleType.Production
             ? null
             : SctRackPositions.Count == 0
-                ? "SCT 货架已满（A01–E05 全部占用），请先清理架位后再注册"
+                ? "SCT 货架已满（货架A A01–A25 与货架B B01–B32 全部占用），请先清理架位后再注册"
                 : null;
 
     [ObservableProperty]
@@ -175,7 +175,7 @@ public sealed partial class SampleRegisterFormViewModel : ObservableObject
         {
             SampleId = string.Empty;
         }
-        // 切类型后已选架位若不在 SCT 编号空间（A01–E05）则清空，避免跨空间残留
+        // 切类型后已选架位若不在 SCT 编号空间（货架A A01–A25 + 货架B B01–B32）则清空，避免跨空间残留
         if (!string.IsNullOrEmpty(RackPosition) && !CurrentRackOptions.Contains(RackPosition, StringComparer.Ordinal))
         {
             RackPosition = null;

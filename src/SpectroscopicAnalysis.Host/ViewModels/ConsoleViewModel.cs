@@ -21,15 +21,15 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
     /// <summary>面板定时刷新周期（报警/日志/货架共用一轮）。</summary>
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(30);
 
-    /// <summary>货架示意规格（暂定 5 行 × 5 列；行标识 A–E）。</summary>
+    /// <summary>货架A 示意规格（5 行 × 5 列；行标识 1–5，架位码 A01–A25 行优先连续编号）。</summary>
     public const int RackRowsCount = 5;
     public const int RackColumnsCount = 5;
-    private static readonly string[] RackRowLabels = { "A", "B", "C", "D", "E" };
+    private static readonly string[] RackRowLabels = { "1", "2", "3", "4", "5" };
 
-    /// <summary>分析样货架规格（8 行 × 4 列；行首架位序号 1–8）。</summary>
+    /// <summary>货架B 示意规格（8 行 × 4 列；行标识 1–8，架位码 B01–B32 行优先连续编号）。</summary>
     public const int ProdRackRowsCount = 8;
     public const int ProdRackColumnsCount = 4;
-    /// <summary>分析样货架行标签（独立编号空间 P01–P32，行首架位序号）。</summary>
+    /// <summary>货架B 行标签（行首架位序号 1–8）。</summary>
     private static readonly string[] ProdRackRowLabels = { "1", "2", "3", "4", "5", "6", "7", "8" };
 
     private readonly IErrorCollector _errors;
@@ -252,7 +252,7 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
     /// <summary>架位总数（示意范围内，SCT 与分析样货架同规格）。</summary>
     public int RackTotalCount => RackRowsCount * RackColumnsCount;
 
-    /// <summary>超出示意范围的架位占用数（如 A12 等）。</summary>
+    /// <summary>超出示意范围的架位占用数（如迁移前遗留的旧编号 C03 等）。</summary>
     public int RackOutOfRangeCount { get; private set; }
 
     /// <summary>SCT 货架占用数（示意范围内）。</summary>
@@ -261,7 +261,7 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
     [ObservableProperty]
     private ObservableCollection<RackRowItem> _rackRows = new();
 
-    /// <summary>分析样货架行（生产样；独立编号 P01–P32，与 SCT 货架分卡展示）。</summary>
+    /// <summary>货架B 行（生产样；与货架A 分卡展示）。</summary>
     [ObservableProperty]
     private ObservableCollection<RackRowItem> _productionRows = new();
 
@@ -272,7 +272,7 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
     public int ProdOutOfRangeCount { get; private set; }
 
     /// <summary>刷新货架占用（档案查询在后台线程，避免 UI 卡顿；公开供测试确定性刷新）。
-        /// SCT 货架用 A01–E05，分析样货架用独立 P01–P32 编号空间，分卡展示互不混画、互不占用。</summary>
+        /// 货架A 用 A01–A25，货架B 用 B01–B32，分卡展示互不混画、互不占用。</summary>
     public void RefreshRack()
     {
         // SCT 货架：SampleID → (样品号, 库位状态)。
@@ -285,23 +285,15 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
                 continue;
             }
 
-            var (state, text) = s.Status switch
-            {
-                // Status 优先：过薄报废（Disabled）红、需测高黄，均不受人工停用影响；
-                // 仅 Status 正常（其余状态跟随 Status 归一）且被人工停用（IsActive=false）才展示橙色「人工禁用」
-                SampleStatus.Disabled => (RackSlotItem.StateDisabled, "过薄"),
-                SampleStatus.NeedMeasure => (RackSlotItem.StateNeedMeasure, "需测高"),
-                _ when !s.IsActive => (RackSlotItem.StateManualDisabled, "人工禁用"),
-                _ => (RackSlotItem.StateNormal, "可用"),
-            };
+            var (state, text) = RackSlotItem.StateFor(s);
             sctOccupancy.TryAdd(s.RackPosition, (s.SampleId, state, text));
         }
 
         // 分析样货架：生产样不再绑定架位（Production_Sample 无货架列），示意恒为空位
         var prodOccupancy = new Dictionary<string, (string SampleId, string State, string StateText)>();
 
-        var sctRows = BuildRackRows(sctOccupancy, RackRowLabels, RackColumnsCount, (label, col) => $"{label}{col:00}", out var sctOutOfRange);
-        var prodRows = BuildRackRows(prodOccupancy, ProdRackRowLabels, ProdRackColumnsCount, (label, col) => $"P{((int.Parse(label) - 1) * ProdRackColumnsCount + col):00}", out var prodOutOfRange);
+        var sctRows = BuildRackRows(sctOccupancy, RackRowLabels, RackColumnsCount, (label, col) => $"A{((int.Parse(label) - 1) * RackColumnsCount + col):00}", out var sctOutOfRange);
+        var prodRows = BuildRackRows(prodOccupancy, ProdRackRowLabels, ProdRackColumnsCount, (label, col) => $"B{((int.Parse(label) - 1) * ProdRackColumnsCount + col):00}", out var prodOutOfRange);
 
         _ui.Invoke(() =>
         {
@@ -318,8 +310,8 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
     }
 
     /// <summary>按行标签+列数生成货架行（占用表剩余条目即示意范围外架位数）。
-    /// rowLabels 为行标签（生产样货架用行首架位序号 1–8）；codeOf 由行标签+列号生成架位码
-    /// （SCT 货架 A01–E05，分析样货架独立编号 P01–P32，与 SCT 互不占用）。</summary>
+    /// rowLabels 为行标签（数字行号 1 起始）；codeOf 由行标签+列号生成架位码
+    /// （货架A A01–A25，货架B B01–B32，均行优先连续编号，互不占用）。</summary>
     private List<RackRowItem> BuildRackRows(
         Dictionary<string, (string SampleId, string State, string StateText)> occupancy,
         string[] rowLabels,

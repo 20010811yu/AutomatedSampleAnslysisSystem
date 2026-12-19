@@ -53,8 +53,8 @@ MeasuringHeight 仅测高链经过，UpdatingCoeff 仅标准化链；主任务�
 
 ## 七、货架（`src/SpectroscopicAnalysis.Host/SampleManager/RackDirectory.cs`）
 
-- **SCT 样品货架：A01–E05**（5×5）；
-- **生产样货架：P01–P25**（独立 5×5 编号空间），互不占用；
+- **货架A（SCT 样品货架）：A01–A25**（5×5，行优先连续编号，行以数字 1–5 表示）；
+- **货架B（原生产样货架）：B01–B32**（8×4，行优先连续编号），与货架A 分卡展示、互不占用；
 - 注册查重：生产样架位占用同时查 SCT 表与生产样表做防御，SCT 样仅查 SCT 表。
 
 ## 八、测试覆盖（`tests/SpectroscopicAnalysis.Tests/`）

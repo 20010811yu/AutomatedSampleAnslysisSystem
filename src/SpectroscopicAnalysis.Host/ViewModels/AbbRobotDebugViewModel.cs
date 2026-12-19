@@ -238,8 +238,8 @@ public sealed partial class AbbRobotDebugViewModel : ObservableObject
         new("激发点位"),
         new("铣床"),
         new("激光打标点"),
-        new("货架1"),
-        new("货架2"),
+        new("货架A"),
+        new("货架B"),
     ];
 
     /// <summary>

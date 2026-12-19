@@ -359,7 +359,86 @@ public sealed class DbInitializer
             idx.CommandText = "CREATE UNIQUE INDEX IF NOT EXISTS UX_Coefficient_Method_Element_Version_Source ON CorrectionCoefficient(MethodID, Element, Version, SourceSampleID);";
             idx.ExecuteNonQuery();
         }
+        // 货架编号改版迁移（一次性，user_version 1→2）：
+        // 货架1 更名货架A（A01–A25 行优先连续编号，行以数字 1–5 表示）、货架2 更名货架B（B01–B32）；
+        // 存量旧编号按物理位置换算：A01–A05 不变，B→A06–A10，C→A11–A15，D→A16–A20，E→A21–A25，P01–P32→B01–B32
+        MigrateRackPositionCodes(conn, tx, (int)userVersion);
         tx.Commit();
+    }
+
+    /// <summary>SCT 样架位旧编号 → 新编号一次性迁移（幂等，user_version 门控）：
+    /// 旧 5×5 布局 A01–E05（行字母）与货架2 P01–P32 换算为新布局 货架A A01–A25 + 货架B B01–B32；
+    /// 物理位置不变，仅编号换算。已在目标编码内的值（如新库种子）原样保留。</summary>
+    private static void MigrateRackPositionCodes(DbConnection conn, DbTransaction tx, int userVersion)
+    {
+        if (userVersion >= 2)
+        {
+            return;     // 已迁移库：跳过
+        }
+
+        var updates = new List<(string SampleId, string NewCode)>();
+        using (var select = conn.CreateCommand())
+        {
+            select.Transaction = tx;
+            select.CommandText = "SELECT SampleID, RackPosition FROM SCT_Sample WHERE RackPosition IS NOT NULL AND RackPosition != ''";
+            using var reader = select.ExecuteReader();
+            while (reader.Read())
+            {
+                var sampleId = reader.GetString(0);
+                var old = reader.GetString(1).Trim();
+                var rowLetter = '\0';
+                var col = 0;
+                if (old.Length >= 2 && old[0] >= 'A' && old[0] <= 'E'
+                    && int.TryParse(old[1..], out col) && col >= 1 && col <= 5)
+                {
+                    rowLetter = old[0];
+                }
+
+                string? newCode;
+                if (rowLetter != '\0')
+                {
+                    newCode = rowLetter switch
+                    {
+                        'A' => $"A{col:00}",                          // 货架A 第1行：不变
+                        'B' => $"A{5 + col:00}",                      // 第2行 → A06–A10
+                        'C' => $"A{10 + col:00}",                     // 第3行 → A11–A15
+                        'D' => $"A{15 + col:00}",                     // 第4行 → A16–A20
+                        _ => $"A{20 + col:00}",                       // 第5行 → A21–A25
+                    };
+                }
+                else if (old.Length >= 2 && old[0] == 'P'
+                         && int.TryParse(old[1..], out var p) && p >= 1 && p <= 32)
+                {
+                    newCode = $"B{p:00}";                             // 货架2 → 货架B B01–B32
+                }
+                else
+                {
+                    newCode = null;                                   // 非旧编号口径（遗留/异常值）：不动
+                }
+                if (newCode != null && newCode != old)
+                {
+                    updates.Add((sampleId, newCode));
+                }
+            }
+        }
+
+        foreach (var (sampleId, newCode) in updates)
+        {
+            using var update = conn.CreateCommand();
+            update.Transaction = tx;
+            update.CommandText = "UPDATE SCT_Sample SET RackPosition = @code WHERE SampleID = @id";
+            var pCode = update.CreateParameter();
+            pCode.ParameterName = "@code";
+            pCode.Value = newCode;
+            update.Parameters.Add(pCode);
+            var pId = update.CreateParameter();
+            pId.ParameterName = "@id";
+            pId.Value = sampleId;
+            update.Parameters.Add(pId);
+            update.ExecuteNonQuery();
+        }
+
+        SetUserVersion(conn, tx, 2);
     }
 
     /// <summary>旧结构系数表一次性重建：表存在但缺版本+来源唯一索引（UX_Coefficient_Method_Element_Version_Source）即视为旧表，整体删除；

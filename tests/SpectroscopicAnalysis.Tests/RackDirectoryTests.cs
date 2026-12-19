@@ -8,21 +8,23 @@ namespace SpectroscopicAnalysis.Tests;
 public sealed class RackDirectoryTests
 {
     [Fact]
-    public void AllPositions_布局为5行5列共25个架位_按行优先排序()
+    public void AllPositions_货架A加货架B共57个架位_按行优先连续排序()
     {
-        Assert.Equal(25, RackDirectory.AllPositions.Count);
+        Assert.Equal(57, RackDirectory.AllPositions.Count);
         Assert.Equal("A01", RackDirectory.AllPositions[0]);
         Assert.Equal("A05", RackDirectory.AllPositions[4]);
-        Assert.Equal("B01", RackDirectory.AllPositions[5]);
-        Assert.Equal("E05", RackDirectory.AllPositions[^1]);
+        Assert.Equal("A06", RackDirectory.AllPositions[5]);   // 货架A 第2行首
+        Assert.Equal("A25", RackDirectory.AllPositions[24]);  // 货架A 末位
+        Assert.Equal("B01", RackDirectory.AllPositions[25]);  // 货架B 首位
+        Assert.Equal("B32", RackDirectory.AllPositions[^1]);  // 货架B 末位
     }
 
     [Fact]
-    public void AvailablePositions_空库_返回全部25个空闲架位()
+    public void AvailablePositions_空库_返回全部57个空闲架位()
     {
         var available = RackDirectory.AvailablePositions([]);
 
-        Assert.Equal(25, available.Count);
+        Assert.Equal(57, available.Count);
         Assert.Equal(RackDirectory.AllPositions, available);
     }
 
@@ -33,7 +35,7 @@ public sealed class RackDirectoryTests
 
         var available = RackDirectory.AvailablePositions(sct);
 
-        Assert.Equal(24, available.Count);
+        Assert.Equal(56, available.Count);
         Assert.DoesNotContain("A01", available);
     }
 
@@ -55,17 +57,17 @@ public sealed class RackDirectoryTests
 
         var available = RackDirectory.AvailablePositions(sct);
 
-        Assert.Equal(25, available.Count);
+        Assert.Equal(57, available.Count);
     }
 
     [Fact]
     public void AvailablePositions_范围外架位码_不影响布局内可用清单()
     {
-        var sct = new[] { new SctSample { SampleId = "SUS-001", RackPosition = "A12" } };
+        var sct = new[] { new SctSample { SampleId = "SUS-001", RackPosition = "C03" } };
 
         var available = RackDirectory.AvailablePositions(sct);
 
-        // A12 不在布局内：布局 25 位不受影响，仍全部可用
-        Assert.Equal(25, available.Count);
+        // C03 为旧编号（迁移前的遗留值）：不在新布局内，布局 57 位不受影响，仍全部可用
+        Assert.Equal(57, available.Count);
     }
 }

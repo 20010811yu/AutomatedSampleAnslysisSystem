@@ -22,7 +22,7 @@ public sealed class ConsoleViewModelTests
         return new ConsoleViewModel(errors ?? new FakeErrorCollector(), new SystemLogCollector(),
             samples ?? new FakeSampleRepository(), production ?? new FakeProductionSampleRepository(),
             policy ?? new FakeSctPolicyStore(),
-            new FakeUiDispatcher(), new LaserMarkingViewModel(new FakeLaserMarkingService(), new MainViewModelTests.FakeEzCad2Controller(), new FakeUiDispatcher()), new RobotAnimationViewModel(new FakeUiDispatcher()),
+            new FakeUiDispatcher(), new LaserMarkingViewModel(new FakeLaserMarkingService(), new MainViewModelTests.FakeEzCad2Controller(), new FakeUiDispatcher()), new RobotAnimationViewModel(new FakeUiDispatcher(), new FakeSampleRepository(), new SampleDataChangeNotifier()),
             orchestrator ?? new FakeWorkflowOrchestrator(), notifier ?? new SampleDataChangeNotifier());
     }
 
@@ -174,7 +174,7 @@ public sealed class ConsoleViewModelTests
         samples.Store.Add(new SctSample
         {
             SampleId = "TS-002", SampleType = SampleType.Control,
-            AlloyType = "AL", RackPosition = "B12", Status = SampleStatus.Normal,   // 超出 5×5 示意范围
+            AlloyType = "AL", RackPosition = "C12", Status = SampleStatus.Normal,   // 迁移前遗留旧编号，超出新示意范围
         });
         samples.Store.Add(new SctSample
         {
@@ -205,7 +205,7 @@ public sealed class ConsoleViewModelTests
         Assert.Equal(RackSlotItem.StateEmpty, vm.RackRows[2].Slots[2].SlotState);         // C03 SCT 货架空位（生产样已分卡）
 
         Assert.Equal(3, vm.RackOccupiedCount);
-        Assert.Equal(1, vm.RackOutOfRangeCount);                                 // B12 示意外
+        Assert.Equal(1, vm.RackOutOfRangeCount);                                 // C12 迁移前遗留旧编号，示意外
         Assert.Equal(25, vm.RackTotalCount);
 
         // 分析样货架：生产样无架位，示意恒为空位（卡片保留展示，规格 8×4）
@@ -213,7 +213,7 @@ public sealed class ConsoleViewModelTests
         Assert.All(vm.ProductionRows, r => Assert.Equal(4, r.Slots.Count));
         Assert.All(vm.ProductionRows.SelectMany(r => r.Slots),
             s => Assert.Equal(RackSlotItem.StateEmpty, s.SlotState));
-        Assert.Equal("P03", vm.ProductionRows[0].Slots[2].PositionCode);   // 编号示意仍在
+        Assert.Equal("B03", vm.ProductionRows[0].Slots[2].PositionCode);   // 编号示意仍在
 
         Assert.Equal(0, vm.ProdOccupiedCount);
         Assert.Equal(0, vm.ProdOutOfRangeCount);

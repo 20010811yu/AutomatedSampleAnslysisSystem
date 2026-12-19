@@ -1,3 +1,4 @@
+using SpectroscopicAnalysis.Host.SampleManager;
 using SpectroscopicAnalysis.Host.RobotMonitor;
 using SpectroscopicAnalysis.Host.Ui;
 using SpectroscopicAnalysis.Host.ViewModels;
@@ -13,7 +14,7 @@ public sealed class RobotAnimationLoopTests
     [Fact]
     public void 初始态_未循环_可启动不可见停止态文案待机()
     {
-        var vm = new RobotAnimationViewModel(new FakeUiDispatcher());
+        var vm = new RobotAnimationViewModel(new FakeUiDispatcher(), new FakeSampleRepository(), new SampleDataChangeNotifier());
 
         Assert.False(vm.IsLooping);
         Assert.True(vm.CanStartLoop);
@@ -24,7 +25,7 @@ public sealed class RobotAnimationLoopTests
     [Fact]
     public void 启动往复循环_进入循环态_首段前往较近端点_按钮置灰()
     {
-        var vm = new RobotAnimationViewModel(new FakeUiDispatcher());
+        var vm = new RobotAnimationViewModel(new FakeUiDispatcher(), new FakeSampleRepository(), new SampleDataChangeNotifier());
 
         vm.StartLoopCommand.Execute(null);
 
@@ -38,7 +39,7 @@ public sealed class RobotAnimationLoopTests
     [Fact]
     public void 停止运行_退出循环并立即停止当前运动()
     {
-        var vm = new RobotAnimationViewModel(new FakeUiDispatcher());
+        var vm = new RobotAnimationViewModel(new FakeUiDispatcher(), new FakeSampleRepository(), new SampleDataChangeNotifier());
         vm.StartLoopCommand.Execute(null);
 
         vm.StopMotionCommand.Execute(null);
@@ -52,7 +53,7 @@ public sealed class RobotAnimationLoopTests
     [Fact]
     public void 循环中重复点击启动_不重复进入循环()
     {
-        var vm = new RobotAnimationViewModel(new FakeUiDispatcher());
+        var vm = new RobotAnimationViewModel(new FakeUiDispatcher(), new FakeSampleRepository(), new SampleDataChangeNotifier());
         vm.StartLoopCommand.Execute(null);
         var actionAfterFirst = vm.CurrentActionText;
 
@@ -65,7 +66,7 @@ public sealed class RobotAnimationLoopTests
     [Fact]
     public void 首段端点选择_J1位于左侧时先前往点位B()
     {
-        var vm = new RobotAnimationViewModel(new FakeUiDispatcher());
+        var vm = new RobotAnimationViewModel(new FakeUiDispatcher(), new FakeSampleRepository(), new SampleDataChangeNotifier());
         // 无直接注入手段：先 MoveTo 点位B 附近再回不到原点——直接校验判定逻辑的边界值
         // （点位A/B 的 J1 中点为 15：J1<15 判定走 B，>=15 走 A）
         Assert.True(RobotPoses.PointA[0] > RobotPoses.PointB[0]); // A 在右(B 为负)，方向判定前提成立

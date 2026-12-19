@@ -1024,7 +1024,7 @@ public sealed partial class SamplesViewModel : ObservableObject, IPageLifecycle
             }
         });
 
-        // 注册前加载 SCT 样当前可用（空闲）架位 A01–E05（生产样不绑定架位，编号由系统自动生成）
+        // 注册前加载 SCT 样当前可用（空闲）架位 A01–A25 + B01–B32（生产样不绑定架位，编号由系统自动生成）
         form.SctRackPositions = SampleManager.RackDirectory.AvailablePositions(_samples.GetAll());
 
         if (_dialogs.ShowSampleRegister(form))

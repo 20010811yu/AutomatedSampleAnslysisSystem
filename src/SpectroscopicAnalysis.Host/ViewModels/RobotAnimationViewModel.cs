@@ -2,7 +2,9 @@ using SpectroscopicAnalysis.Host.Compatibility;
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using SpectroscopicAnalysis.Host.Data.Repositories;
 using SpectroscopicAnalysis.Host.RobotMonitor;
+using SpectroscopicAnalysis.Host.SampleManager;
 using SpectroscopicAnalysis.Host.Ui;
 
 namespace SpectroscopicAnalysis.Host.ViewModels;
@@ -50,6 +52,8 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     }
 
     private readonly IUiDispatcher _ui;
+    private readonly ISctSampleRepository _samples;
+    private readonly ISampleDataChangeNotifier _sampleDataChanged;
     private PeriodicTimer? _tickTimer;
 
     /// <summary>当前显示关节角（逐帧替换触发视口应用旋转）。</summary>
@@ -71,11 +75,16 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     /// <summary>锁：按钮（UI 线程）与推进循环（定时器线程）切换目标时的互斥。</summary>
     private readonly object _motionLock = new();
 
-    public RobotAnimationViewModel(IUiDispatcher ui)
+    public RobotAnimationViewModel(IUiDispatcher ui, ISctSampleRepository samples,
+        ISampleDataChangeNotifier sampleDataChanged)
     {
         _ui = ui;
+        _samples = samples;
+        _sampleDataChanged = sampleDataChanged;
         JointAngles = (double[])RobotPoses.Home.Clone();
         StartTickTimer();
+        RefreshSlotStates();
+        sampleDataChanged.SampleDataChanged += () => _ = Task.Run(RefreshSlotStates);
     }
 
     // ==================== 视图绑定状态（全部 POCO） ====================
@@ -91,6 +100,30 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     /// <summary>是否运动中（按钮区文案与状态展示用）。</summary>
     [ObservableProperty]
     private bool _isMoving;
+
+    /// <summary>货架库位占用状态（三维监控 D55X8 子结构渲染驱动）：key=库位号（货架A A01–A25 /
+    /// 货架B B01–B32），value=RackSlotItem 状态常量；字典中不存在的库位=空位（视图隐藏对应子结构）。
+    /// 数据源与主控台货架卡一致（SCT 样品 RackPosition），经 SampleDataChanged 事件联动刷新。</summary>
+    [ObservableProperty]
+    private Dictionary<string, string> _slotStates = new();
+
+    /// <summary>刷新货架库位占用状态（档案查询在后台线程；结果整体替换触发视口重渲染）。</summary>
+    public void RefreshSlotStates()
+    {
+        var states = new Dictionary<string, string>();
+        foreach (var s in _samples.GetAll())
+        {
+            if (string.IsNullOrEmpty(s.RackPosition))
+            {
+                continue;
+            }
+
+            var (state, _) = RackSlotItem.StateFor(s);
+            states.TryAdd(s.RackPosition, state);
+        }
+
+        _ui.Invoke(() => SlotStates = states);
+    }
 
     /// <summary>可点击的虚拟点位名称（按钮顺序 = 点位A / 点位B / 回原点）。</summary>
     public ObservableCollection<string> Stations { get; } = ["点位A", "点位B", "回原点"];

@@ -286,7 +286,7 @@ public sealed class SampleRegisterFormViewModelTests
         var vm = new SampleRegisterFormViewModel(_ => Task.FromResult<string?>(null));
         vm.SampleType = SpectroscopicAnalysis.Host.Data.Models.SampleType.Control;
         vm.SctRackPositions = [];
-        Assert.Equal("SCT 货架已满（A01–E05 全部占用），请先清理架位后再注册", vm.RackFullHint);
+        Assert.Equal("SCT 货架已满（货架A A01–A25 与货架B B01–B32 全部占用），请先清理架位后再注册", vm.RackFullHint);
     }
 
     [Theory]

@@ -49,7 +49,7 @@ public sealed class SeedBulkTests
             Assert.Equal(3, CountWhere("SCT_Sample", "SampleType = 'SettingUp'"));
             Assert.Equal(6, CountWhere("SCT_Sample", "SampleType = 'Control'"));
             Assert.Equal(8, CountWhere("SCT_Sample", "SampleType = 'TypeStd'"));
-            // 架位全部落在货架示意 A01–E05（RackDirectory 5×5）
+            // 架位全部落在货架示意 A01–A25 + B01–B32（RackDirectory 货架A/货架B）
             var allPositions = SpectroscopicAnalysis.Host.SampleManager.RackDirectory.AllPositions;
             long outOfRack;
             using (var cmd = conn.CreateCommand())

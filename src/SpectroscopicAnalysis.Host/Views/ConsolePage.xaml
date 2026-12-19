@@ -210,7 +210,7 @@
                         <DockPanel Margin="0,0,0,8" LastChildFill="False">
                             <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Caption}" VerticalAlignment="Center"
                                        Text="{Binding RackOutOfRangeCount, StringFormat='范围外 {0} 位'}" ToolTip="示意范围外架位占用数" />
-                            <TextBlock Text="货架1（5×5）" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
+                            <TextBlock Text="货架A（5×5）" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
                         </DockPanel>
 
                         <ItemsControl ItemsSource="{Binding RackRows}">
@@ -338,7 +338,7 @@
                         <DockPanel Margin="0,0,0,8" LastChildFill="False">
                             <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Caption}" VerticalAlignment="Center"
                                        Text="{Binding ProdOutOfRangeCount, StringFormat='范围外 {0} 位'}" ToolTip="示意范围外架位占用数" />
-                            <TextBlock Text="货架2（8×4）" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
+                            <TextBlock Text="货架B（8×4）" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
                         </DockPanel>
 
                         <ItemsControl ItemsSource="{Binding ProductionRows}">

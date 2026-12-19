@@ -1,3 +1,4 @@
+using SpectroscopicAnalysis.Host.SampleManager;
 using SpectroscopicAnalysis.Host.RobotMonitor;
 using SpectroscopicAnalysis.Host.Ui;
 using SpectroscopicAnalysis.Host.ViewModels;
@@ -84,7 +85,7 @@ public sealed class RobotPosesTests
     public void MoveTo_命令生效_状态文案更新且关节角逐帧刷新()
     {
         var ui = new FakeUiDispatcher();
-        var vm = new RobotAnimationViewModel(ui);
+        var vm = new RobotAnimationViewModel(ui, new FakeSampleRepository(), new SampleDataChangeNotifier());
 
         vm.MoveToPointACommand.Execute(null);
 
@@ -96,7 +97,7 @@ public sealed class RobotPosesTests
     public void MoveToHome_回到原点()
     {
         var ui = new FakeUiDispatcher();
-        var vm = new RobotAnimationViewModel(ui);
+        var vm = new RobotAnimationViewModel(ui, new FakeSampleRepository(), new SampleDataChangeNotifier());
 
         vm.MoveToHomeCommand.Execute(null);
 
@@ -134,7 +135,7 @@ public sealed class RobotPosesTests
     [Fact]
     public void 速度档位_默认100且10步进至150()
     {
-        var vm = new RobotAnimationViewModel(new FakeUiDispatcher());
+        var vm = new RobotAnimationViewModel(new FakeUiDispatcher(), new FakeSampleRepository(), new SampleDataChangeNotifier());
         Assert.Equal("100%", vm.SelectedSpeed);
         Assert.Equal(15, vm.SpeedOptions.Count);
         Assert.Equal("10%", vm.SpeedOptions[0]);
