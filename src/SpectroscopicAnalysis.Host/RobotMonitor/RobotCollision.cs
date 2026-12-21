@@ -4,7 +4,7 @@ namespace SpectroscopicAnalysis.Host.RobotMonitor;
 
 /// <summary>
 /// 场景静态障碍高度图（2.5D 栅格，世界坐标 mm）：每格记录格内几何的最高点，视为自地面起算的实心柱。
-/// 数据取自三维监控的 scene_static.stl；货架区域（任一库位轴心 <see cref="RackClearRadius"/> 内的格）不计入——
+/// 数据取自三维监控的全部静态场景分件（scene_static、光谱仪、打标机、相机、传送带等）；货架区域（任一库位轴心 <see cref="RackClearRadius"/> 内的格）不计入——
 /// 货架框架把库位整个罩住，按实心柱处理会让抓取姿态本身判为碰撞，货架内的避让改由"邻近已占用样品"障碍承担。
 /// 低于 <see cref="MinObstacleHeight"/> 的地面垫板等忽略。
 /// </summary>
@@ -85,8 +85,6 @@ public sealed class ObstacleHeightMap
             throw new InvalidDataException($"STL 长度与三角形数不符：{path}");
         }
 
-        var heights = new Dictionary<long, float>();
-        var cell = CellMillimeters;
         for (var i = 0; i < triangleCount; i++)
         {
             var o = 84 + i * 50 + 12;
@@ -105,7 +103,6 @@ public sealed class ObstacleHeightMap
                 continue;
             }
 
-            // 保守处理：三角形 XY 包围盒覆盖到的所有格都记入该三角形的最高点
             var x0 = (int)Math.Floor(Math.Min(ax, Math.Min(bx, cx)) / cell);
             var x1 = (int)Math.Floor(Math.Max(ax, Math.Max(bx, cx)) / cell);
             var y0 = (int)Math.Floor(Math.Min(ay, Math.Min(by, cy)) / cell);
@@ -123,31 +120,8 @@ public sealed class ObstacleHeightMap
             }
         }
 
-        // 剔除货架区域
-        foreach (var slot in rackSlots)
-        {
-            var reach = RackClearRadius + CellMillimeters;
-            var gx0 = (int)Math.Floor((slot.X - reach) / cell);
-            var gx1 = (int)Math.Floor((slot.X + reach) / cell);
-            var gy0 = (int)Math.Floor((slot.Y - reach) / cell);
-            var gy1 = (int)Math.Floor((slot.Y + reach) / cell);
-            for (var gx = gx0; gx <= gx1; gx++)
-            {
-                for (var gy = gy0; gy <= gy1; gy++)
-                {
-                    var centerX = (gx + 0.5) * cell;
-                    var centerY = (gy + 0.5) * cell;
-                    if (Math.Sqrt((centerX - slot.X) * (centerX - slot.X) + (centerY - slot.Y) * (centerY - slot.Y)) <= RackClearRadius)
-                    {
-                        heights.Remove(KeyOf(gx, gy));
-                    }
-                }
-            }
-        }
 
-        return new ObstacleHeightMap(heights);
     }
-
     private static long KeyOf(int gx, int gy) => ((long)gx << 32) | (uint)gy;
 }
 

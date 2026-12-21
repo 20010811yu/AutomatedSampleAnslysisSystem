@@ -209,7 +209,9 @@ public sealed class RobotKinematicsTests
     // ==================== 碰撞模型与避让规划 ====================
 
     private static readonly Lazy<ObstacleHeightMap> Map = new(() => ObstacleHeightMap.FromStl(
-        Path.Combine(AppContext.BaseDirectory, "Assets", "Robot", "scene", "scene_static.stl"),
+        RobotSceneAssets.Current.StaticSceneFiles
+            .Select(f => Path.Combine(AppContext.BaseDirectory, "Assets", "Robot", f.Replace('/', Path.DirectorySeparatorChar)))
+            .ToArray(),
         RobotSceneAssets.Current.Slots.Values));
 
     private static CollisionContext ContextWith(params Vec3[] neighbors) => new(Map.Value, neighbors);
