@@ -31,6 +31,30 @@ public static class RobotSceneAssets
     /// <summary>当前场景数据（首次访问时读取输出目录 Assets/Robot）。</summary>
     public static RobotScene Current => Loaded.Value;
 
+    private static readonly Lazy<Task<ObstacleHeightMap?>> Obstacles = new(() => Task.Run(LoadObstacleMap));
+
+    /// <summary>场景静态障碍高度图（后台构建并缓存；资产缺失时为 null，碰撞避让自动降级为不检测）。</summary>
+    public static Task<ObstacleHeightMap?> ObstacleMap => Obstacles.Value;
+
+    private static ObstacleHeightMap? LoadObstacleMap()
+    {
+        try
+        {
+            var path = Path.Combine(AppContext.BaseDirectory, "Assets", "Robot", "scene", "scene_static.stl");
+            if (!File.Exists(path))
+            {
+                return null;
+            }
+
+            return ObstacleHeightMap.FromStl(path, Current.Slots.Values);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            // 障碍数据缺失/损坏：不做碰撞检测（仅失去避让，不影响运动）
+            return null;
+        }
+    }
+
     private static RobotScene Load()
     {
         try

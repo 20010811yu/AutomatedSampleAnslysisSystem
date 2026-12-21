@@ -205,17 +205,30 @@ public static class RobotKinematics
     }
 
     /// <summary>
-    /// 逆运动学：由工具中心点位置与工具姿态求六轴角（机器人自身坐标系）。
-    /// 肘上/肘下两种臂形 × 腕部两组解中，取全部落在 ABB 轴限幅内、且相对 <paramref name="reference"/> 最大轴行程最小的一组；
-    /// 不可达或全部超限时返回 null。
+    /// 连杆上一点的位置：把零位机器人坐标系中的点 <paramref name="point"/> 经 J(firstJoint+1)…J(lastJoint+1) 的关节变换
+    /// （最内层先变换）映射到当前基座坐标系。用于碰撞模型取关节位置：肩点只随 J1，肘点随 J1–J2，腕心随 J1–J3。
     /// </summary>
-    public static double[]? Inverse(Vec3 toolPosition, Mat3 toolOrientation, IReadOnlyList<double>? reference = null)
+    public static Vec3 TransformPoint(IReadOnlyList<double> angles, Vec3 point, int firstJoint = 0, int lastJoint = 5)
+    {
+        var p = point;
+        for (var i = lastJoint; i >= firstJoint; i--)
+        {
+            var rot = Mat3.AxisAngle(Axes[i], angles[i]);
+            p = Pivots[i] + rot * (p - Pivots[i]);
+        }
+
+        return p;
+    }
+
+    /// <summary>
+    /// 逆运动学全部解：由工具中心点位置与工具姿态求落在 ABB 轴限幅内的所有六轴角（肘上/肘下 × 腕部两组，最多 4 组）。
+    /// 不可达返回空表。
+    /// </summary>
+    public static IReadOnlyList<double[]> InverseAll(Vec3 toolPosition, Mat3 toolOrientation)
     {
         // 腕心 = 工具点沿工具 X 轴（进给方向）回退 (TCP − 腕心) 的零位偏移
         var wrist = toolPosition - toolOrientation * (ToolCenterHome - WristCenterHome);
-
-        var best = default(double[]);
-        var bestTravel = double.MaxValue;
+        var solutions = new List<double[]>();
 
         foreach (var elbowUp in new[] { true, false })
         {
@@ -229,7 +242,7 @@ public static class RobotKinematics
 
             // 腕部：R_arm·Rx(q4)·Ry(q5)·Rx(q6) = R_t → X-Y-X 欧拉角分解（在 J1 坐标系内）。
             //   列 0：M·e1 = (cos b, sin a·sin b, −cos a·sin b)；行 0：e1ᵀ·M = (cos b, sin b·sin c, sin b·cos c)
-            //   b 取 [0°,180°]；等价第二解 (a+180°, −b, c+180°)，两者都可能落在 J5 ±130° 限幅内，按行程择优
+            //   b 取 [0°,180°]；等价第二解 (a+180°, −b, c+180°)，两者都可能落在 J5 ±130° 限幅内
             var rt = Mat3.Rz(-q1) * toolOrientation;
             var m = Mat3.Ry(-(q2 + q3)) * rt;
             double a;
@@ -262,25 +275,39 @@ public static class RobotKinematics
                     NormalizeDegrees(flip ? -b : b),
                     NormalizeDegrees(flip ? c + 180.0 : c),
                 };
-                if (!RobotPoses.IsWithinLimits(q))
+                if (RobotPoses.IsWithinLimits(q))
                 {
-                    continue;
+                    solutions.Add(q);
                 }
+            }
+        }
 
-                var travel = 0.0;
-                if (reference is { Count: 6 })
-                {
-                    for (var i = 0; i < 6; i++)
-                    {
-                        travel = Math.Max(travel, Math.Abs(NormalizeDegrees(q[i] - reference[i])));
-                    }
-                }
+        return solutions;
+    }
 
-                if (travel < bestTravel)
+    /// <summary>
+    /// 逆运动学：由工具中心点位置与工具姿态求六轴角（机器人自身坐标系）。
+    /// 在全部限幅内解中，取相对 <paramref name="reference"/> 最大轴行程最小的一组；不可达或全部超限时返回 null。
+    /// </summary>
+    public static double[]? Inverse(Vec3 toolPosition, Mat3 toolOrientation, IReadOnlyList<double>? reference = null)
+    {
+        var best = default(double[]);
+        var bestTravel = double.MaxValue;
+        foreach (var q in InverseAll(toolPosition, toolOrientation))
+        {
+            var travel = 0.0;
+            if (reference is { Count: 6 })
+            {
+                for (var i = 0; i < 6; i++)
                 {
-                    bestTravel = travel;
-                    best = q;
+                    travel = Math.Max(travel, Math.Abs(NormalizeDegrees(q[i] - reference[i])));
                 }
+            }
+
+            if (travel < bestTravel)
+            {
+                bestTravel = travel;
+                best = q;
             }
         }
 

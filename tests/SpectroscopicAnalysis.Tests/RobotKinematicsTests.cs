@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows.Media.Media3D;
 using SpectroscopicAnalysis.Host.RobotMonitor;
 using SpectroscopicAnalysis.Host.SampleManager;
@@ -155,7 +156,7 @@ public sealed class RobotKinematicsTests
     }
 
     [Fact]
-    public async Task 抓取库位_经预抓取位推进到抓取位并停留()
+    public async Task 取出库位_夹住后抽离抬升_样品随夹爪_再点原库位放回()
     {
         var vm = new RobotAnimationViewModel(new FakeUiDispatcher(), new FakeSampleRepository(), new SampleDataChangeNotifier())
         {
@@ -164,30 +165,152 @@ public sealed class RobotKinematicsTests
         var scene = RobotSceneAssets.Current;
         var slot = scene.Slots["A12"];
 
-        Assert.True(vm.GraspSlot("A12", "TS-AL9985"));
+        // 取出
+        Assert.True(await vm.GraspSlotAsync("A12", "TS-AL9985"));
         Assert.True(vm.IsMoving);
-        Assert.Contains("预抓取位", vm.CurrentActionText);
+        var arrived = await WaitUntilAsync(() => !vm.IsMoving, TimeSpan.FromSeconds(90));
+        Assert.True(arrived, $"取出未在时限内完成：{vm.CurrentActionText}");
+        Assert.Equal("已取出：A12（TS-AL9985）", vm.CurrentActionText);
 
-        var arrived = await WaitUntilAsync(() => !vm.IsMoving, TimeSpan.FromSeconds(40));
-        Assert.True(arrived, $"未在时限内到位：{vm.CurrentActionText}");
+        // 携带状态：夹住时的关节角对应的工具点 = 库位中心；当前已抬升到库位上方之外
+        Assert.Equal("A12", vm.CarriedSampleCode);
+        var graspTcp = scene.Placement!.ToWorld(RobotKinematics.Forward(vm.CarriedSampleAngles!).Position);
+        Assert.Equal(slot.X, graspTcp.X, 3);
+        Assert.Equal(slot.Y, graspTcp.Y, 3);
+        Assert.Equal(slot.Z, graspTcp.Z, 3);
+        var nowTcp = scene.Placement!.ToWorld(RobotKinematics.Forward(vm.JointAngles).Position);
+        Assert.True(nowTcp.Z > slot.Z + 100, "取出后应抬升到库位上方");
 
-        Assert.Equal("已抓取：A12（TS-AL9985）", vm.CurrentActionText);
-        var tcpWorld = scene.Placement!.ToWorld(RobotKinematics.Forward(vm.JointAngles).Position);
-        Assert.Equal(slot.X, tcpWorld.X, 3);
-        Assert.Equal(slot.Y, tcpWorld.Y, 3);
-        Assert.Equal(slot.Z, tcpWorld.Z, 3);
+        // 持样时点别的库位：拒绝
+        Assert.False(await vm.GraspSlotAsync("A13", "TS-X"));
+        Assert.Contains("已持有", vm.CurrentActionText);
+
+        // 再点原库位：放回
+        Assert.True(await vm.GraspSlotAsync("A12", "TS-AL9985"));
+        arrived = await WaitUntilAsync(() => !vm.IsMoving, TimeSpan.FromSeconds(90));
+        Assert.True(arrived, $"放回未在时限内完成：{vm.CurrentActionText}");
+        Assert.Equal("已放回：A12（TS-AL9985）", vm.CurrentActionText);
+        Assert.Null(vm.CarriedSampleCode);
+        Assert.Null(vm.CarriedSampleAngles);
         vm.StopMotionCommand.Execute(null);
     }
 
     [Fact]
-    public void 抓取库位_库位无三维坐标时提示且不启动()
+    public async Task 抓取库位_库位无三维坐标时提示且不启动()
     {
         var vm = new RobotAnimationViewModel(new FakeUiDispatcher(), new FakeSampleRepository(), new SampleDataChangeNotifier());
 
-        Assert.False(vm.GraspSlot("Z99", null));
+        Assert.False(await vm.GraspSlotAsync("Z99", null));
         Assert.Contains("缺少三维坐标", vm.CurrentActionText);
         Assert.False(vm.IsMoving);
         vm.StopMotionCommand.Execute(null);
+    }
+
+    // ==================== 碰撞模型与避让规划 ====================
+
+    private static readonly Lazy<ObstacleHeightMap> Map = new(() => ObstacleHeightMap.FromStl(
+        Path.Combine(AppContext.BaseDirectory, "Assets", "Robot", "scene", "scene_static.stl"),
+        RobotSceneAssets.Current.Slots.Values));
+
+    private static CollisionContext ContextWith(params Vec3[] neighbors) => new(Map.Value, neighbors);
+
+    [Fact]
+    public void 障碍高度图_含场景障碍_货架区域不计入()
+    {
+        var map = Map.Value;
+        var scene = RobotSceneAssets.Current;
+
+        Assert.True(map.CellCount > 1000);
+        Assert.Equal(0.0, map.Height(scene.Slots["A13"].X, scene.Slots["A13"].Y));   // 货架A 库位处：留给抓取
+        Assert.Equal(0.0, map.Height(scene.Slots["B10"].X, scene.Slots["B10"].Y));   // 货架B 库位处
+        Assert.True(map.Height(800, -500) > 300, "光谱仪壳体应为障碍");                  // 场景实体
+    }
+
+    [Fact]
+    public void 碰撞检测_原点姿态不碰撞()
+    {
+        var placement = RobotSceneAssets.Current.Placement!;
+
+        Assert.False(RobotCollision.Collides(RobotPoses.Home, placement, ContextWith(), carrying: false));
+    }
+
+    [Fact]
+    public void 碰撞检测_腕部伸入光谱仪壳体判碰撞()
+    {
+        var placement = RobotSceneAssets.Current.Placement!;
+
+        // 工具点放到光谱仪壳体内部（世界坐标 700,-450,400），夹爪朝 +X
+        var orientation = placement.ToRobotFrame(Mat3.FromColumns(new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1)));
+        var q = RobotKinematics.Inverse(placement.ToRobotFrame(new Vec3(700, -450, 400)), orientation, RobotPoses.Home);
+
+        Assert.NotNull(q);
+        Assert.True(RobotCollision.Collides(q!, placement, ContextWith(), carrying: false));
+    }
+
+    [Fact]
+    public void 碰撞检测_夹持的样品不得扫过邻近样品()
+    {
+        var placement = RobotSceneAssets.Current.Placement!;
+
+        // 夹爪停在 A13 的抓取位并持样，A12（同层相邻列，间距 100mm）为障碍：不碰撞
+        var scene = RobotSceneAssets.Current;
+        var plan = RobotGraspPlanner.Plan(scene.Slots["A13"], placement, RobotPoses.Home)!;
+        Assert.False(RobotCollision.Collides(plan.Grasp, placement, ContextWith(scene.Slots["A12"]), carrying: true));
+
+        // 把 J1 稍转一下使样品横扫向 A12：应判碰撞
+        var swept = (double[])plan.Grasp.Clone();
+        swept[0] -= 8;
+        Assert.True(RobotCollision.Collides(swept, placement, ContextWith(scene.Slots["A12"]), carrying: true));
+    }
+
+    [Fact]
+    public void 取出规划_全部库位在其余样品全占满时仍有无碰撞序列()
+    {
+        var scene = RobotSceneAssets.Current;
+        var placement = scene.Placement!;
+
+        foreach (var (code, slotWorld) in scene.Slots.OrderBy(s => s.Key, StringComparer.Ordinal))
+        {
+            var others = scene.Slots.Where(s => s.Key != code).Select(s => s.Value).ToList();
+            var sequence = RobotGraspPlanner.PlanPick(slotWorld, code, placement, RobotPoses.Home, new CollisionContext(Map.Value, others));
+
+            Assert.True(sequence is not null, $"库位 {code} 无无碰撞取出序列");
+            var steps = sequence!.Steps;
+            Assert.Single(steps, s => s.Action == SampleAction.Attach);
+            Assert.StartsWith("已取出：", steps[^1].ArrivalText);
+
+            // 逐段复核：进场（未持样）→ … 夹住后的各段（持样）均无碰撞
+            var carrying = false;
+            var from = RobotPoses.Home;
+            foreach (var step in steps)
+            {
+                Assert.False(RobotCollision.PathCollides(from, step.Angles, placement, new CollisionContext(Map.Value, others), carrying),
+                    $"库位 {code} 段「{step.Name}」与障碍相交");
+                if (step.Action == SampleAction.Attach)
+                {
+                    carrying = true;
+                }
+
+                from = step.Angles;
+            }
+
+            Assert.True(carrying, $"库位 {code} 序列未包含夹住动作");
+        }
+    }
+
+    [Fact]
+    public void 放回规划_从取出终态出发可原路放回()
+    {
+        var scene = RobotSceneAssets.Current;
+        var placement = scene.Placement!;
+        var slot = scene.Slots["A21"];
+
+        var pick = RobotGraspPlanner.PlanPick(slot, "A21", placement, RobotPoses.Home, ContextWith())!;
+        var put = RobotGraspPlanner.PlanReturn(slot, "A21", placement, pick.Steps[^1].Angles, ContextWith());
+
+        Assert.NotNull(put);
+        Assert.Equal(SampleAction.Detach, Assert.Single(put!.Steps, s => s.Action == SampleAction.Detach).Action);
+        Assert.StartsWith("已放回：", put.Steps[^1].ArrivalText);
     }
 
     private static async Task<bool> WaitUntilAsync(Func<bool> condition, TimeSpan timeout)

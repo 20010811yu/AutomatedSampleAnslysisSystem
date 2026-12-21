@@ -353,16 +353,16 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
     /// <summary>机器人三维监控 ViewModel（DI 单例；三维卡绑定关节角/动作文案/点位按钮命令）。</summary>
     public RobotAnimationViewModel Robot { get; }
 
-    /// <summary>点击货架示意图库位：有样品时驱动三维监控机器人夹爪前往该库位抓取（空位不响应）。</summary>
+    /// <summary>点击货架示意图库位：有样品时驱动三维监控机器人夹爪前往该库位取出样品（已持有该样品时为放回；空位不响应）。</summary>
     [RelayCommand]
-    private void GraspSlot(RackSlotItem? slot)
+    private async Task GraspSlot(RackSlotItem? slot)
     {
         if (slot is null || !slot.IsOccupied)
         {
             return;
         }
 
-        _robotAnimation.GraspSlot(slot.PositionCode, slot.SampleIdText);
+        await _robotAnimation.GraspSlotAsync(slot.PositionCode, slot.SampleIdText);
     }
 
     // ==================== 生命周期与定时刷新 ====================

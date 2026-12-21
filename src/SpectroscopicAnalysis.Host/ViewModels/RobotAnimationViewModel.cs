@@ -78,11 +78,19 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     /// <summary>多段动作队列（抓取序列等）：当前段到位后自动推进下一段，队列为空才算整个动作完成。</summary>
     private readonly Queue<MotionSegment> _motionQueue = new();
 
-    /// <summary>当前段到位文案（null 用默认"已到位：目标名"；抓取序列最后一段用"已抓取：…"）。</summary>
+    /// <summary>当前段到位文案（null 用默认"已到位：目标名"；取出/放回序列最后一段用"已取出：…"/"已放回：…"）。</summary>
     private string? _arrivalText;
 
-    /// <summary>一段运动：目标关节角 + 目标名 + 可选到位文案。</summary>
-    private sealed record MotionSegment(double[] Angles, string Name, string? ArrivalText);
+    /// <summary>当前段到位时对样品的处置（取出/放回序列的夹住/松开）。</summary>
+    private SampleAction _segmentAction;
+
+    /// <summary>当前序列对应的库位号与标签（到位处置样品时使用）。</summary>
+    private string? _sequenceCode;
+
+    private string _sequenceLabel = string.Empty;
+
+    /// <summary>一段运动：目标关节角 + 目标名 + 可选到位文案 + 到位时对样品的处置。</summary>
+    private sealed record MotionSegment(double[] Angles, string Name, string? ArrivalText, SampleAction Action);
 
     public RobotAnimationViewModel(IUiDispatcher ui, ISctSampleRepository samples,
         ISampleDataChangeNotifier sampleDataChanged)
@@ -115,6 +123,19 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     /// 数据源与主控台货架卡一致（SCT 样品 RackPosition），经 SampleDataChanged 事件联动刷新。</summary>
     [ObservableProperty]
     private Dictionary<string, string> _slotStates = new();
+
+    /// <summary>夹爪当前携带的样品所在库位号（null = 未持样）。取出序列在抓取位到位时置位，放回序列在放置位到位时清空；
+    /// 仅三维演示状态——样品档案与库位占用不变。</summary>
+    [ObservableProperty]
+    private string? _carriedSampleCode;
+
+    /// <summary>携带中样品的标签（库位号（样品号））。</summary>
+    [ObservableProperty]
+    private string _carriedSampleLabel = string.Empty;
+
+    /// <summary>携带中样品被夹住时的关节角（度）：视口据此把该库位的世界坐标模型换算到 J6 节点下，随腕部一起运动。</summary>
+    [ObservableProperty]
+    private double[]? _carriedSampleAngles;
 
     /// <summary>刷新货架库位占用状态（档案查询在后台线程；结果整体替换触发视口重渲染）。</summary>
     public void RefreshSlotStates()
@@ -171,19 +192,24 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     }
 
     /// <summary>
-    /// 夹爪去抓取指定货架库位（点击货架示意图库位触发）：先到库位前方 150mm 的预抓取位，再沿进给方向推进到抓取位
-    /// （工具点对准库位中心、夹爪水平朝向库位），到位后停留在抓取位。仅三维演示，不改变样品档案与库位占用。
-    /// 返回是否已启动（库位无坐标或超出机器人可达范围时返回 false 并提示）。
+    /// 夹爪对指定货架库位执行取出或放回（点击货架示意图库位触发），全程做碰撞避让：
+    /// 未持样时为取出——进场 → 预抓取位 → 推进到抓取位夹住 → 沿进给反方向抽出货架 → 抬升，此后样品随夹爪运动；
+    /// 夹爪正持有该库位的样品时为放回——逆过程，样品回到货架。夹爪已持有别的样品时拒绝并提示。
+    /// 仅三维演示：不改变样品档案与库位占用。返回是否已启动（库位无坐标 / 超出可达范围 / 无碰撞路径不可达时返回 false 并提示）。
     /// </summary>
-    public bool GraspSlot(string positionCode, string? sampleId)
+    public async Task<bool> GraspSlotAsync(string positionCode, string? sampleId)
     {
         IsLooping = false;
+
+        // 立即停止当前运动并丢弃未执行的后续段（重新从停止位置规划）
         lock (_motionLock)
         {
+            _targetName = null;
             _motionQueue.Clear();
         }
 
-        var label = string.IsNullOrEmpty(sampleId) ? positionCode : $"{positionCode}（{sampleId}）";
+        IsMoving = false;
+
         var scene = RobotSceneAssets.Current;
         if (scene.Placement is null || !scene.Slots.TryGetValue(positionCode, out var slotWorld))
         {
@@ -191,26 +217,70 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
             return false;
         }
 
+        var carried = CarriedSampleCode;
+        if (carried is not null && carried != positionCode)
+        {
+            CurrentActionText = $"夹爪已持有 {CarriedSampleLabel}，点击其原库位 {carried} 可放回";
+            return false;
+        }
+
+        var puttingBack = carried is not null;
+        var label = puttingBack ? CarriedSampleLabel : string.IsNullOrEmpty(sampleId) ? positionCode : $"{positionCode}（{sampleId}）";
+        CurrentActionText = puttingBack ? $"正在规划放回 {label}…" : $"正在规划抓取 {label}…";
+
+        // 碰撞环境：场景静态障碍高度图 + 货架内其余已占用库位的样品（目标与携带中的样品除外）
+        var neighbors = new List<Vec3>();
+        foreach (var code in SlotStates.Keys)
+        {
+            if (code != positionCode && code != carried && scene.Slots.TryGetValue(code, out var p))
+            {
+                neighbors.Add(p);
+            }
+        }
+
+        var map = await RobotSceneAssets.ObstacleMap;
+        var context = new CollisionContext(map, neighbors);
+
         double[] current;
         lock (_motionLock)
         {
             current = (double[])_displayAngles.Clone();
         }
 
-        var plan = RobotGraspPlanner.Plan(slotWorld, scene.Placement, current);
-        if (plan is null)
-        {
-            CurrentActionText = $"库位 {positionCode} 超出机器人可达范围";
-            return false;
-        }
+        var sequence = puttingBack
+            ? RobotGraspPlanner.PlanReturn(slotWorld, label, scene.Placement, current, context)
+            : RobotGraspPlanner.PlanPick(slotWorld, label, scene.Placement, current, context);
 
+        var started = false;
+        _ui.Invoke(() =>
+        {
+            if (sequence is null)
+            {
+                CurrentActionText = $"库位 {positionCode} 无可达的无碰撞路径，已取消";
+                return;
+            }
+
+            StartSequence(sequence, positionCode, label);
+            started = true;
+        });
+        return started;
+    }
+
+    /// <summary>启动抓取序列（UI 线程）：首段立即执行，其余入队；记录库位号与标签供到位时处置样品。</summary>
+    private void StartSequence(GraspSequence sequence, string positionCode, string label)
+    {
+        _sequenceCode = positionCode;
+        _sequenceLabel = label;
         lock (_motionLock)
         {
-            _motionQueue.Enqueue(new MotionSegment(plan.Grasp, $"抓取 {label} 抓取位", $"已抓取：{label}"));
+            foreach (var step in sequence.Steps.Skip(1))
+            {
+                _motionQueue.Enqueue(new MotionSegment(step.Angles, step.Name, step.ArrivalText, step.Action));
+            }
         }
 
-        MoveTo(plan.PreGrasp, $"抓取 {label} 预抓取位");
-        return true;
+        var first = sequence.Steps[0];
+        MoveTo(first.Angles, first.Name, first.ArrivalText, first.Action);
     }
 
     /// <summary>是否处于 A↔B 往复循环运动（到位后自动反向运动到另一端点，直至手动停止）。</summary>
@@ -253,7 +323,7 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     }
 
     /// <summary>切换运动目标：以当前显示角为起点重新插值（UI 线程调用；超限目标直接忽略）。</summary>
-    private void MoveTo(double[] target, string name, string? arrivalText = null)
+    private void MoveTo(double[] target, string name, string? arrivalText = null, SampleAction action = SampleAction.None)
     {
         if (!RobotPoses.IsWithinLimits(target))
         {
@@ -274,6 +344,7 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
             _elapsed = 0;
             _targetName = name;
             _arrivalText = arrivalText;
+            _segmentAction = action;
         }
 
         CurrentActionText = $"前往{name}…";
@@ -330,9 +401,11 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
                 // 插值为纯内存计算，任意线程安全；结果经 IUiDispatcher 切 UI 线程刷新（开发规范第 4 节）
                 var looping = IsLooping;
                 string? arrivalText;
+                SampleAction action;
                 lock (_motionLock)
                 {
                     arrivalText = _arrivalText;
+                    action = _segmentAction;
                 }
 
                 _ui.Invoke(() =>
@@ -346,6 +419,7 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
                             return; // 往复循环：到位即自动反向，不显示"已到位"停留态
                         }
 
+                        ApplySampleAction(action, frame);
                         if (ChainQueuedSegment())
                         {
                             return; // 多段动作（抓取序列）：到位即推进下一段
@@ -401,8 +475,26 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
             return false;
         }
 
-        MoveTo(next.Angles, next.Name, next.ArrivalText);
+        MoveTo(next.Angles, next.Name, next.ArrivalText, next.Action);
         return true;
+    }
+
+    /// <summary>运动段到位时处置样品（UI 线程调用）：夹住 = 记录携带中的样品与其被夹住时的关节角（视口据此让样品随 J6 运动、
+    /// 并隐藏货架原位的样品）；松开 = 清除携带状态。仅三维演示状态，不改样品档案。</summary>
+    private void ApplySampleAction(SampleAction action, double[] frame)
+    {
+        if (action == SampleAction.Attach && _sequenceCode is not null)
+        {
+            CarriedSampleAngles = (double[])frame.Clone();
+            CarriedSampleLabel = _sequenceLabel;
+            CarriedSampleCode = _sequenceCode;   // 最后赋值：视口收到通知时其余属性已就绪
+        }
+        else if (action == SampleAction.Detach)
+        {
+            CarriedSampleCode = null;
+            CarriedSampleLabel = string.Empty;
+            CarriedSampleAngles = null;
+        }
     }
 
     /// <summary>
