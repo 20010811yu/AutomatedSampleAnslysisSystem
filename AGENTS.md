@@ -50,12 +50,15 @@
 | `scene/conveyor_a.stl` | `_CC01AC-W40-L1.715(5050)002`（传送带总成下） | **传送带A：放置进料的生产样** | #32CD32（`Brush.Robot.Conveyor`） |
 | `scene/conveyor_b.stl` | `Symmetry of EMB03-W40-L1.572`（传送带总成下，A 的镜像） | **传送带B：放置进料的生产样** | #32CD32（`Brush.Robot.Conveyor`） |
 | `scene/conveyor_frame.stl` | `fenxishebei-04-00` 去掉两条传送带后的其余结构 | **传送带整体结构**的机架/横梁/滚筒/电机/传感器等 | 浅灰 #D1D5DB（`Brush.Robot.LightGray`） |
+| `scene/zujian.stl` | `zujian`（`fenxishebei-03-00` 下容器，4 实体） | **光谱仪内放置清理激发态的结构装置** | #F5F5DC（`Brush.Robot.Zujian`） |
+| `scene/spectrometer_frame.stl` | `fenxishebei-03-00`（去掉 zujian）+ `jifashenbei-00` + `jifashenbei-001`，三者合为一个整体 | **光谱仪结构**（SIRIUS500 本体、激发设备主体与顶板等） | 浅灰 #D1D5DB（`Brush.Robot.LightGray`） |
+| （无独立分件） | `SOLID009`（`YUF_D13_L35` 下竖直圆柱，X802.5~816.5 / Y-449.3~-435.2 / Z563.4~599.6）正下方所对的平面 | **样品的激发台** = `jifashenbei-001` 顶板上表面，中心约 (809.5, -442.2, 532.8) mm，在 `spectrometer_frame.stl` 内 | 随 `spectrometer_frame` 浅灰 |
 | `scene/fenxi02.stl` | `fenxishebei-02-00` 聚合分件 | 分析工位 | 浅灰 #D1D5DB（`Brush.Robot.LightGray`） |
-| `scene/scene_static.stl` | 场景其余静态件（含传送带下方支撑腿等） | CAD 场景静态件 | 场景灰 #6B7280（`Brush.Robot.Scene`） |
+| `scene/scene_static.stl` | 场景其余静态件（含传送带下方支撑腿、光谱仪范围内的台架横梁等） | CAD 场景静态件 | 场景灰 #6B7280（`Brush.Robot.Scene`） |
 | `scene/slots/*.stl` | D55X8 货架子结构（`slots.json` 映射库位号） | 货架库位，可见性/材质按样品状态切换 | 按库位状态（`Brush.RackSlot.*`） |
 | `gripper.stl` | `fenxishebei-01-00` 末端执行器（夹爪本体 + E-ELGPS40 电动夹爪 + 夹指） | 法兰夹爪，挂 J6 随腕部运动 | #374151（`Brush.Robot.Gripper`） |
 | `wrist_tubular / wrist_tilt / wrist_disk.stl` | IRB1200 Link4–6 | 腕部（J4 / J5 / J6） | #2563EB（`Brush.Robot.Wrist`） |
 | `base_column.stl` | IRB1200 底座 | 机器人基座 | #9CA3AF（`Brush.Robot.Base`） |
 | `upper_arm / lower_arm / housing.stl` | IRB1200 Link1–3 | 机身（J1 / J2 / J3） | #D6D9DE（`Brush.Robot.Body`） |
 
-资产工具在 `tools/robot-assets/`：独立分件由 `export_*.py` 从 `C:\Users\YK\Desktop\1218.FCStd` 导出（freecadcmd 运行，STL 即场景坐标）；从 `scene_static.stl` 拆出分件一律用 `remove_components_from_scene.py`（先 `dry` 核对、再 `apply`，并做区域外逐面比对）——**禁止全量重跑 `import_1218_scene.py` 覆盖现用文件**：现用文件在导入后做过多次未落入脚本的手工清理，全量重导会把已清理的几何带回来。
+资产工具在 `tools/robot-assets/`：独立分件由 `export_*.py` 从 `C:\Users\YK\Desktop\1218.FCStd` 导出（freecadcmd 运行，STL 即场景坐标）；从 `scene_static.stl` 拆出分件一律用 `remove_components_from_scene.py`（先 `dry` 核对、再 `apply`，并做区域外逐面比对）；范围大的总成（如光谱仪）的包围盒内常套着别的设备，**必须先跑 `verify_blocks_near.py` 做到参考网格的距离核对**，把远距块交给删除脚本强制保留——**禁止全量重跑 `import_1218_scene.py` 覆盖现用文件**：现用文件在导入后做过多次未落入脚本的手工清理，全量重导会把已清理的几何带回来。

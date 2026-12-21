@@ -99,7 +99,7 @@
   ],
   "parts": [
     {
-      "comment": "CAD 场景静态件（STL 即世界坐标，不参与机器人摆放变换）。2026-12-21 移除生成时未排除的法兰夹爪残留：停在 CAD 法兰原位的 12 个连通块共 12916 面（区域 X540-770 / Y-400..-175 / Z855-920，按共享顶点连通块整体删除）；夹爪现由 gripper.stl 挂 J6 随腕部运动。重新导入时 import_1218_scene.py 已排除 fenxishebei-01，不会再出现。2026-12-21 又按连通块拆出相机结构（视场镜件 → camera.stl）与传送带总成（fenxishebei-04-00 → conveyor_a/b/frame.stl，tools/robot-assets/remove_components_from_scene.py）；传送带下方的支撑腿不属于该总成，仍在 scene_static 内",
+      "comment": "CAD 场景静态件（STL 即世界坐标，不参与机器人摆放变换）。2026-12-21 移除生成时未排除的法兰夹爪残留：停在 CAD 法兰原位的 12 个连通块共 12916 面（区域 X540-770 / Y-400..-175 / Z855-920，按共享顶点连通块整体删除）；夹爪现由 gripper.stl 挂 J6 随腕部运动。重新导入时 import_1218_scene.py 已排除 fenxishebei-01，不会再出现。2026-12-21 又按连通块拆出相机结构（视场镜件 → camera.stl）与传送带总成（fenxishebei-04-00 → conveyor_a/b/frame.stl，tools/robot-assets/remove_components_from_scene.py）；传送带下方的支撑腿不属于该总成，仍在 scene_static 内。同日拆出光谱仪结构（fenxishebei-03-00 + jifashenbei-00/001 → spectrometer_frame.stl + zujian.stl）：该范围框内套着台架横梁、支撑腿等别的设备，按对象包围盒 + 到参考网格距离双重核对后保留在 scene_static 内",
       "file": "scene/scene_static.stl",
       "joint": null
     },
@@ -131,6 +131,16 @@
     {
       "comment": "传送带其余结构（fenxishebei-04-00 去掉两条传送带后的机架/横梁/滚筒/电机/传感器/挡料块等，84 实体，147464 面，2.0mm/0.5° 细分；总成末端 6 件 fenxishebei-04-001/-04-04/-04-05 及其镜像沿用既有排除项未导出）。浅灰（Brush.Robot.LightGray）。包围盒 (820.0,-153.0,335.0)-(2080.0,198.3,613.0)",
       "file": "scene/conveyor_frame.stl",
+      "joint": null
+    },
+    {
+      "comment": "光谱仪整体其余结构（= fenxishebei-03-00 容器去掉 zujian + 顶层实体 jifashenbei-00 激发设备主体 + jifashenbei-001 顶板，三者合为一个整体的光谱仪结构；164 实体，79845 面，2.0mm/0.5° 细分；tools/robot-assets/export_spectrometer.py 导出，STL 即场景坐标）。样品激发台 = SOLID009（YUF_D13_L35 下竖直圆柱，X802.5~816.5 / Y-449.3~-435.2 / Z563.4~599.6）正下方所对的平面，即 jifashenbei-001 顶板上表面，中心约 (809.5,-442.2,532.8)。2026-12-21 从 scene_static 拆出，浅灰（Brush.Robot.LightGray）。包围盒 (343.0,-1130.2,-657.9)-(967.3,-295.0,788.0)",
+      "file": "scene/spectrometer_frame.stl",
+      "joint": null
+    },
+    {
+      "comment": "zujian（光谱仪 fenxishebei-03-00 下的容器 zujian，放置清理激发态的结构装置，4 实体，3052 面，1.0mm/0.35° 细分）。2026-12-21 从 scene_static 拆出单独上色米色（Brush.Robot.Zujian #F5F5DC）。包围盒 (317.0,-350.0,0.0)-(502.0,-275.0,283.0)",
+      "file": "scene/zujian.stl",
       "joint": null
     },
     {

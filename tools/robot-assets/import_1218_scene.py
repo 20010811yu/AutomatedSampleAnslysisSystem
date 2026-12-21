@@ -30,7 +30,8 @@ JUNK_TYPE_KEYWORDS = ("origin", "plane", "line", "point", "axis", "datum")
 EXCLUDE_NAME_KEYWORDS = ("fenxishebei-01", "fenxishebei_01", "irb1200", "irc5",
     "scanner+lens", "e-elgps40", "solid005", "fenxishebei-01-02",
     "fenxishebei-04-001", "fenxishebei-04-04", "fenxishebei-04-05",
-    "89c689c97ec44ef6")  # 视场镜件（三维监控相机结构：FV60 支架 + MV-CS050-10GMGC 相机 + MVL-MF1228M-8MP 镜头）→ export_camera.py 单独导出上色
+    "89c689c97ec44ef6",  # 视场镜件（三维监控相机结构：FV60 支架 + MV-CS050-10GMGC 相机 + MVL-MF1228M-8MP 镜头）→ export_camera.py 单独导出上色
+    "jifashenbei-00")    # jifashenbei-00 / jifashenbei-001 顶层实体（光谱仪结构的激发设备主体与顶板）→ export_spectrometer.py 单独导出上色
 BASE_LABEL = "COMPOUND404"
 
 
@@ -134,7 +135,8 @@ def main():
         robot_roots.append(base_obj)
     # D55X8 货架子树（D55X8-025/D55X8-057，库位分件由 export_d55_slots.py 单独导出）不并入场景静态件
     # 传送带总成 fenxishebei-04-00 子树（export_conveyor.py 单独导出 conveyor_a/b/frame）不并入场景静态件
-    for slot_root_name in ("D55X8_1", "D55X8_2", "fenxishebei_04_00"):
+    # 光谱仪 fenxishebei-03-00 子树（export_spectrometer.py 单独导出 spectrometer_frame / zujian）不并入场景静态件
+    for slot_root_name in ("D55X8_1", "D55X8_2", "fenxishebei_04_00", "fenxishebei_03_00"):
         slot_root = next((o for o in doc.Objects if o.Name == slot_root_name), None)
         if slot_root is not None:
             robot_roots.append(slot_root)
