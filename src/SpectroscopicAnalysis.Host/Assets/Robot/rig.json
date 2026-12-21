@@ -99,6 +99,7 @@
   ],
   "parts": [
     {
+      "comment": "CAD 场景静态件（STL 即世界坐标，不参与机器人摆放变换）。2026-12-21 移除生成时未排除的法兰夹爪残留：停在 CAD 法兰原位的 12 个连通块共 12916 面（区域 X540-770 / Y-400..-175 / Z855-920，按共享顶点连通块整体删除）；夹爪现由 gripper.stl 挂 J6 随腕部运动。重新导入时 import_1218_scene.py 已排除 fenxishebei-01，不会再出现",
       "file": "scene/scene_static.stl",
       "joint": null
     },
