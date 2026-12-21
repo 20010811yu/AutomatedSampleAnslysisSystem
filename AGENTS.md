@@ -58,7 +58,8 @@
 | `scene/scene_static.stl` | 场景其余静态件（含传送带下方支撑腿、光谱仪范围内的台架横梁等） | CAD 场景静态件 | 场景灰 #6B7280（`Brush.Robot.Scene`） |
 | `scene/slots/*.stl` | D55X8 货架子结构（`slots.json` 映射库位号） | 货架库位，可见性/材质按样品状态切换 | 按库位状态（`Brush.RackSlot.*`） |
 | `scene/slots/m01.stl`（库位号 `M01`） | `SOLID`（1218.FCStd 容器 `D55X8` 下，30×30×8，中心 (968.5, -208.0, 458.5) mm） | **手动进料位的生产样**，放在 `fenxishebei-BASE-04-1` 平板（X922~1047 / Y-248~-168 / 台面 Z460.5，平板本体在 `scene_static.stl` 内，场景灰）上；常驻显示（不绑定样品档案），点位按钮「手动进料」取出/放回，进给方向同货架A（+X）。`tools/robot-assets/export_manual_feed.py` 导出；同日按其包围盒从 `scene_static.stl` 删除重复的灰色副本（1 块 72 面） | #B0C4DE（`Brush.Robot.ProductionSample`，用户指定固定色） |
-| `gripper.stl` | `fenxishebei-01-00` 末端执行器（夹爪本体 + E-ELGPS40 电动夹爪 + 夹指） | 法兰夹爪，挂 J6 随腕部运动 | #374151（`Brush.Robot.Gripper`） |
+| `scene/slots/ca.stl` / `scene/slots/cb.stl`（库位号 `CA` / `CB`） | `\X2\4EA754C1\X0\` / `Symmetry of \X2\4EA754C1\X0\`（1218.FCStd 容器 `fenxishebei-04-00` 下，各 2 实体约 73.5×65×8，中心 (872.8, 119.0, 518.3) / (872.8, -41.0, 518.3) mm，B 为 A 的镜像） | **进料带A / 进料带B 的生产样待夹取位置**，平放在 `conveyor_a` / `conveyor_b` 带面（带面顶 Z514.3）上；常驻显示（不绑定样品档案），点位按钮「进料带A夹取」/「进料带B夹取」取出/放回，进给方向同货架A（+X）；**夹取信号暂未设置，仅按钮触发**。`tools/robot-assets/export_conveyor_feed.py` 导出；2026-12-21 按其包围盒从 `conveyor_frame.stl` 删除重复的灰色副本（4 块 400 面） | #B0C4DE（`Brush.Robot.ProductionSample`） |
+| `gripper.stl` | `fenxishebei-01-00` 末端执行器（夹爪本体 + E-ELGPS40 电动夹爪 + 夹指）；**不含**电动夹爪容器内的 `COMPOUND408`、`COMPOUND409`（2026-12-21 用户要求删除，导出脚本 `EXCLUDED_OBJECTS` 排除） | 法兰夹爪，挂 J6 随腕部运动 | #374151（`Brush.Robot.Gripper`） |
 | `wrist_tubular / wrist_tilt / wrist_disk.stl` | IRB1200 Link4–6 | 腕部（J4 / J5 / J6） | #2563EB（`Brush.Robot.Wrist`） |
 | `base_column.stl` | IRB1200 底座 | 机器人基座 | #9CA3AF（`Brush.Robot.Base`） |
 | `upper_arm / lower_arm / housing.stl` | IRB1200 Link1–3 | 机身（J1 / J2 / J3） | #D6D9DE（`Brush.Robot.Body`） |

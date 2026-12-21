@@ -418,6 +418,13 @@
                             <Button Content="手动进料" Margin="0,0,8,0" Padding="12,5"
                                     Command="{Binding Robot.ManualFeedCommand}"
                                     Style="{StaticResource SecondaryBtn}" />
+                            <!-- 进料带A/B 夹取：夹爪前往传送带上生产样的待夹取位取出（已持有该样时再点为放回）；夹取信号暂未设置，仅按钮触发 -->
+                            <Button Content="进料带A夹取" Margin="0,0,8,0" Padding="12,5"
+                                    Command="{Binding Robot.FeedACommand}"
+                                    Style="{StaticResource SecondaryBtn}" />
+                            <Button Content="进料带B夹取" Margin="0,0,8,0" Padding="12,5"
+                                    Command="{Binding Robot.FeedBCommand}"
+                                    Style="{StaticResource SecondaryBtn}" />
                             <!-- A↔B 往复循环：到位后自动反向运动，直至点击「停止」（循环中置灰防重复启动） -->
                             <Button Content="A↔B 往复循环" Margin="0,0,8,0" Padding="12,5"
                                     Command="{Binding Robot.StartLoopCommand}"

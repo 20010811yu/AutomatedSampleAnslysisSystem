@@ -66,6 +66,6 @@
     <Color x:Key="Color.Robot.Conveyor">#32CD32</Color>
     <!-- zujian（CAD：光谱仪 fenxishebei-03-00 下放置清理激发态的结构装置；米色独立标识；光谱仪整体其余结构 spectrometer_frame 用 Robot.LightGray 浅灰） -->
     <Color x:Key="Color.Robot.Zujian">#F5F5DC</Color>
-    <!-- 生产样（手动进料位 M01：CAD D55X8 下 SOLID，放在 fenxishebei-BASE-04-1 平板上；用户指定固定色） -->
+    <!-- 生产样（手动进料位 M01：CAD D55X8 下 SOLID，放在 fenxishebei-BASE-04-1 平板上；进料带待夹取位 CA/CB：传送带A/B 带面上的生产样；用户指定固定色） -->
     <Color x:Key="Color.Robot.ProductionSample">#B0C4DE</Color>
 </ResourceDictionary>

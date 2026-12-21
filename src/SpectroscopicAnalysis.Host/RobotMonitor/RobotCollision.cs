@@ -5,7 +5,7 @@ namespace SpectroscopicAnalysis.Host.RobotMonitor;
 /// <summary>
 /// 场景静态障碍高度图（2.5D 栅格，世界坐标 mm）：每格记录格内几何的最高点，视为自地面起算的实心柱。
 /// 数据取自三维监控的全部静态场景分件（scene_static、光谱仪、打标机、相机、传送带等）；货架区域（任一库位轴心 <see cref="RackClearRadius"/> 内的格）不计入——
-/// 货架框架把库位整个罩住，按实心柱处理会让抓取姿态本身判为碰撞，货架内的避让改由"邻近已占用样品"障碍承担。
+/// 货架框架把库位整个罩住，按实心柱处理会让抓取姿态本身判为碰撞，货架内的避让改由"邻近已占用样品"障碍承担（进料带待夹取位 CA/CB 同理：其下的带面不计为障碍）。
 /// 低于 <see cref="MinObstacleHeight"/> 的地面垫板等忽略。
 /// </summary>
 public sealed class ObstacleHeightMap

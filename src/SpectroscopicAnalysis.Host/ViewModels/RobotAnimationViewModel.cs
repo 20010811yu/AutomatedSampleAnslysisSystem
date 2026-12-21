@@ -138,7 +138,8 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     private double[]? _carriedSampleAngles;
 
     /// <summary>刷新货架库位占用状态（档案查询在后台线程；结果整体替换触发视口重渲染）。
-    /// 手动进料位 <see cref="ManualFeedCode"/> 不绑定样品档案，恒记为常驻生产样（被夹爪携带时由视口按携带状态隐藏）。</summary>
+    /// 手动进料位 <see cref="ManualFeedCode"/> 与进料带待夹取位 <see cref="FeedACode"/> / <see cref="FeedBCode"/> 不绑定样品档案，
+    /// 恒记为常驻生产样（被夹爪携带时由视口按携带状态隐藏）。</summary>
     public void RefreshSlotStates()
     {
         var states = new Dictionary<string, string>();
@@ -154,6 +155,11 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
         }
 
         states.TryAdd(ManualFeedCode, RackSlotItem.StateProduction);
+        foreach (var code in FeedCodes)
+        {
+            states.TryAdd(code, RackSlotItem.StateProduction);
+        }
+
         _ui.Invoke(() => SlotStates = states);
     }
 
@@ -163,10 +169,35 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     /// <summary>手动进料位上的样品标签（动作文案用）。</summary>
     public const string ManualFeedLabel = "生产样";
 
-    /// <summary>点击「手动进料」：夹爪前往手动进料位执行取出（进场 → 预抓取位 → 推进夹住 → 抽出 → 抬升，生产样随夹爪运动）；
-    /// 已持有该生产样时再点为放回。抓取流程与货架库位一致。</summary>
+    /// <summary>
+    /// 点击「手动进料」：夹爪前往手动进料位执行取出（进场 → 预抓取位 → 推进夹住 → 抽出 → 抬升，生产样随夹爪运动）；
+    /// 已持有该生产样时再点为放回。抓取流程与货架库位一致。
+    /// </summary>
     [RelayCommand]
     private Task ManualFeed() => GraspSlotAsync(ManualFeedCode, ManualFeedLabel);
+
+    /// <summary>进料带A 待夹取位库位号（slots.json CA：传送带A 上的生产样，CAD 对象 \X2\4EA754C1\X0\）；进给方向与货架A 一致（世界 +X）。</summary>
+    public const string FeedACode = "CA";
+
+    /// <summary>进料带B 待夹取位库位号（slots.json CB：传送带B 上的生产样，CAD 对象 Symmetry of \X2\4EA754C1\X0\，A 的镜像）。</summary>
+    public const string FeedBCode = "CB";
+
+    /// <summary>进料带待夹取位库位号（CA / CB）：恒记为常驻生产样。</summary>
+    public static readonly string[] FeedCodes = [FeedACode, FeedBCode];
+
+    /// <summary>进料带A / B 上的样品标签（动作文案用）。</summary>
+    public const string FeedALabel = "进料带A生产样";
+    public const string FeedBLabel = "进料带B生产样";
+
+    /// <summary>
+    /// 点击「进料带A夹取」/「进料带B夹取」：夹爪前往对应传送带上的待夹取位执行取出（流程同手动进料）；
+    /// 已持有该样品时再点为放回。夹取信号暂未设置，仅由按钮触发。
+    /// </summary>
+    [RelayCommand]
+    private Task FeedA() => GraspSlotAsync(FeedACode, FeedALabel);
+
+    [RelayCommand]
+    private Task FeedB() => GraspSlotAsync(FeedBCode, FeedBLabel);
 
     /// <summary>可点击的虚拟点位名称（按钮顺序 = 点位A / 点位B / 回原点）。</summary>
     public ObservableCollection<string> Stations { get; } = ["点位A", "点位B", "回原点"];

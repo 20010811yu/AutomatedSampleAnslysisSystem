@@ -22,7 +22,7 @@ public sealed record GraspSequence(IReadOnlyList<GraspStep> Steps, Vec3 Approach
 /// <summary>
 /// 货架库位抓取规划。
 /// 抓取姿态：工具点对准库位中心（样品中心），夹爪水平朝库位进给（工具 +X = 进给方向），两指开合面保持水平、指面朝上（工具 +Z = 世界竖直向上）。
-/// 进给方向正对货架开口：货架A 与手动进料位 M01 取世界 +X，货架B 取世界 −Y；该方向无碰撞/不可达时才尝试其他方向。
+/// 进给方向正对货架开口：货架A、手动进料位 M01 与进料带待夹取位 CA/CB 取世界 +X，货架B 取世界 −Y；该方向无碰撞/不可达时才尝试其他方向。
 /// 取出序列（货架为层叠式，上下层间隙仅数毫米，不能竖直拔出）：
 ///   进场 → 预抓取位（进给反方向 <see cref="StandOffMillimeters"/>）→ 推进到抓取位 → 夹住 → 沿进给反方向抽出货架 → 抬升 <see cref="LiftHeight"/>。
 /// 放回序列为其逆过程。
@@ -62,7 +62,7 @@ public static class RobotGraspPlanner
     /// <summary>一组抓取姿态：预抓取/抓取位关节角（度）与所选进给方向（世界坐标）。</summary>
     public sealed record GraspPlan(double[] PreGrasp, double[] Grasp, Vec3 ApproachWorld);
 
-    /// <summary>货架A 与手动进料位 M01 的候选进给方向（世界坐标水平单位向量，优先级从高到低）：正对货架开口取 +X，无碰撞/不可达时再尝试其他方向。</summary>
+    /// <summary>货架A、手动进料位 M01 与进料带待夹取位 CA/CB 的候选进给方向（世界坐标水平单位向量，优先级从高到低）：正对货架开口取 +X，无碰撞/不可达时再尝试其他方向。</summary>
     private static readonly Vec3[] ApproachesA =
     [
         new(1, 0, 0), new(0, -1, 0), new(-1, 0, 0), new(0, 1, 0),
@@ -74,7 +74,7 @@ public static class RobotGraspPlanner
         new(0, -1, 0), new(1, 0, 0), new(-1, 0, 0), new(0, 1, 0),
     ];
 
-    /// <summary>按库位号取候选进给方向：B 开头为货架B，其余（货架A、手动进料位 M01）正对 +X。</summary>
+    /// <summary>按库位号取候选进给方向：B 开头为货架B，其余（货架A、手动进料位 M01、进料带待夹取位 CA/CB）正对 +X。</summary>
     private static Vec3[] ApproachesFor(string positionCode) =>
         positionCode.StartsWith("B", StringComparison.Ordinal) ? ApproachesB : ApproachesA;
 

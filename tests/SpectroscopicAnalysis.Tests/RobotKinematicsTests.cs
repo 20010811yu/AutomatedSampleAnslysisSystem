@@ -112,7 +112,7 @@ public sealed class RobotKinematicsTests
         var scene = RobotSceneAssets.Current;
 
         Assert.NotNull(scene.Placement);
-        Assert.Equal(58, scene.Slots.Count);   // 货架A 25 + 货架B 32 + 手动进料位 M01
+        Assert.Equal(60, scene.Slots.Count);   // 货架A 25 + 货架B 32 + 手动进料位 M01 + 进料带待夹取位 CA/CB
 
         foreach (var (code, slotWorld) in scene.Slots.OrderBy(s => s.Key, StringComparer.Ordinal))
         {
@@ -162,7 +162,8 @@ public sealed class RobotKinematicsTests
         var placement = scene.Placement!;
 
         // 邻位样品为空：侧面进给本可无碰撞，演示序列仍应正对货架开口
-        foreach (var code in new[] { "A13", "A25", RobotAnimationViewModel.ManualFeedCode })
+        foreach (var code in new[] { "A13", "A25", RobotAnimationViewModel.ManualFeedCode,
+                     RobotAnimationViewModel.FeedACode, RobotAnimationViewModel.FeedBCode })
         {
             var pick = RobotGraspPlanner.PlanPick(scene.Slots[code], code, code, placement, RobotPoses.Home, ContextWith());
             Assert.Equal(new Vec3(1, 0, 0), Assert.IsType<GraspSequence>(pick).ApproachWorld);
@@ -238,6 +239,36 @@ public sealed class RobotKinematicsTests
         await vm.ManualFeedCommand.ExecuteAsync(null);
         Assert.True(vm.IsMoving, $"放回未启动：{vm.CurrentActionText}");
         Assert.Equal("已放回：M01（生产样）", await WaitAndGetTextAsync(vm));
+        Assert.Null(vm.CarriedSampleCode);
+        vm.StopMotionCommand.Execute(null);
+    }
+
+    [Theory]
+    [InlineData(RobotAnimationViewModel.FeedACode, "进料带A生产样")]
+    [InlineData(RobotAnimationViewModel.FeedBCode, "进料带B生产样")]
+    public async Task 进料带夹取_按钮取出生产样再点放回_流程与手动进料一致(string code, string name)
+    {
+        var vm = new RobotAnimationViewModel(new FakeUiDispatcher(), new FakeSampleRepository(), new SampleDataChangeNotifier());
+        var scene = RobotSceneAssets.Current;
+        var slot = scene.Slots[code];
+
+        // 进料带待夹取位不绑定样品档案，但常驻为生产样
+        Assert.Equal(RackSlotItem.StateProduction, vm.SlotStates[code]);
+
+        var command = code == RobotAnimationViewModel.FeedACode ? vm.FeedACommand : vm.FeedBCommand;
+        await command.ExecuteAsync(null);
+        Assert.True(vm.IsMoving, $"{name} 未启动：{vm.CurrentActionText}");
+        Assert.Equal($"已取出：{code}（{name}）", await WaitAndGetTextAsync(vm));
+        Assert.Equal(code, vm.CarriedSampleCode);
+        var graspTcp = scene.Placement!.ToWorld(RobotKinematics.Forward(vm.CarriedSampleAngles!).Position);
+        Assert.Equal(slot.X, graspTcp.X, 3);
+        Assert.Equal(slot.Y, graspTcp.Y, 3);
+        Assert.Equal(slot.Z, graspTcp.Z, 3);
+
+        // 再点：放回原位
+        await command.ExecuteAsync(null);
+        Assert.True(vm.IsMoving, $"放回未启动：{vm.CurrentActionText}");
+        Assert.Equal($"已放回：{code}（{name}）", await WaitAndGetTextAsync(vm));
         Assert.Null(vm.CarriedSampleCode);
         vm.StopMotionCommand.Execute(null);
     }
