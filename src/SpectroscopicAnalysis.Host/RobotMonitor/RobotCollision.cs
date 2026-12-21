@@ -119,9 +119,8 @@ public sealed class ObstacleHeightMap
                 }
             }
         }
-
-
     }
+
     private static long KeyOf(int gx, int gy) => ((long)gx << 32) | (uint)gy;
 }
 
