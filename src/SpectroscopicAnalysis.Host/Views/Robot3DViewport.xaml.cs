@@ -532,12 +532,14 @@ public partial class Robot3DViewport
     }
 
     /// <summary>分件材质刷（只取主题资源键，禁止硬编码——开发规范 UI 规则 7；后台线程取自 App 级字典）。
-    /// fenxi02（分析工位 fenxishebei-02-00 聚合分件）→ 浅灰；CAD 场景静态件（scene_static / dabiao 打标机）→ 场景灰；
+    /// fenxi02（分析工位 fenxishebei-02-00 聚合分件）→ 浅灰；dabiao（激光打标机，CAD 模块 550-立柱+内罩(1)）→ 道奇蓝；
+    /// scene_static（CAD 场景静态件）→ 场景灰；
     /// gripper（法兰夹爪）→ 深灰；link6/腕部 → 主色蓝；基座/其余 → 机身灰。</summary>
     private static Brush MaterialBrushFor(string file)
     {
-        var key = file.Contains("fenxi02", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.LightGray"
-            : file.Contains("scene_static", StringComparison.OrdinalIgnoreCase) || file.Contains("dabiao", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Scene"
+        var key = file.Contains("dabiao", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Marker"
+            : file.Contains("fenxi02", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.LightGray"
+            : file.Contains("scene_static", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Scene"
             : file.Contains("gripper", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Gripper"
             : file.Contains("link6", StringComparison.OrdinalIgnoreCase) || file.StartsWith("wrist", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Wrist"
             : file.Contains("base", StringComparison.OrdinalIgnoreCase) || file.StartsWith("base", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Base"

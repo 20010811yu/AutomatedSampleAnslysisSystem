@@ -57,4 +57,6 @@
     <Color x:Key="Color.Robot.LightGray">#D1D5DB</Color>
     <!-- 法兰夹爪（fenxishebei-01-00 末端执行器；深灰与机身/腕部蓝拉开层次） -->
     <Color x:Key="Color.Robot.Gripper">#374151</Color>
+    <!-- 激光打标机（dabiao：CAD 模块 550-立柱+内罩(1)，含 GL-01 打标头 + scanner+lens；道奇蓝独立标识设备） -->
+    <Color x:Key="Color.Robot.Marker">#1E90FF</Color>
 </ResourceDictionary>

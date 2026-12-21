@@ -109,7 +109,7 @@
       "joint": null
     },
     {
-      "comment": "打标机完整装配（dabiao.FCStd：GL-01 打标头融合体含伸出轴 + scanner+lens 组件[转接座 HousingSAPZ11A + JG+SL+1064 激光器 + 10mm 光束扩束镜片]，2026-12-19 补齐此前遗漏的 scanner+lens 部分；67060 面，1.5mm/0.35° 细分）。放置位置（场景坐标 mm）：全局包围盒 (841.9,-386.2,990.1)-(953.1,307.8,1121.5)（STL 即场景坐标，无需变换）",
+      "comment": "打标机完整装配（dabiao.FCStd：GL-01 打标头融合体含伸出轴 + scanner+lens 组件[转接座 HousingSAPZ11A + JG+SL+1064 激光器 + 10mm 光束扩束镜片]，2026-12-19 补齐此前遗漏的 scanner+lens 部分；67060 面，1.5mm/0.35° 细分）。放置位置（场景坐标 mm）：全局包围盒 (841.9,-386.2,990.1)-(957.6,307.8,1121.5)（STL 即场景坐标，无需变换）。对应 CAD 模块 550-立柱+内罩(1)（1218.FCStd 容器 _550_X2_62536807673A_X0___X2_7ACB67F1_X0___X2_51498DEF_X0__1_，48 实体 = 打标头融合体 + scanner_lens，无其他几何）；2026-12-21 单独上色道奇蓝（Brush.Robot.Marker #1E90FF）标识激光打标设备",
       "file": "scene/dabiao.stl",
       "joint": null
     },
