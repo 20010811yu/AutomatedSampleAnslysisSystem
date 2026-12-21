@@ -410,6 +410,14 @@
                             <Button Content="回原点" Margin="0,0,8,0" Padding="12,5"
                                     Command="{Binding Robot.MoveToHomeCommand}"
                                     Style="{StaticResource SecondaryBtn}" />
+                            <!-- 测厚：夹爪夹着样品到测厚点位正上方，J6 带动夹爪与样品旋转 180°，测量等待后回转（须先持有样品） -->
+                            <Button Content="测厚" Margin="0,0,8,0" Padding="12,5"
+                                    Command="{Binding Robot.MeasureThicknessCommand}"
+                                    Style="{StaticResource SecondaryBtn}" />
+                            <!-- 手动进料：夹爪前往手动进料位取出生产样（已持有该样时再点为放回），流程同点击货架库位 -->
+                            <Button Content="手动进料" Margin="0,0,8,0" Padding="12,5"
+                                    Command="{Binding Robot.ManualFeedCommand}"
+                                    Style="{StaticResource SecondaryBtn}" />
                             <!-- A↔B 往复循环：到位后自动反向运动，直至点击「停止」（循环中置灰防重复启动） -->
                             <Button Content="A↔B 往复循环" Margin="0,0,8,0" Padding="12,5"
                                     Command="{Binding Robot.StartLoopCommand}"
