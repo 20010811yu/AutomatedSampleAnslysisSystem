@@ -252,15 +252,15 @@ public sealed class RobotKinematicsTests
     {
         var placement = RobotSceneAssets.Current.Placement!;
 
-        // 夹爪停在 A13 的抓取位并持样，A12（同层相邻列，间距 100mm）为障碍：不碰撞
+        // 夹爪停在 A13 的抓取位并持样，A11/A14（同层相邻列，间距 100mm）为障碍：不碰撞
         var scene = RobotSceneAssets.Current;
         var plan = RobotGraspPlanner.Plan(scene.Slots["A13"], placement, RobotPoses.Home)!;
-        Assert.False(RobotCollision.Collides(plan.Grasp, placement, ContextWith(scene.Slots["A12"]), carrying: true));
+        Assert.False(RobotCollision.Collides(plan.Grasp, placement, ContextWith(scene.Slots["A11"], scene.Slots["A14"]), carrying: true));
 
         // 把 J1 稍转一下使样品横扫向 A12：应判碰撞
         var swept = (double[])plan.Grasp.Clone();
         swept[0] -= 8;
-        Assert.True(RobotCollision.Collides(swept, placement, ContextWith(scene.Slots["A12"]), carrying: true));
+        Assert.True(RobotCollision.Collides(swept, placement, ContextWith(scene.Slots["A11"], scene.Slots["A14"]), carrying: true));
     }
 
     [Fact]

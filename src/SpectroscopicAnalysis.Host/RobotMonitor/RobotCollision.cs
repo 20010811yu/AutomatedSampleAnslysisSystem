@@ -117,7 +117,7 @@ public sealed class ObstacleHeightMap
 public sealed record CollisionContext(ObstacleHeightMap? Map, IReadOnlyList<Vec3> NeighborSamples);
 
 /// <summary>
-/// 机器人碰撞模型：大臂/小臂/腕部按"沿轴线的采样点 + 等效半径"的胶囊链近似，夹持的样品按球体近似；
+/// 机器人碰撞模型：大臂/小臂/腕部按"沿轴线的采样点 + 等效半径"的胶囊链近似，夹持的样品按竖直圆柱近似；
 /// 障碍为场景高度图（实心柱）与货架内样品（竖直圆柱）。全部为保守的简化模型，用于三维演示中的路径筛选。
 /// </summary>
 public static class RobotCollision
@@ -165,7 +165,7 @@ public static class RobotCollision
         return SegmentHits(shoulder, elbow, UpperArmRadius, context)
                || SegmentHits(elbow, wrist, ForearmRadius, context)
                || SegmentHits(wrist, tool, WristRadius, context, thinNearEnd: true, tool)
-               || (carrying && PointHits(tool, SampleRadius, context));
+               || (carrying && SampleHits(tool, context));
     }
 
     /// <summary>两姿态间按运动引擎同样的缓入缓出插值采样，是否有任一采样姿态与障碍相交。</summary>
@@ -225,6 +225,15 @@ public static class RobotCollision
         return false;
     }
 
+    /// <summary>点到样品圆柱（半径与半高均为 SampleRadius）表面的距离：径向、竖向超出圆柱的部分求模（在圆柱表面上为 0）。</summary>
+    private static double CylinderDistance(Vec3 p, Vec3 slot, double radius, double halfHeight)
+    {
+        var radial = Math.Sqrt((p.X - slot.X) * (p.X - slot.X) + (p.Y - slot.Y) * (p.Y - slot.Y));
+        var radialExcess = Math.Max(radial - radius, 0.0);
+        var verticalExcess = Math.Max(Math.Abs(p.Z - slot.Z) - halfHeight, 0.0);
+        return Math.Sqrt(radialExcess * radialExcess + verticalExcess * verticalExcess);
+    }
+
     private static bool PointHits(Vec3 p, double radius, CollisionContext context)
     {
         if (context.Map is not null && p.Z - radius < context.Map.Height(p.X, p.Y))
@@ -234,11 +243,29 @@ public static class RobotCollision
 
         foreach (var slot in context.NeighborSamples)
         {
-            // 样品按竖直圆柱近似（半径与半高均为 SampleRadius）：取点到圆柱表面的距离（径向、竖向超出圆柱的部分求模）
-            var radial = Math.Sqrt((p.X - slot.X) * (p.X - slot.X) + (p.Y - slot.Y) * (p.Y - slot.Y));
-            var radialExcess = Math.Max(radial - SampleRadius, 0.0);
-            var verticalExcess = Math.Max(Math.Abs(p.Z - slot.Z) - SampleRadius, 0.0);
-            if (Math.Sqrt(radialExcess * radialExcess + verticalExcess * verticalExcess) < radius)
+            if (CylinderDistance(p, slot, SampleRadius, SampleRadius) < radius)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 夹持的样品（中心在工具点，同样按竖直圆柱近似）与任一邻近样品相交。
+    /// 层叠式货架上下层样品间隙仅数毫米，按球体近似会误判与正上/正下层样品相交，故两圆柱分别取半径与半高。
+    /// </summary>
+    private static bool SampleHits(Vec3 tool, CollisionContext context)
+    {
+        if (context.Map is not null && tool.Z - SampleRadius < context.Map.Height(tool.X, tool.Y))
+        {
+            return true;
+        }
+
+        foreach (var slot in context.NeighborSamples)
+        {
+            if (CylinderDistance(tool, slot, 2 * SampleRadius, 2 * SampleRadius) <= 0.0)
             {
                 return true;
             }
