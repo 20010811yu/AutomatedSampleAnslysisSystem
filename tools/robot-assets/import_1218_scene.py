@@ -144,8 +144,9 @@ def main():
     robot_base = None
     if base_obj is not None:
         gp = base_obj.getGlobalPlacement()
-        z_axis = gp.Rotation.multVec(FreeCAD.Vector(0, 0, 1))
-        rot_z = round(math.degrees(math.atan2(z_axis.y, z_axis.x)), 1)
+        # 偏航角取旋转后的本体 X 轴在世界 XY 面的方位角（Z 轴绕自身旋转不变，不能用于求偏航）
+        x_axis = gp.Rotation.multVec(FreeCAD.Vector(1, 0, 0))
+        rot_z = round(math.degrees(math.atan2(x_axis.y, x_axis.x)) % 360.0, 1)
         robot_base = {
             "position": [round(gp.Base.x, 1), round(gp.Base.y, 1), round(gp.Base.z, 1)],
             "rotZDeg": rot_z,

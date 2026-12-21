@@ -173,11 +173,22 @@ public partial class Robot3DViewport
 
             _chainHead = head;
 
-            // 分件按所属关节挂进对应节点（joint=null → 静态根，不参与任何关节旋转）
+            // 分件按所属关节挂进对应节点：
+            // - scene/ 下的分件（scene_static / fenxi02 / dabiao）为 CAD 世界坐标静态场景 → 挂场景根，不做任何变换；
+            // - 其余 joint=null 分件（base_column）→ 机器人静态根，随机型整体摆放；
+            // - 挂关节的分件 → 对应关节节点
             var robotRoot = new ModelVisual3D();
+            var worldRoot = new ModelVisual3D();
             var staticGroup = new Model3DGroup();
-            foreach (var (model, joint) in loadedModels)
+            var worldGroup = new Model3DGroup();
+            foreach (var (model, file, joint) in loadedModels)
             {
+                if (joint is null && IsWorldScenePart(file))
+                {
+                    worldGroup.Children.Add(model);
+                    continue;
+                }
+
                 var node = FindNode(head, joint);
                 if (node is null)
                 {
@@ -206,12 +217,14 @@ public partial class Robot3DViewport
                 robotRoot.Content = staticGroup;
             }
 
+            // 世界坐标场景（静态件 + 货架库位分件 D55X8 子结构）不做任何变换：STL 即 CAD 世界坐标
+            worldRoot.Children.Add(new ModelVisual3D { Content = worldGroup });
+            await LoadSlotPartsAsync(assetsDir, worldRoot);
+            RobotRoot.Children.Add(worldRoot);
+
             // 机器人整体摆放位姿（rig.json basePlacement，来自 CAD 底座 COMPOUND404 全局 Placement）：
-            // 先绕基座原点 Z 旋转对齐朝向，再平移到底座位置；缺省时与现状一致（原点、无旋转）
-            // 货架库位分件（D55X8 子结构）与机器人同一容器（共用 basePlacement 变换）
-            var sceneContent = new ModelVisual3D();
-            sceneContent.Children.Add(robotRoot);
-            await LoadSlotPartsAsync(assetsDir, sceneContent);
+            // 先绕基座原点 Z 旋转对齐朝向，再平移到底座位置；缺省时与现状一致（原点、无旋转）。
+            // 变换只作用于机器人本体——场景/库位已是世界坐标，不得随机型变换
             if (_basePlacement is not null)
             {
                 var placement = new Transform3DGroup();
@@ -220,12 +233,12 @@ public partial class Robot3DViewport
                 placement.Children.Add(new TranslateTransform3D(
                     _basePlacement.Pos.X, _basePlacement.Pos.Y, _basePlacement.Pos.Z));
                 var wrapper = new ModelVisual3D { Transform = placement };
-                wrapper.Children.Add(sceneContent); // Visual3D 容器嵌套（Content 只接受 Model3D）
+                wrapper.Children.Add(robotRoot); // Visual3D 容器嵌套（Content 只接受 Model3D）
                 RobotRoot.Children.Add(wrapper);
             }
             else
             {
-                RobotRoot.Children.Add(sceneContent);
+                RobotRoot.Children.Add(robotRoot);
             }
 
             LoadingHint.Visibility = Visibility.Collapsed;
@@ -289,8 +302,12 @@ public partial class Robot3DViewport
 
     // ==================== 货架库位分件（slots.json + 子结构 STL；状态着色/空位隐藏） ====================
 
+    /// <summary>分件是否为 CAD 世界坐标静态场景件（scene/ 目录下的聚合分件；不参与机器人摆放变换）。</summary>
+    private static bool IsWorldScenePart(string file) =>
+        file.Replace('\\', '/').StartsWith("scene/", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>异步加载货架库位分件（slots.json 映射 + 逐子结构 STL；I/O 与解析在后台线程）。
-    /// 分件挂到场景静态容器（与机器人共用 basePlacement 变换），初始隐藏（等首次 SlotStates 应用）。</summary>
+    /// 分件挂到世界坐标场景容器，初始隐藏（等首次 SlotStates 应用）。</summary>
     private async Task LoadSlotPartsAsync(string assetsDir, ModelVisual3D container)
     {
         var manifestPath = Path.Combine(assetsDir, "scene", "slots", "slots.json");
@@ -488,10 +505,10 @@ public partial class Robot3DViewport
     }
 
     /// <summary>UI 线程组装分件模型（材质取主题资源刷；文件名约定：base*→基座灰 / wrist*→腕部主色 / 其余→机身浅灰）。</summary>
-    private List<(Model3D Model, string? Joint)> BuildPartModels(
+    private List<(Model3D Model, string File, string? Joint)> BuildPartModels(
         List<(MeshGeometry3D Mesh, string File, string? Joint)> geometries)
     {
-        var result = new List<(Model3D, string?)>();
+        var result = new List<(Model3D, string File, string? Joint)>();
         foreach (var (mesh, file, joint) in geometries)
         {
             var body = new MaterialGroup();
@@ -508,7 +525,7 @@ public partial class Robot3DViewport
                 Geometry = mesh,
                 Material = body,
             };
-            result.Add((model, joint));
+            result.Add((model, file, joint));
         }
 
         return result;
