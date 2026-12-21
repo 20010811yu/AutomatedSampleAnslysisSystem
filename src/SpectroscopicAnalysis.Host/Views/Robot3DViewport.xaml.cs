@@ -52,7 +52,6 @@ public partial class Robot3DViewport
             NearPlaneDistance = 10,
             FarPlaneDistance = 30000,
         };
-        GroundGrid.Fill = (TryFindResource("Brush.Border.Default") as Brush) ?? Brushes.LightGray;
         File.AppendAllText(Path.Combine(Path.GetTempPath(), "robot3d_debug.log"),
             $"{DateTime.Now:HH:mm:ss.fff} OnLoaded camera set\n");
 
