@@ -1,5 +1,5 @@
 {
-  "comment": "货架库位 → D55X8 子结构分件映射（2026-12-19）；货架A A01-A25<-D55X8-025(A01-A25)，货架B B01-B32<-D55X8-057(B01-B32)",
+  "comment": "货架库位 → D55X8 子结构分件映射（2026-12-19）；货架A A01-A25<-D55X8-025(A01-A25)，货架B B01-B32<-D55X8-057(B01-B32)；M01<-SOLID（手动进料位置的生产样，放在 fenxishebei-BASE-04-1 平板上，tools/robot-assets/export_manual_feed.py 导出）",
   "slots": [
     {
       "positionCode": "A01",
@@ -625,6 +625,17 @@
         -80.0,
         -574.2,
         75.5
+      ],
+      "facets": 140
+    },
+    {
+      "positionCode": "M01",
+      "cadLabel": "SOLID",
+      "file": "slots/m01.stl",
+      "center": [
+        968.5,
+        -208.0,
+        458.5
       ],
       "facets": 140
     }

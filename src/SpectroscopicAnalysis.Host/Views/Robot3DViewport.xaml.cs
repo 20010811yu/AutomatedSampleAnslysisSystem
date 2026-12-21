@@ -418,7 +418,8 @@ public partial class Robot3DViewport
 
     /// <summary>库位状态 → 材质（只取主题资源键，后台组装线程取自 App 级字典；同状态缓存复用）。
     /// 配色与货架示意图/卡片图例完全同键：可用=绿（RackSlot.Info）/ 需测高=黄（RackSlot.Warning）/
-    /// 过薄=红（RackSlot.Failed）/ 人工禁用=橙（RackSlot.ManualDisabled）；空位隐藏分件。</summary>
+    /// 过薄=红（RackSlot.Failed）/ 人工禁用=橙（RackSlot.ManualDisabled）；空位隐藏分件。
+    /// 手动进料位 M01 的生产样=固定生产样色（Robot.ProductionSample），不随样品状态变化。</summary>
     private DiffuseMaterial MaterialForSlotState(string state)
     {
         var key = state switch
@@ -427,6 +428,7 @@ public partial class Robot3DViewport
             RackSlotItem.StateNeedMeasure => "Brush.RackSlot.Warning.Bg",
             RackSlotItem.StateDisabled => "Brush.RackSlot.Failed.Bg",
             RackSlotItem.StateManualDisabled => "Brush.RackSlot.ManualDisabled.Bg",
+            RackSlotItem.StateProduction => "Brush.Robot.ProductionSample",
             _ => "Brush.Badge.Idle.Bg",
         };
         if (_slotStateMaterials.TryGetValue(key, out var cached))

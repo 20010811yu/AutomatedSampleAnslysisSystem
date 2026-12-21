@@ -57,6 +57,7 @@
 | （无独立分件，在 `fenxi02.stl` 内） | `fenxishebei-02-02`（单实体 `SOLID007`，80×80×20 平板，X305~385 / Y-255~-175 / Z200~220，上表面中心约 (345, -215, 220) mm） | **测样品厚度的装置**。结构中心约 (345, -215, 210) mm。动作：机器人**水平夹持**样品运动到测厚结构正上方、样品中心对准结构中心 → J6 带动夹爪整体结构与样品**翻转 180°**（J6 轴水平，原夹取面转到下面）→ 测量结束后回转原来状态。已实现：主控台「测厚」按钮 → `RobotAnimationViewModel.MeasureThicknessCommand`，规划在 `RobotThicknessPlanner`（只用水平夹持姿态，悬停高度 100/150/200/300mm 依次尝试，取可达且无碰撞的最小值）；测厚信号待定，测量等待为 2 秒固定停留 | 随 `fenxi02` 浅灰 |
 | `scene/scene_static.stl` | 场景其余静态件（含传送带下方支撑腿、光谱仪范围内的台架横梁等） | CAD 场景静态件 | 场景灰 #6B7280（`Brush.Robot.Scene`） |
 | `scene/slots/*.stl` | D55X8 货架子结构（`slots.json` 映射库位号） | 货架库位，可见性/材质按样品状态切换 | 按库位状态（`Brush.RackSlot.*`） |
+| `scene/slots/m01.stl`（库位号 `M01`） | `SOLID`（1218.FCStd 容器 `D55X8` 下，30×30×8，中心 (968.5, -208.0, 458.5) mm） | **手动进料位的生产样**，放在 `fenxishebei-BASE-04-1` 平板（X922~1047 / Y-248~-168 / 台面 Z460.5，平板本体在 `scene_static.stl` 内，场景灰）上；常驻显示（不绑定样品档案），点位按钮「手动进料」取出/放回，进给方向同货架A（+X）。`tools/robot-assets/export_manual_feed.py` 导出；同日按其包围盒从 `scene_static.stl` 删除重复的灰色副本（1 块 72 面） | #B0C4DE（`Brush.Robot.ProductionSample`，用户指定固定色） |
 | `gripper.stl` | `fenxishebei-01-00` 末端执行器（夹爪本体 + E-ELGPS40 电动夹爪 + 夹指） | 法兰夹爪，挂 J6 随腕部运动 | #374151（`Brush.Robot.Gripper`） |
 | `wrist_tubular / wrist_tilt / wrist_disk.stl` | IRB1200 Link4–6 | 腕部（J4 / J5 / J6） | #2563EB（`Brush.Robot.Wrist`） |
 | `base_column.stl` | IRB1200 底座 | 机器人基座 | #9CA3AF（`Brush.Robot.Base`） |

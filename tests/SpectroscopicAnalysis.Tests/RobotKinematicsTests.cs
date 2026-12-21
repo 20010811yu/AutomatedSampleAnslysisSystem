@@ -112,11 +112,11 @@ public sealed class RobotKinematicsTests
         var scene = RobotSceneAssets.Current;
 
         Assert.NotNull(scene.Placement);
-        Assert.Equal(57, scene.Slots.Count);
+        Assert.Equal(58, scene.Slots.Count);   // 货架A 25 + 货架B 32 + 手动进料位 M01
 
         foreach (var (code, slotWorld) in scene.Slots.OrderBy(s => s.Key, StringComparer.Ordinal))
         {
-            var plan = RobotGraspPlanner.Plan(slotWorld, scene.Placement!, RobotPoses.Home);
+            var plan = RobotGraspPlanner.Plan(slotWorld, code, scene.Placement!, RobotPoses.Home);
 
             Assert.True(plan is not null, $"库位 {code} 无可达抓取解");
             Assert.True(RobotPoses.IsWithinLimits(plan!.PreGrasp), $"库位 {code} 预抓取位超轴限幅");
@@ -148,11 +148,31 @@ public sealed class RobotKinematicsTests
     {
         var scene = RobotSceneAssets.Current;
 
-        var a = RobotGraspPlanner.Plan(scene.Slots["A13"], scene.Placement!, RobotPoses.Home);
-        var b = RobotGraspPlanner.Plan(scene.Slots["B10"], scene.Placement!, RobotPoses.Home);
+        var a = RobotGraspPlanner.Plan(scene.Slots["A13"], "A13", scene.Placement!, RobotPoses.Home);
+        var b = RobotGraspPlanner.Plan(scene.Slots["B10"], "B10", scene.Placement!, RobotPoses.Home);
 
         Assert.Equal(new Vec3(1, 0, 0), a!.ApproachWorld);
         Assert.Equal(new Vec3(0, -1, 0), b!.ApproachWorld);
+    }
+
+    [Fact]
+    public void 取出规划_货架A正对正X进给_货架B正对负Y进给()
+    {
+        var scene = RobotSceneAssets.Current;
+        var placement = scene.Placement!;
+
+        // 邻位样品为空：侧面进给本可无碰撞，演示序列仍应正对货架开口
+        foreach (var code in new[] { "A13", "A25", RobotAnimationViewModel.ManualFeedCode })
+        {
+            var pick = RobotGraspPlanner.PlanPick(scene.Slots[code], code, code, placement, RobotPoses.Home, ContextWith());
+            Assert.Equal(new Vec3(1, 0, 0), Assert.IsType<GraspSequence>(pick).ApproachWorld);
+        }
+
+        foreach (var code in new[] { "B01", "B10", "B32" })
+        {
+            var pick = RobotGraspPlanner.PlanPick(scene.Slots[code], code, code, placement, RobotPoses.Home, ContextWith());
+            Assert.Equal(new Vec3(0, -1, 0), Assert.IsType<GraspSequence>(pick).ApproachWorld);
+        }
     }
 
     [Fact]
@@ -193,6 +213,39 @@ public sealed class RobotKinematicsTests
         Assert.Null(vm.CarriedSampleCode);
         Assert.Null(vm.CarriedSampleAngles);
         vm.StopMotionCommand.Execute(null);
+    }
+
+    [Fact]
+    public async Task 手动进料_按钮取出生产样再点放回_流程与货架库位一致()
+    {
+        var vm = new RobotAnimationViewModel(new FakeUiDispatcher(), new FakeSampleRepository(), new SampleDataChangeNotifier());
+        var scene = RobotSceneAssets.Current;
+        var slot = scene.Slots[RobotAnimationViewModel.ManualFeedCode];
+
+        // 手动进料位不绑定样品档案，但常驻为生产样（其余货架样品抓取时它作为邻近障碍）
+        Assert.Equal(RackSlotItem.StateProduction, vm.SlotStates[RobotAnimationViewModel.ManualFeedCode]);
+
+        await vm.ManualFeedCommand.ExecuteAsync(null);
+        Assert.True(vm.IsMoving, $"手动进料未启动：{vm.CurrentActionText}");
+        Assert.Equal("已取出：M01（生产样）", await WaitAndGetTextAsync(vm));
+        Assert.Equal(RobotAnimationViewModel.ManualFeedCode, vm.CarriedSampleCode);
+        var graspTcp = scene.Placement!.ToWorld(RobotKinematics.Forward(vm.CarriedSampleAngles!).Position);
+        Assert.Equal(slot.X, graspTcp.X, 3);
+        Assert.Equal(slot.Y, graspTcp.Y, 3);
+        Assert.Equal(slot.Z, graspTcp.Z, 3);
+
+        // 再点：放回手动进料位
+        await vm.ManualFeedCommand.ExecuteAsync(null);
+        Assert.True(vm.IsMoving, $"放回未启动：{vm.CurrentActionText}");
+        Assert.Equal("已放回：M01（生产样）", await WaitAndGetTextAsync(vm));
+        Assert.Null(vm.CarriedSampleCode);
+        vm.StopMotionCommand.Execute(null);
+    }
+
+    private static async Task<string> WaitAndGetTextAsync(RobotAnimationViewModel vm)
+    {
+        Assert.True(await WaitUntilAsync(() => !vm.IsMoving, TimeSpan.FromSeconds(90)), $"未在时限内完成：{vm.CurrentActionText}");
+        return vm.CurrentActionText;
     }
 
     [Fact]
@@ -256,7 +309,7 @@ public sealed class RobotKinematicsTests
 
         // 夹爪停在 A13 的抓取位并持样，A11/A14（同层相邻列，间距 100mm）为障碍：不碰撞
         var scene = RobotSceneAssets.Current;
-        var plan = RobotGraspPlanner.Plan(scene.Slots["A13"], placement, RobotPoses.Home)!;
+        var plan = RobotGraspPlanner.Plan(scene.Slots["A13"], "A13", placement, RobotPoses.Home)!;
         Assert.False(RobotCollision.Collides(plan.Grasp, placement, ContextWith(scene.Slots["A11"], scene.Slots["A14"]), carrying: true));
 
         // 把 J1 稍转一下使样品横扫向 A12：应判碰撞
@@ -273,16 +326,24 @@ public sealed class RobotKinematicsTests
 
         // B24（货架B 最底层、紧邻机器人基座的一列）：水平夹持时腕心落在基座立柱轮廓内（离 J1 竖轴约 140–210mm、高度低于立柱顶），
         // 按真实几何不可达——规划应返回 null，而不是给出一条穿过机器人本体的路径
-        var blocked = RobotGraspPlanner.PlanPick(scene.Slots["B24"], "B24", placement, RobotPoses.Home,
+        var blocked = RobotGraspPlanner.PlanPick(scene.Slots["B24"], "B24", "B24", placement, RobotPoses.Home,
             new CollisionContext(Map.Value, scene.Slots.Where(s => s.Key != "B24").Select(s => s.Value).ToList()));
         Assert.Null(blocked);
 
         foreach (var (code, slotWorld) in scene.Slots.OrderBy(s => s.Key, StringComparer.Ordinal).Where(s => s.Key != "B24"))
         {
             var others = scene.Slots.Where(s => s.Key != code).Select(s => s.Value).ToList();
-            var sequence = RobotGraspPlanner.PlanPick(slotWorld, code, placement, RobotPoses.Home, new CollisionContext(Map.Value, others));
+            var sequence = RobotGraspPlanner.PlanPick(slotWorld, code, code, placement, RobotPoses.Home, new CollisionContext(Map.Value, others));
 
             Assert.True(sequence is not null, $"库位 {code} 无无碰撞取出序列");
+            if (code.StartsWith("B", StringComparison.Ordinal))
+            {
+                Assert.True(new Vec3(0, -1, 0).Equals(sequence!.ApproachWorld), $"库位 {code} 未正对货架开口进给，实际 {sequence.ApproachWorld}");
+            }
+            else
+            {
+                Assert.True(new Vec3(1, 0, 0).Equals(sequence!.ApproachWorld), $"库位 {code} 未正对 +X 进给，实际 {sequence.ApproachWorld}");
+            }
             var steps = sequence!.Steps;
             Assert.Single(steps, s => s.Action == SampleAction.Attach);
             Assert.StartsWith("已取出：", steps[^1].ArrivalText);
@@ -313,8 +374,8 @@ public sealed class RobotKinematicsTests
         var placement = scene.Placement!;
         var slot = scene.Slots["A21"];
 
-        var pick = RobotGraspPlanner.PlanPick(slot, "A21", placement, RobotPoses.Home, ContextWith())!;
-        var put = RobotGraspPlanner.PlanReturn(slot, "A21", placement, pick.Steps[^1].Angles, ContextWith());
+        var pick = RobotGraspPlanner.PlanPick(slot, "A21", "A21", placement, RobotPoses.Home, ContextWith())!;
+        var put = RobotGraspPlanner.PlanReturn(slot, "A21", "A21", placement, pick.Steps[^1].Angles, ContextWith());
 
         Assert.NotNull(put);
         Assert.Equal(SampleAction.Detach, Assert.Single(put!.Steps, s => s.Action == SampleAction.Detach).Action);
@@ -326,7 +387,7 @@ public sealed class RobotKinematicsTests
     {
         // 与视口 CarriedSampleOffset 同构：偏移 = J6 内容系→世界系变换（J6 最先、J1 最后、再整体摆放）的逆
         var placement = RobotSceneAssets.Current.Placement!;
-        var q0 = RobotGraspPlanner.Plan(RobotSceneAssets.Current.Slots["A13"], placement, RobotPoses.Home)!.Grasp;
+        var q0 = RobotGraspPlanner.Plan(RobotSceneAssets.Current.Slots["A13"], "A13", placement, RobotPoses.Home)!.Grasp;
         var q1 = RobotPoses.Home;
         Matrix3D Chain(double[] q)
         {

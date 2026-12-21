@@ -22,6 +22,7 @@ public sealed record GraspSequence(IReadOnlyList<GraspStep> Steps, Vec3 Approach
 /// <summary>
 /// 货架库位抓取规划。
 /// 抓取姿态：工具点对准库位中心（样品中心），夹爪水平朝库位进给（工具 +X = 进给方向），两指开合面保持水平、指面朝上（工具 +Z = 世界竖直向上）。
+/// 进给方向正对货架开口：货架A 与手动进料位 M01 取世界 +X，货架B 取世界 −Y；该方向无碰撞/不可达时才尝试其他方向。
 /// 取出序列（货架为层叠式，上下层间隙仅数毫米，不能竖直拔出）：
 ///   进场 → 预抓取位（进给反方向 <see cref="StandOffMillimeters"/>）→ 推进到抓取位 → 夹住 → 沿进给反方向抽出货架 → 抬升 <see cref="LiftHeight"/>。
 /// 放回序列为其逆过程。
@@ -61,23 +62,33 @@ public static class RobotGraspPlanner
     /// <summary>一组抓取姿态：预抓取/抓取位关节角（度）与所选进给方向（世界坐标）。</summary>
     public sealed record GraspPlan(double[] PreGrasp, double[] Grasp, Vec3 ApproachWorld);
 
-    /// <summary>候选进给方向（世界坐标水平单位向量，优先级从高到低）：货架A 在机器人 +X 侧取 +X，货架B 在 −Y 侧取 −Y。</summary>
-    private static readonly Vec3[] Approaches =
+    /// <summary>货架A 与手动进料位 M01 的候选进给方向（世界坐标水平单位向量，优先级从高到低）：正对货架开口取 +X，无碰撞/不可达时再尝试其他方向。</summary>
+    private static readonly Vec3[] ApproachesA =
     [
         new(1, 0, 0), new(0, -1, 0), new(-1, 0, 0), new(0, 1, 0),
     ];
 
+    /// <summary>货架B 的候选进给方向（世界坐标水平单位向量，优先级从高到低）：正对货架开口取 −Y，无碰撞/不可达时再尝试其他方向。</summary>
+    private static readonly Vec3[] ApproachesB =
+    [
+        new(0, -1, 0), new(1, 0, 0), new(-1, 0, 0), new(0, 1, 0),
+    ];
+
+    /// <summary>按库位号取候选进给方向：B 开头为货架B，其余（货架A、手动进料位 M01）正对 +X。</summary>
+    private static Vec3[] ApproachesFor(string positionCode) =>
+        positionCode.StartsWith("B", StringComparison.Ordinal) ? ApproachesB : ApproachesA;
+
     private static readonly Vec3 Up = new(0, 0, 1);
 
     /// <summary>
-    /// 仅求姿态（不做碰撞检测）：依次尝试候选进给方向，取两段位姿均可达且落在轴限幅内、预抓取位相对当前姿态行程最小的一组；全部不可达返回 null。
+    /// 仅求姿态（不做碰撞检测）：依次尝试候选进给方向（<see cref="ApproachesFor"/>），取两段位姿均可达且落在轴限幅内、预抓取位相对当前姿态行程最小的一组；全部不可达返回 null。
     /// </summary>
-    public static GraspPlan? Plan(Vec3 slotWorld, RobotBasePlacement placement, IReadOnlyList<double>? current)
+    public static GraspPlan? Plan(Vec3 slotWorld, string positionCode, RobotBasePlacement placement, IReadOnlyList<double>? current)
     {
         GraspPlan? best = null;
         var bestTravel = double.MaxValue;
 
-        foreach (var approach in Approaches)
+        foreach (var approach in ApproachesFor(positionCode))
         {
             var orientation = ToolOrientationFor(approach, placement);
             var pre = RobotKinematics.Inverse(PreGraspTcp(slotWorld, approach, placement, StandOffMillimeters), orientation, current);
@@ -109,10 +120,10 @@ public static class RobotGraspPlanner
     /// 规划取出序列（夹住 → 抽出 → 抬升，样品随夹爪运动）；无碰撞序列不可达时返回 null。
     /// 推进/抽出/抬升均为工具点沿空间直线的运动（细分途经点），避免关节插值的下坠扫到上下层样品。
     /// </summary>
-    public static GraspSequence? PlanPick(Vec3 slotWorld, string label, RobotBasePlacement placement,
+    public static GraspSequence? PlanPick(Vec3 slotWorld, string positionCode, string label, RobotBasePlacement placement,
         IReadOnlyList<double>? current, CollisionContext? context)
     {
-        foreach (var core in Cores(slotWorld, placement, current, context, pushCarrying: false))
+        foreach (var core in Cores(slotWorld, positionCode, placement, current, context, pushCarrying: false))
         {
             foreach (var liftHeight in LiftHeights)
             {
@@ -137,10 +148,10 @@ public static class RobotGraspPlanner
     }
 
     /// <summary>规划放回序列（持样 → 抬升位 → 预放置位 → 推入 → 松开 → 退出）；无碰撞序列不可达时返回 null。</summary>
-    public static GraspSequence? PlanReturn(Vec3 slotWorld, string label, RobotBasePlacement placement,
+    public static GraspSequence? PlanReturn(Vec3 slotWorld, string positionCode, string label, RobotBasePlacement placement,
         IReadOnlyList<double>? current, CollisionContext? context)
     {
-        foreach (var core in Cores(slotWorld, placement, current, context, pushCarrying: true))
+        foreach (var core in Cores(slotWorld, positionCode, placement, current, context, pushCarrying: true))
         {
             foreach (var liftHeight in LiftHeights)
             {
@@ -163,14 +174,14 @@ public static class RobotGraspPlanner
     private sealed record GraspCore(Vec3 Approach, Mat3 Orientation, double[] Pre, Vec3 PreTcp, List<double[]> Push, List<double[]> Pull);
 
     /// <summary>
-    /// 枚举抓取核心运动：进给方向 × 预抓取退距（<see cref="StandOffDistances"/>，自远到近）× 预抓取位逆解分支。
+    /// 枚举抓取核心运动：进给方向（按货架排序，见 <see cref="ApproachesFor"/>）× 预抓取退距（<see cref="StandOffDistances"/>，自远到近）× 预抓取位逆解分支。
     /// 贴近机器人基座的库位在标准退距上腕心会落入基座/臂身区域而不可达，退距取小才够得着（夹指仍沿库位轴直线进入）。
     /// <paramref name="pushCarrying"/>：推进段是否持样（放回时持样推入）。
     /// </summary>
-    private static IEnumerable<GraspCore> Cores(Vec3 slotWorld, RobotBasePlacement placement, IReadOnlyList<double>? current,
+    private static IEnumerable<GraspCore> Cores(Vec3 slotWorld, string positionCode, RobotBasePlacement placement, IReadOnlyList<double>? current,
         CollisionContext? context, bool pushCarrying)
     {
-        foreach (var approach in Approaches)
+        foreach (var approach in ApproachesFor(positionCode))
         {
             var orientation = ToolOrientationFor(approach, placement);
             foreach (var standOff in StandOffDistances)
