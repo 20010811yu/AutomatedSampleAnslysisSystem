@@ -9,6 +9,9 @@
 - D55X8-057（32 子结构，标签 D55X8-B01..B32）→ 货架2 库位 P01..P32：
     n = 列(X 位, +X→-X 为 1..4) ×8 + 层(Z 顶→底 为 1..8)，即 card P{((n-1)%8)*4 + (n-1)/8 + 1}
 - 每个子结构导出独立 STL（2.0mm/0.35°）+ slots.json 映射清单
+- 注意：现用 slots.json 的库位号不采用本脚本的 P 编号——货架B 按 CAD 编号 Bnn（每层连排 4 列、自上而下 8 层，
+  nn = (层-1)*4 + 列，与货架示意图 RackDirectory 相同），STL 文件名沿用 pnn.stl，cadLabel 字段记 CAD 标签；
+  另有手工维护的 M01 / CA / CB 条目。重跑本脚本会覆盖 slots.json，勿直接使用其输出。
 """
 import os
 import sys

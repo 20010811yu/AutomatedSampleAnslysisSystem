@@ -459,6 +459,9 @@ public sealed partial class ProductionMonitorViewModel : ObservableObject, IPage
             RefreshKpis();
             // 注册即写日志（入队审计），生产日志表同步重载，无需切页才更新
             LoadCommand.Execute(null);
+
+            // 广播样品数据变更：主控台货架示意图与三维货架的库位占用靠此即时同步（示意图另有 30s 定时刷新兜底，三维货架只依赖本事件）
+            _sampleDataChanged.NotifySampleDataChanged();
         }
     }
 

@@ -1032,6 +1032,9 @@ public sealed partial class SamplesViewModel : ObservableObject, IPageLifecycle
             // 注册成功：入库与入队已完成，切回样品台账表并刷新（新注册样品立即可见）
             ActiveTable = TableSample;
             LoadCommand.Execute(null);
+
+            // 广播样品数据变更：主控台货架示意图与三维货架的库位占用靠此即时同步（示意图另有 30s 定时刷新兜底，三维货架只依赖本事件）
+            _sampleDataChanged?.NotifySampleDataChanged();
         }
     }
 

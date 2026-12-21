@@ -81,34 +81,48 @@ public static class RobotGraspPlanner
     private static readonly Vec3 Up = new(0, 0, 1);
 
     /// <summary>
-    /// 仅求姿态（不做碰撞检测）：依次尝试候选进给方向（<see cref="ApproachesFor"/>），取两段位姿均可达且落在轴限幅内、预抓取位相对当前姿态行程最小的一组；全部不可达返回 null。
+    /// 仅求姿态（不做碰撞检测）：货架的正对方向（<see cref="ApproachesFor"/> 的首选）两段位姿均可达且落在轴限幅内时即采用
+    /// （逆解取预抓取位相对当前姿态行程最小的一支）；否则依次尝试后续方向，取行程最小的一组；全部不可达返回 null。
+    /// 与 <see cref="PlanPick"/> / <see cref="PlanReturn"/> 的演示序列一致（正对方向优先）。
     /// </summary>
     public static GraspPlan? Plan(Vec3 slotWorld, string positionCode, RobotBasePlacement placement, IReadOnlyList<double>? current)
     {
         GraspPlan? best = null;
         var bestTravel = double.MaxValue;
+        var primary = true;
 
         foreach (var approach in ApproachesFor(positionCode))
         {
             var orientation = ToolOrientationFor(approach, placement);
-            var pre = RobotKinematics.Inverse(PreGraspTcp(slotWorld, approach, placement, StandOffMillimeters), orientation, current);
-            if (pre is null)
+            var found = false;
+            foreach (var pre in Candidates(PreGraspTcp(slotWorld, approach, placement, StandOffMillimeters), orientation, current))
             {
-                continue;
+                // 抓取位以预抓取位为参考解，保证两段之间腕部不翻转
+                var grasp = RobotKinematics.Inverse(GraspTcp(slotWorld, placement), orientation, pre);
+                if (grasp is null)
+                {
+                    continue;
+                }
+
+                found = true;
+                if (primary)
+                {
+                    return new GraspPlan(pre, grasp, approach);
+                }
+
+                var travel = MaxTravel(pre, current);
+                if (travel < bestTravel)
+                {
+                    bestTravel = travel;
+                    best = new GraspPlan(pre, grasp, approach);
+                }
+
+                break;
             }
 
-            // 抓取位以预抓取位为参考解，保证两段之间腕部不翻转
-            var grasp = RobotKinematics.Inverse(GraspTcp(slotWorld, placement), orientation, pre);
-            if (grasp is null)
+            if (!found)
             {
-                continue;
-            }
-
-            var travel = MaxTravel(pre, current);
-            if (travel < bestTravel)
-            {
-                bestTravel = travel;
-                best = new GraspPlan(pre, grasp, approach);
+                primary = false;
             }
         }
 

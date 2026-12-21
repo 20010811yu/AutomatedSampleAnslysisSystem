@@ -1,5 +1,5 @@
 {
-  "comment": "货架库位 → D55X8 子结构分件映射（2026-12-19）；货架A A01-A25<-D55X8-025(A01-A25)，货架B B01-B32<-D55X8-057(B01-B32)；M01<-SOLID（手动进料位置的生产样，放在 fenxishebei-BASE-04-1 平板上，tools/robot-assets/export_manual_feed.py 导出）；CA<-\\X2\\4EA754C1\\X0\\（进料带A 生产样待夹取位置）、CB<-Symmetry of \\X2\\4EA754C1\\X0\\（进料带B，A 的镜像），tools/robot-assets/export_conveyor_feed.py 导出",
+  "comment": "货架库位 → D55X8 子结构分件映射（2026-12-19）；货架A A01-A25<-D55X8-025(A01-A25)；货架B B01-B32<-D55X8-057(B01-B32)，编号与 CAD 一致（每层连排 4 列、自上而下 8 层，Bnn 的 nn=(层-1)*4+列，列自 +X 向 -X 为 X=220/120/20/-80；与货架示意图编号相同）。2026-12-21 修正：此前三维货架按每列 4 层分块错位编号（如 B05 指向 X=120 顶层），与示意图/档案编号不一致；M01<-SOLID（手动进料位置的生产样，放在 fenxishebei-BASE-04-1 平板上，tools/robot-assets/export_manual_feed.py 导出）；CA/CB<-进料带A/B 生产样待夹取位（tools/robot-assets/export_conveyor_feed.py 导出）",
   "slots": [
     {
       "positionCode": "A01",
@@ -289,39 +289,6 @@
     },
     {
       "positionCode": "B02",
-      "cadLabel": "D55X8-B09",
-      "file": "slots/p02.stl",
-      "center": [
-        220.0,
-        -606.0,
-        439.1
-      ],
-      "facets": 140
-    },
-    {
-      "positionCode": "B03",
-      "cadLabel": "D55X8-B17",
-      "file": "slots/p03.stl",
-      "center": [
-        220.0,
-        -593.2,
-        293.7
-      ],
-      "facets": 140
-    },
-    {
-      "positionCode": "B04",
-      "cadLabel": "D55X8-B25",
-      "file": "slots/p04.stl",
-      "center": [
-        220.0,
-        -580.5,
-        148.2
-      ],
-      "facets": 140
-    },
-    {
-      "positionCode": "B05",
       "cadLabel": "D55X8-B02",
       "file": "slots/p05.stl",
       "center": [
@@ -332,40 +299,7 @@
       "facets": 140
     },
     {
-      "positionCode": "B06",
-      "cadLabel": "D55X8-B10",
-      "file": "slots/p06.stl",
-      "center": [
-        120.0,
-        -606.0,
-        439.1
-      ],
-      "facets": 140
-    },
-    {
-      "positionCode": "B07",
-      "cadLabel": "D55X8-B18",
-      "file": "slots/p07.stl",
-      "center": [
-        120.0,
-        -593.2,
-        293.7
-      ],
-      "facets": 140
-    },
-    {
-      "positionCode": "B08",
-      "cadLabel": "D55X8-B26",
-      "file": "slots/p08.stl",
-      "center": [
-        120.0,
-        -580.5,
-        148.2
-      ],
-      "facets": 140
-    },
-    {
-      "positionCode": "B09",
+      "positionCode": "B03",
       "cadLabel": "D55X8-B03",
       "file": "slots/p09.stl",
       "center": [
@@ -376,40 +310,7 @@
       "facets": 140
     },
     {
-      "positionCode": "B10",
-      "cadLabel": "D55X8-B11",
-      "file": "slots/p10.stl",
-      "center": [
-        20.0,
-        -606.0,
-        439.1
-      ],
-      "facets": 140
-    },
-    {
-      "positionCode": "B11",
-      "cadLabel": "D55X8-B19",
-      "file": "slots/p11.stl",
-      "center": [
-        20.0,
-        -593.2,
-        293.7
-      ],
-      "facets": 140
-    },
-    {
-      "positionCode": "B12",
-      "cadLabel": "D55X8-B27",
-      "file": "slots/p12.stl",
-      "center": [
-        20.0,
-        -580.5,
-        148.2
-      ],
-      "facets": 140
-    },
-    {
-      "positionCode": "B13",
+      "positionCode": "B04",
       "cadLabel": "D55X8-B04",
       "file": "slots/p13.stl",
       "center": [
@@ -420,40 +321,7 @@
       "facets": 140
     },
     {
-      "positionCode": "B14",
-      "cadLabel": "D55X8-B12",
-      "file": "slots/p14.stl",
-      "center": [
-        -80.0,
-        -606.0,
-        439.1
-      ],
-      "facets": 140
-    },
-    {
-      "positionCode": "B15",
-      "cadLabel": "D55X8-B20",
-      "file": "slots/p15.stl",
-      "center": [
-        -80.0,
-        -593.2,
-        293.7
-      ],
-      "facets": 140
-    },
-    {
-      "positionCode": "B16",
-      "cadLabel": "D55X8-B28",
-      "file": "slots/p16.stl",
-      "center": [
-        -80.0,
-        -580.5,
-        148.2
-      ],
-      "facets": 140
-    },
-    {
-      "positionCode": "B17",
+      "positionCode": "B05",
       "cadLabel": "D55X8-B05",
       "file": "slots/p17.stl",
       "center": [
@@ -464,40 +332,7 @@
       "facets": 140
     },
     {
-      "positionCode": "B18",
-      "cadLabel": "D55X8-B13",
-      "file": "slots/p18.stl",
-      "center": [
-        220.0,
-        -599.6,
-        366.4
-      ],
-      "facets": 140
-    },
-    {
-      "positionCode": "B19",
-      "cadLabel": "D55X8-B21",
-      "file": "slots/p19.stl",
-      "center": [
-        220.0,
-        -586.9,
-        221.0
-      ],
-      "facets": 140
-    },
-    {
-      "positionCode": "B20",
-      "cadLabel": "D55X8-B29",
-      "file": "slots/p20.stl",
-      "center": [
-        220.0,
-        -574.2,
-        75.5
-      ],
-      "facets": 140
-    },
-    {
-      "positionCode": "B21",
+      "positionCode": "B06",
       "cadLabel": "D55X8-B06",
       "file": "slots/p21.stl",
       "center": [
@@ -508,40 +343,7 @@
       "facets": 140
     },
     {
-      "positionCode": "B22",
-      "cadLabel": "D55X8-B14",
-      "file": "slots/p22.stl",
-      "center": [
-        120.0,
-        -599.6,
-        366.4
-      ],
-      "facets": 140
-    },
-    {
-      "positionCode": "B23",
-      "cadLabel": "D55X8-B22",
-      "file": "slots/p23.stl",
-      "center": [
-        120.0,
-        -586.9,
-        221.0
-      ],
-      "facets": 140
-    },
-    {
-      "positionCode": "B24",
-      "cadLabel": "D55X8-B30",
-      "file": "slots/p24.stl",
-      "center": [
-        120.0,
-        -574.2,
-        75.5
-      ],
-      "facets": 140
-    },
-    {
-      "positionCode": "B25",
+      "positionCode": "B07",
       "cadLabel": "D55X8-B07",
       "file": "slots/p25.stl",
       "center": [
@@ -552,40 +354,7 @@
       "facets": 140
     },
     {
-      "positionCode": "B26",
-      "cadLabel": "D55X8-B15",
-      "file": "slots/p26.stl",
-      "center": [
-        20.0,
-        -599.6,
-        366.4
-      ],
-      "facets": 140
-    },
-    {
-      "positionCode": "B27",
-      "cadLabel": "D55X8-B23",
-      "file": "slots/p27.stl",
-      "center": [
-        20.0,
-        -586.9,
-        221.0
-      ],
-      "facets": 140
-    },
-    {
-      "positionCode": "B28",
-      "cadLabel": "D55X8-B31",
-      "file": "slots/p28.stl",
-      "center": [
-        20.0,
-        -574.2,
-        75.5
-      ],
-      "facets": 140
-    },
-    {
-      "positionCode": "B29",
+      "positionCode": "B08",
       "cadLabel": "D55X8-B08",
       "file": "slots/p29.stl",
       "center": [
@@ -596,7 +365,84 @@
       "facets": 140
     },
     {
-      "positionCode": "B30",
+      "positionCode": "B09",
+      "cadLabel": "D55X8-B09",
+      "file": "slots/p02.stl",
+      "center": [
+        220.0,
+        -606.0,
+        439.1
+      ],
+      "facets": 140
+    },
+    {
+      "positionCode": "B10",
+      "cadLabel": "D55X8-B10",
+      "file": "slots/p06.stl",
+      "center": [
+        120.0,
+        -606.0,
+        439.1
+      ],
+      "facets": 140
+    },
+    {
+      "positionCode": "B11",
+      "cadLabel": "D55X8-B11",
+      "file": "slots/p10.stl",
+      "center": [
+        20.0,
+        -606.0,
+        439.1
+      ],
+      "facets": 140
+    },
+    {
+      "positionCode": "B12",
+      "cadLabel": "D55X8-B12",
+      "file": "slots/p14.stl",
+      "center": [
+        -80.0,
+        -606.0,
+        439.1
+      ],
+      "facets": 140
+    },
+    {
+      "positionCode": "B13",
+      "cadLabel": "D55X8-B13",
+      "file": "slots/p18.stl",
+      "center": [
+        220.0,
+        -599.6,
+        366.4
+      ],
+      "facets": 140
+    },
+    {
+      "positionCode": "B14",
+      "cadLabel": "D55X8-B14",
+      "file": "slots/p22.stl",
+      "center": [
+        120.0,
+        -599.6,
+        366.4
+      ],
+      "facets": 140
+    },
+    {
+      "positionCode": "B15",
+      "cadLabel": "D55X8-B15",
+      "file": "slots/p26.stl",
+      "center": [
+        20.0,
+        -599.6,
+        366.4
+      ],
+      "facets": 140
+    },
+    {
+      "positionCode": "B16",
       "cadLabel": "D55X8-B16",
       "file": "slots/p30.stl",
       "center": [
@@ -607,13 +453,167 @@
       "facets": 140
     },
     {
-      "positionCode": "B31",
+      "positionCode": "B17",
+      "cadLabel": "D55X8-B17",
+      "file": "slots/p03.stl",
+      "center": [
+        220.0,
+        -593.2,
+        293.7
+      ],
+      "facets": 140
+    },
+    {
+      "positionCode": "B18",
+      "cadLabel": "D55X8-B18",
+      "file": "slots/p07.stl",
+      "center": [
+        120.0,
+        -593.2,
+        293.7
+      ],
+      "facets": 140
+    },
+    {
+      "positionCode": "B19",
+      "cadLabel": "D55X8-B19",
+      "file": "slots/p11.stl",
+      "center": [
+        20.0,
+        -593.2,
+        293.7
+      ],
+      "facets": 140
+    },
+    {
+      "positionCode": "B20",
+      "cadLabel": "D55X8-B20",
+      "file": "slots/p15.stl",
+      "center": [
+        -80.0,
+        -593.2,
+        293.7
+      ],
+      "facets": 140
+    },
+    {
+      "positionCode": "B21",
+      "cadLabel": "D55X8-B21",
+      "file": "slots/p19.stl",
+      "center": [
+        220.0,
+        -586.9,
+        221.0
+      ],
+      "facets": 140
+    },
+    {
+      "positionCode": "B22",
+      "cadLabel": "D55X8-B22",
+      "file": "slots/p23.stl",
+      "center": [
+        120.0,
+        -586.9,
+        221.0
+      ],
+      "facets": 140
+    },
+    {
+      "positionCode": "B23",
+      "cadLabel": "D55X8-B23",
+      "file": "slots/p27.stl",
+      "center": [
+        20.0,
+        -586.9,
+        221.0
+      ],
+      "facets": 140
+    },
+    {
+      "positionCode": "B24",
       "cadLabel": "D55X8-B24",
       "file": "slots/p31.stl",
       "center": [
         -80.0,
         -586.9,
         221.0
+      ],
+      "facets": 140
+    },
+    {
+      "positionCode": "B25",
+      "cadLabel": "D55X8-B25",
+      "file": "slots/p04.stl",
+      "center": [
+        220.0,
+        -580.5,
+        148.2
+      ],
+      "facets": 140
+    },
+    {
+      "positionCode": "B26",
+      "cadLabel": "D55X8-B26",
+      "file": "slots/p08.stl",
+      "center": [
+        120.0,
+        -580.5,
+        148.2
+      ],
+      "facets": 140
+    },
+    {
+      "positionCode": "B27",
+      "cadLabel": "D55X8-B27",
+      "file": "slots/p12.stl",
+      "center": [
+        20.0,
+        -580.5,
+        148.2
+      ],
+      "facets": 140
+    },
+    {
+      "positionCode": "B28",
+      "cadLabel": "D55X8-B28",
+      "file": "slots/p16.stl",
+      "center": [
+        -80.0,
+        -580.5,
+        148.2
+      ],
+      "facets": 140
+    },
+    {
+      "positionCode": "B29",
+      "cadLabel": "D55X8-B29",
+      "file": "slots/p20.stl",
+      "center": [
+        220.0,
+        -574.2,
+        75.5
+      ],
+      "facets": 140
+    },
+    {
+      "positionCode": "B30",
+      "cadLabel": "D55X8-B30",
+      "file": "slots/p24.stl",
+      "center": [
+        120.0,
+        -574.2,
+        75.5
+      ],
+      "facets": 140
+    },
+    {
+      "positionCode": "B31",
+      "cadLabel": "D55X8-B31",
+      "file": "slots/p28.stl",
+      "center": [
+        20.0,
+        -574.2,
+        75.5
       ],
       "facets": 140
     },
@@ -625,17 +625,6 @@
         -80.0,
         -574.2,
         75.5
-      ],
-      "facets": 140
-    },
-    {
-      "positionCode": "M01",
-      "cadLabel": "SOLID",
-      "file": "slots/m01.stl",
-      "center": [
-        968.5,
-        -208.0,
-        458.5
       ],
       "facets": 140
     },
@@ -660,6 +649,17 @@
         518.3
       ],
       "facets": 328
+    },
+    {
+      "positionCode": "M01",
+      "cadLabel": "SOLID",
+      "file": "slots/m01.stl",
+      "center": [
+        968.5,
+        -208.0,
+        458.5
+      ],
+      "facets": 140
     }
   ]
 }

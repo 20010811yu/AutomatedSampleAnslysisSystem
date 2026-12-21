@@ -149,10 +149,11 @@ public sealed class RobotKinematicsTests
         var scene = RobotSceneAssets.Current;
 
         var a = RobotGraspPlanner.Plan(scene.Slots["A13"], "A13", scene.Placement!, RobotPoses.Home);
-        var b = RobotGraspPlanner.Plan(scene.Slots["B10"], "B10", scene.Placement!, RobotPoses.Home);
-
         Assert.Equal(new Vec3(1, 0, 0), a!.ApproachWorld);
-        Assert.Equal(new Vec3(0, -1, 0), b!.ApproachWorld);
+
+        // 货架B（CAD 编号 B10 = 第 3 层第 2 列 X=120）：标准退距 150mm 下正对方向无逆解，演示序列缩短退距后仍正对开口进给
+        var b = RobotGraspPlanner.PlanPick(scene.Slots["B10"], "B10", "B10", scene.Placement!, RobotPoses.Home, ContextWith());
+        Assert.Equal(new Vec3(0, -1, 0), Assert.IsType<GraspSequence>(b).ApproachWorld);
     }
 
     [Fact]
@@ -355,13 +356,14 @@ public sealed class RobotKinematicsTests
         var scene = RobotSceneAssets.Current;
         var placement = scene.Placement!;
 
-        // B24（货架B 最底层、紧邻机器人基座的一列）：水平夹持时腕心落在基座立柱轮廓内（离 J1 竖轴约 140–210mm、高度低于立柱顶），
+        // B30（货架B 最底层、紧邻机器人基座的一列 X=120；CAD 编号 D55X8-B30，第 8 层第 2 列）：
+        // 水平夹持时腕心落在基座立柱轮廓内（离 J1 竖轴约 140–210mm、高度低于立柱顶），
         // 按真实几何不可达——规划应返回 null，而不是给出一条穿过机器人本体的路径
-        var blocked = RobotGraspPlanner.PlanPick(scene.Slots["B24"], "B24", "B24", placement, RobotPoses.Home,
-            new CollisionContext(Map.Value, scene.Slots.Where(s => s.Key != "B24").Select(s => s.Value).ToList()));
+        var blocked = RobotGraspPlanner.PlanPick(scene.Slots["B30"], "B30", "B30", placement, RobotPoses.Home,
+            new CollisionContext(Map.Value, scene.Slots.Where(s => s.Key != "B30").Select(s => s.Value).ToList()));
         Assert.Null(blocked);
 
-        foreach (var (code, slotWorld) in scene.Slots.OrderBy(s => s.Key, StringComparer.Ordinal).Where(s => s.Key != "B24"))
+        foreach (var (code, slotWorld) in scene.Slots.OrderBy(s => s.Key, StringComparer.Ordinal).Where(s => s.Key != "B30"))
         {
             var others = scene.Slots.Where(s => s.Key != code).Select(s => s.Value).ToList();
             var sequence = RobotGraspPlanner.PlanPick(slotWorld, code, code, placement, RobotPoses.Home, new CollisionContext(Map.Value, others));
