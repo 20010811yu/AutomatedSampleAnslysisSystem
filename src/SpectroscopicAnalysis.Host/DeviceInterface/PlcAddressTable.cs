@@ -18,6 +18,8 @@ public static class PlcAddressTable
     public const string AddrSafety = "MX1000.1"; // 系统状态位，1=系统正常
     public const string AddrHeartbeat = "MX1000.0"; // 心跳位
     public const string AddrCameraLight = "MB3001"; // 相机灯控制位：INT 类型，写 1=亮 / 0=灭（设置页手动按钮，协议寄存器=MB÷2=1500）
+    public const string AddrGripperCommand = "MB3003"; // 机器人夹爪控制：INT 类型，写 4=开 / 5=闭（设置页手动按钮，地址由输入框填写，现场使用 MB3003）
+    public const string AddrGripperFeedback = "MB3004"; // 夹爪反馈：INT 类型，读到 2 表示夹爪到位，读到 4 表示夹爪故障（设置页开/闭后轮询，只读；故障走报警 4008）
 
     /// <summary>生成目标文件名（位于 PLC 日志目录 logs\plc\ 下）。</summary>
     private const string FileName = "地址数据表.csv";
@@ -33,7 +35,9 @@ public static class PlcAddressTable
         (AddrStatus, PlcCommDirection.Receive, "任务状态轮询：任务状态/样品编号/测得厚度"),
         (AddrSafety, PlcCommDirection.Receive, "系统状态位轮询：MX1000.1（1 为系统正常，汇川 MX 线圈区，功能码 01）"),
         (AddrHeartbeat, PlcCommDirection.Send, "心跳位翻转：MX1000.0，上位机每周期翻转一次（功能码 05），PLC 监测上位机存活"),
-        (AddrCameraLight, PlcCommDirection.Send, "相机灯控制：MX200.6 写 1 亮 / 0 灭（设置页手动按钮，功能码 05）"),
+        (AddrCameraLight, PlcCommDirection.Send, "相机灯控制：MB3001 INT，写 1 亮 / 0 灭（设置页手动按钮，功能码 06）"),
+        (AddrGripperCommand, PlcCommDirection.Send, "机器人夹爪控制：MB3003 INT，写 4 开 / 5 闭（设置页手动按钮，地址由输入框填写，功能码 06）"),
+        (AddrGripperFeedback, PlcCommDirection.Receive, "机器人夹爪反馈：MB3004 INT，读到 2 表示夹爪到位，读到 4 表示夹爪故障并报警（设置页点击夹爪开/闭后轮询，只读，功能码 03）"),
     ];
 
     /// <summary>

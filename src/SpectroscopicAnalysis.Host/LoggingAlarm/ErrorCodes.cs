@@ -56,6 +56,9 @@ public static class ErrorCodes
     /// <summary>4007 PLC 心跳连续失败超阈值（心跳位 MX1000.0 连续写失败达 HeartbeatLostThreshold，触发 HeartbeatLost 进安全状态评估）。</summary>
     public const int PlcHeartbeatLost = 4007;
 
+    /// <summary>4008 机器人夹爪故障（设置页点击夹爪开/闭后轮询夹爪反馈 MB3004 读到 4，报警面板提示）。</summary>
+    public const int PlcGripperFault = 4008;
+
     /// <summary>4014 GNR 连接配置非法（appsettings.json "Gnr" 节校验失败：端口/超时/重试越界，启动快速失败）。</summary>
     public const int GnrConnectionConfigInvalid = 4014;
 

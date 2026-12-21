@@ -283,12 +283,13 @@ public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSyste
     }
 
     /// <inheritdoc />
-    /// <summary>按 MB 字节地址写 INT16（协议寄存器 = MB ÷ 2）。INT16 占两字节：MB 地址处放低字节、MB+1 处放高字节，
-    /// 可能跨两个协议寄存器——用读-改-写保留寄存器内相邻字节；写入后回读验证，不一致抛异常（消息面向界面展示）。</summary>
+    /// <summary>按 MB 字节地址写 INT16（协议寄存器 = MB ÷ 2）。
+    /// 偶数地址：INT16 即完整的一个协议寄存器（EVO521 实测：MB4000 写 INT 100 落在协议地址 2000），整字写入。
+    /// 奇数地址：INT16 跨两个协议寄存器（MB 地址处放低字节、MB+1 处放高字节）——用读-改-写保留寄存器内相邻字节。
+    /// 写入后回读验证，不一致抛异常（消息面向界面展示）。</summary>
     public async Task WriteInt16Async(string mbAddress, short value, CancellationToken cancellationToken = default)
     {
         var (register, byteInWord) = ParseMb(mbAddress);
-        var regB = register + 1; // 高字节所在寄存器（MB+1 字节）
         var vLow = (ushort)value & 0xFF; // INT16 低字节 → MB 地址处
         var vHigh = ((ushort)value >> 8) & 0xFF; // INT16 高字节 → MB+1 处
         await _ioGate.WaitAsync(cancellationToken);
@@ -296,26 +297,34 @@ public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSyste
         {
             var master = _master ?? throw new InvalidOperationException("PLC 未连接，无法写入（请稍后重试或先在上方测试连接）");
 
-            // 读-改-写：仅替换目标字节，保留每个寄存器内相邻字节
-            var oldA = ReadHoldingRegister(master, register);
-            var oldB = ReadHoldingRegister(master, regB);
-            var newA = byteInWord == 0
-                ? (oldA & 0xFF00) | vLow
-                : (oldA & 0x00FF) | (vLow << 8);
-            var newB = byteInWord == 0
-                ? (oldB & 0xFF00) | vHigh
-                : (oldB & 0x00FF) | (vHigh << 8);
-            await master.WriteSingleRegisterAsync(_options.UnitId, (ushort)register, (ushort)newA);
-            await master.WriteSingleRegisterAsync(_options.UnitId, (ushort)regB, (ushort)newB);
+            short readBack;
+            if (byteInWord == 0)
+            {
+                // 偶数地址：整字写入单个寄存器，不触碰相邻寄存器
+                await master.WriteSingleRegisterAsync(_options.UnitId, (ushort)register, (ushort)value);
+                _commLog.Log(PlcCommDirection.Send, mbAddress, $"INT16 写入={value}（协议寄存器 {register}={(ushort)value}）");
+                readBack = (short)ReadHoldingRegister(master, register);
+            }
+            else
+            {
+                var regB = register + 1; // 高字节所在寄存器（MB+1 字节）
 
-            _commLog.Log(PlcCommDirection.Send, mbAddress, $"INT16 写入={value}（协议寄存器 {register}={newA}, {regB}={newB}）");
+                // 读-改-写：仅替换目标字节，保留每个寄存器内相邻字节
+                var oldA = ReadHoldingRegister(master, register);
+                var oldB = ReadHoldingRegister(master, regB);
+                var newA = (oldA & 0x00FF) | (vLow << 8);
+                var newB = (oldB & 0xFF00) | vHigh;
+                await master.WriteSingleRegisterAsync(_options.UnitId, (ushort)register, (ushort)newA);
+                await master.WriteSingleRegisterAsync(_options.UnitId, (ushort)regB, (ushort)newB);
 
-            // 回读验证：从两个寄存器取目标字节拼回 INT16
-            var rA = ReadHoldingRegister(master, register);
-            var rB = ReadHoldingRegister(master, regB);
-            var rLow = byteInWord == 0 ? rA & 0xFF : (rA >> 8) & 0xFF;
-            var rHigh = byteInWord == 0 ? rB & 0xFF : (rB >> 8) & 0xFF;
-            var readBack = (short)(rLow | (rHigh << 8));
+                _commLog.Log(PlcCommDirection.Send, mbAddress, $"INT16 写入={value}（协议寄存器 {register}={newA}, {regB}={newB}）");
+
+                // 回读验证：从两个寄存器取目标字节拼回 INT16
+                var rA = ReadHoldingRegister(master, register);
+                var rB = ReadHoldingRegister(master, regB);
+                readBack = (short)(((rA >> 8) & 0xFF) | ((rB & 0xFF) << 8));
+            }
+
             _commLog.Log(PlcCommDirection.Receive, mbAddress, $"INT16 回读={readBack}（写入值 {value}）");
             if (readBack != value)
             {
@@ -340,7 +349,8 @@ public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSyste
     }
 
     /// <inheritdoc />
-    /// <summary>按 MB 字节地址读 INT16（协议寄存器 = MB ÷ 2；取 MB 地址处低字节、MB+1 处高字节）。</summary>
+    /// <summary>按 MB 字节地址读 INT16（协议寄存器 = MB ÷ 2）。偶数地址取整个寄存器；
+    /// 奇数地址跨两个寄存器：MB 地址处低字节、MB+1 处高字节。</summary>
     public async Task<short> ReadInt16Async(string mbAddress, CancellationToken cancellationToken = default)
     {
         var (register, byteInWord) = ParseMb(mbAddress);
@@ -348,11 +358,18 @@ public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSyste
         try
         {
             var master = _master ?? throw new InvalidOperationException("PLC 未连接，无法读取");
-            var a = ReadHoldingRegister(master, register);
-            var b = ReadHoldingRegister(master, register + 1);
-            var lowByte = byteInWord == 0 ? a & 0xFF : (a >> 8) & 0xFF;
-            var highByte = byteInWord == 0 ? b & 0xFF : (b >> 8) & 0xFF;
-            var result = (short)(lowByte | (highByte << 8));
+            short result;
+            if (byteInWord == 0)
+            {
+                result = (short)ReadHoldingRegister(master, register);
+            }
+            else
+            {
+                var a = ReadHoldingRegister(master, register);
+                var b = ReadHoldingRegister(master, register + 1);
+                result = (short)(((a >> 8) & 0xFF) | ((b & 0xFF) << 8));
+            }
+
             _commLog.Log(PlcCommDirection.Receive, mbAddress, $"INT16 读取={result}");
             return result;
         }

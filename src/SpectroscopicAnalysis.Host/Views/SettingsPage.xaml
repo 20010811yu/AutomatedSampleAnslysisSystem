@@ -20,6 +20,8 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
                         <StackPanel Grid.Row="0">
@@ -74,6 +76,29 @@
                                     Style="{StaticResource SecondaryBtn}" Margin="8,0,0,0" IsEnabled="{Binding IsNotBusy}" />
                             <TextBlock Text="{Binding CameraLightStatus}" Style="{StaticResource Text.Caption}"
                                        VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap" MaxWidth="220" />
+                        </StackPanel>
+
+                        <!-- 机器人夹爪手动控制：向输入框填写的 MB 地址写 INT（开=4 / 闭=5），默认 MB3003 -->
+                        <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="0,12,0,0">
+                            <TextBlock Text="夹爪地址" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <TextBox Text="{Binding GripperAddress, UpdateSourceTrigger=PropertyChanged}" Width="110"
+                                     VerticalAlignment="Center" ToolTip="PLC 寄存器 MB 字节地址，默认 MB3003（INT 类型：开写 4 / 闭写 5）" />
+                            <Button Content="夹爪开（=4）" Command="{Binding GripperOpenCommand}"
+                                    Style="{StaticResource PrimaryBtn}" Margin="8,0,0,0" IsEnabled="{Binding IsNotBusy}" />
+                            <Button Content="夹爪闭（=5）" Command="{Binding GripperCloseCommand}"
+                                    Style="{StaticResource SecondaryBtn}" Margin="8,0,0,0" IsEnabled="{Binding IsNotBusy}" />
+                            <TextBlock Text="{Binding GripperStatus}" Style="{StaticResource Text.Caption}"
+                                       VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap" MaxWidth="220" />
+                        </StackPanel>
+
+                        <!-- 夹爪反馈：只读显示从 MB3004 读到的 INT；读到 2 为夹爪到位，读到 4 为夹爪故障并在报警面板提示（点击夹爪开/闭后开始监听） -->
+                        <StackPanel Grid.Row="5" Orientation="Horizontal" Margin="0,8,0,0">
+                            <TextBlock Text="夹爪反馈" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <TextBox Text="{Binding GripperFeedback}" Width="110" IsReadOnly="True" IsTabStop="False"
+                                     VerticalAlignment="Center" Background="Transparent"
+                                     ToolTip="从 MB3004 读取的 INT 值；读到 2 表示夹爪到位，读到 4 表示夹爪故障" />
+                            <TextBlock Text="MB3004（INT）：2 表示到位，4 表示夹爪故障（报警）" Style="{StaticResource Text.Caption}"
+                                       VerticalAlignment="Center" Margin="12,0,0,0" />
                         </StackPanel>
                     </Grid>
                 </Border>

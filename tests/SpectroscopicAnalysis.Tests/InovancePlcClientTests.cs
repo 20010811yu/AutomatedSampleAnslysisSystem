@@ -25,6 +25,40 @@ public class InovancePlcClientTests
     /// <summary>读线圈应答返回的数据字节（测试用例控制 MX1000.1 值）。</summary>
     private byte _readCoilData = 0x01;
 
+    /// <summary>模拟从站的保持寄存器表（功能码 03 读 / 06 写），INT16 读写用例用。</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, ushort> _registers = new();
+
+    /// <summary>收到的写单寄存器（功能码 06）请求帧，按到达顺序。</summary>
+    private readonly System.Collections.Concurrent.ConcurrentQueue<byte[]> _registerWrites = new();
+
+    private System.Collections.Concurrent.ConcurrentDictionary<int, ushort> Registers => _registers;
+
+    private System.Collections.Concurrent.ConcurrentQueue<byte[]> RegisterWrites => _registerWrites;
+
+    /// <summary>被“PLC 程序驱动”的寄存器：从站忽略上位机写入，用于模拟回读不一致。</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, byte> _forcedRegisters = new();
+
+    private System.Collections.Concurrent.ConcurrentDictionary<int, byte> ForcedRegisters => _forcedRegisters;
+
+    /// <summary>启动模拟从站并等待客户端建连，返回可直接调用的客户端（调用方负责 Stop/Cancel）。</summary>
+    private async Task<(InovancePlcClient Client, TcpListener Listener, CancellationTokenSource Cts, Task RunTask)> StartConnectedClientAsync()
+    {
+        var (listener, port) = StartSlave();
+        var client = CreateClient(CreateOptions(port), new FakeErrorCollector());
+        var cts = new CancellationTokenSource();
+        var runTask = client.StartAsync(cts.Token);
+        var waitErrors = new FakeErrorCollector();
+        await WaitForAsync(waitErrors, () => Volatile.Read(ref _lastWriteRequest) is not null);
+        return (client, listener, cts, runTask);
+    }
+
+    private static async Task StopClientAsync(TcpListener listener, CancellationTokenSource cts, Task runTask)
+    {
+        cts.Cancel();
+        await Task.WhenAny(runTask, Task.Delay(2000));
+        listener.Stop();
+    }
+
     /// <summary>建立模拟 Modbus 从站：后台接受一个客户端连接并按请求应答（0x05 回显 / 0x01 返回预设值）。</summary>
     private (TcpListener Listener, int Port) StartSlave()
     {
@@ -68,6 +102,31 @@ public class InovancePlcClientTests
                 else if (funcCode == 0x01) // 读线圈：应答 PDU=功能码+字节数+数据
                 {
                     response = [0x01, 0x01, _readCoilData];
+                }
+                else if (funcCode == 0x03) // 读保持寄存器：按请求个数返回从站寄存器表（缺省 0）
+                {
+                    var start = (buffer[8] << 8) | buffer[9];
+                    var count = (buffer[10] << 8) | buffer[11];
+                    var data = new byte[count * 2];
+                    for (var i = 0; i < count; i++)
+                    {
+                        var v = Registers.TryGetValue(start + i, out var r) ? r : (ushort)0;
+                        data[i * 2] = (byte)(v >> 8);
+                        data[i * 2 + 1] = (byte)(v & 0xFF);
+                    }
+
+                    response = new byte[] { 0x03, (byte)data.Length }.Concat(data).ToArray();
+                }
+                else if (funcCode == 0x06) // 写单寄存器：记录请求帧并更新从站寄存器表，应答回显 PDU
+                {
+                    RegisterWrites.Enqueue(buffer.Take(len).ToArray());
+                    var regAddress = (buffer[8] << 8) | buffer[9];
+                    if (!ForcedRegisters.ContainsKey(regAddress))
+                    {
+                        Registers[regAddress] = (ushort)((buffer[10] << 8) | buffer[11]);
+                    }
+
+                    response = [0x06, buffer[8], buffer[9], buffer[10], buffer[11]];
                 }
                 else
                 {
@@ -225,6 +284,91 @@ public class InovancePlcClientTests
         finally
         {
             listener.Stop();
+        }
+    }
+
+    /// <summary>取一帧功能码 06 请求的（寄存器地址, 值）。</summary>
+    private static (int Address, ushort Value) ParseRegisterWrite(byte[] frame)
+        => ((frame[8] << 8) | frame[9], (ushort)((frame[10] << 8) | frame[11]));
+
+    [Fact]
+    public async Task INT16写_偶数地址_整字写入单个寄存器且不触碰相邻寄存器()
+    {
+        // 现场 bug 回归：MB3002 写 0 旧实现把高字节写到下一寄存器，回读时取到相邻 MB3004 的值 2 → 512 ≠ 0 误报失败，
+        // 且每轮把相邻寄存器清零。相邻寄存器 1502 预置 2，写 MB3002 后必须保持不变。
+        var (client, listener, cts, runTask) = await StartConnectedClientAsync();
+        try
+        {
+            Registers[1501] = 0x1234;
+            Registers[1502] = 0x0002;
+
+            await client.WriteInt16Async("MB3002", 0);
+
+            var write = Assert.Single(RegisterWrites);
+            Assert.Equal((1501, (ushort)0), ParseRegisterWrite(write));
+            Assert.Equal((ushort)0, Registers[1501]);
+            Assert.Equal((ushort)0x0002, Registers[1502]);
+            Assert.Equal((short)0, await client.ReadInt16Async("MB3002"));
+
+            // 高字节非零的值整字写入
+            await client.WriteInt16Async("MB4000", unchecked((short)0xABCD));
+            Assert.Equal((2000, (ushort)0xABCD), ParseRegisterWrite(RegisterWrites.Last()));
+            Assert.Equal(unchecked((short)0xABCD), await client.ReadInt16Async("MB4000"));
+        }
+        finally
+        {
+            await StopClientAsync(listener, cts, runTask);
+        }
+    }
+
+    [Fact]
+    public async Task INT16写_奇数地址_跨寄存器读改写保留相邻字节()
+    {
+        var (client, listener, cts, runTask) = await StartConnectedClientAsync();
+        try
+        {
+            // MB3001 = 寄存器 1500 的高字节；MB3002 = 寄存器 1501 的低字节
+            Registers[1500] = 0x00AA;
+            Registers[1501] = 0xBB00;
+
+            await client.WriteInt16Async("MB3001", 5);
+
+            Assert.Equal(2, RegisterWrites.Count);
+            Assert.Equal((1500, (ushort)0x05AA), ParseRegisterWrite(RegisterWrites.ElementAt(0)));
+            Assert.Equal((1501, (ushort)0xBB00), ParseRegisterWrite(RegisterWrites.ElementAt(1)));
+            Assert.Equal((short)5, await client.ReadInt16Async("MB3001"));
+
+            // 高字节非零：MB3001 低字节 0x34、MB3002 高字节 0x12，寄存器内相邻字节保留
+            await client.WriteInt16Async("MB3001", 0x1234);
+            Assert.Equal((1500, (ushort)0x34AA), ParseRegisterWrite(RegisterWrites.ElementAt(2)));
+            Assert.Equal((1501, (ushort)0xBB12), ParseRegisterWrite(RegisterWrites.ElementAt(3)));
+            Assert.Equal((short)0x1234, await client.ReadInt16Async("MB3001"));
+        }
+        finally
+        {
+            await StopClientAsync(listener, cts, runTask);
+        }
+    }
+
+    [Fact]
+    public async Task INT16写_回读不一致_抛异常且消息含回读值()
+    {
+        var (client, listener, cts, runTask) = await StartConnectedClientAsync();
+        try
+        {
+            // 寄存器 1501（MB3002）被“PLC 程序”驱动为 2：上位机写入被忽略，回读 2 ≠ 7
+            Registers[1501] = 2;
+            ForcedRegisters[1501] = 1;
+
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => client.WriteInt16Async("MB3002", 7));
+
+            Assert.Contains("MB3002", ex.Message);
+            Assert.Contains("回读为 2", ex.Message);
+            Assert.Single(RegisterWrites);
+        }
+        finally
+        {
+            await StopClientAsync(listener, cts, runTask);
         }
     }
 

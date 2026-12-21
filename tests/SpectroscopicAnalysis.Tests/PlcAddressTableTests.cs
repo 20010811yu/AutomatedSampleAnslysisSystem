@@ -21,7 +21,7 @@ public class PlcAddressTableTests
             var path = Path.Combine(dir, "地址数据表.csv");
             Assert.True(File.Exists(path));
             var lines = File.ReadAllLines(path);
-            // 表头 + 5 个交互点（命令×2 / 状态 / 安全 / 心跳）
+            // 表头 + 交互点（命令×2 / 状态 / 安全 / 心跳 / 相机灯 / 夹爪控制 / 夹爪反馈）
             Assert.Equal("PLC地址,方向,数据内容说明", lines[0]);
             Assert.Equal(PlcAddressTable.Entries.Count + 1, lines.Length);
             // 每条数据行均为三列：地址,方向(发送/接收),说明
@@ -60,6 +60,7 @@ public class PlcAddressTableTests
             PlcAddressTable.AddrCommand, PlcAddressTable.AddrStatus,
             PlcAddressTable.AddrSafety, PlcAddressTable.AddrHeartbeat,
             PlcAddressTable.AddrCameraLight,
+            PlcAddressTable.AddrGripperCommand, PlcAddressTable.AddrGripperFeedback,
         }.ToHashSet(), addresses);
         // 网关日志埋点引用的常量必须来自同一单一来源
         Assert.Equal("命令寄存器 4xxxx（待现场确认）", PlcAddressTable.AddrCommand);
@@ -68,6 +69,9 @@ public class PlcAddressTableTests
         Assert.Equal("MX1000.1", PlcAddressTable.AddrSafety);
         // 相机灯控制位（设置页手动开/关）
         Assert.Equal("MB3001", PlcAddressTable.AddrCameraLight); // 相机灯控制位已迁移到 MB 区（INT，1=亮/0=灭）
+        // 机器人夹爪（设置页手动开/闭 + 反馈监听）：现场地址 MB3003 指令 / MB3004 反馈
+        Assert.Equal("MB3003", PlcAddressTable.AddrGripperCommand);
+        Assert.Equal("MB3004", PlcAddressTable.AddrGripperFeedback);
         Assert.DoesNotContain("（", PlcAddressTable.AddrHeartbeat);
     }
 
