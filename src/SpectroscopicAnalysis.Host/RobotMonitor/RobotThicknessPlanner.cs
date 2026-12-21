@@ -2,18 +2,20 @@ namespace SpectroscopicAnalysis.Host.RobotMonitor;
 
 /// <summary>
 /// 测厚动作规划（测样品厚度的装置：CAD fenxishebei-02-02，单实体 SOLID007，80×80×20 平板）。
-/// 动作：机器人夹着样品运动到测厚点位正上方 → J6 带动夹爪整体结构与夹取的样品一起旋转 180° →
-/// 测量等待 → J6 回转 180° 回到原来状态（样品仍在夹爪中）。
-/// 姿态首选工具竖直朝下：此时 J6 轴竖直，样品在点位正上方水平原地回转；
-/// 该姿态不可达或有碰撞时退回到夹爪水平姿态（同货架抓取姿态，J6 轴水平，样品绕水平轴翻转）。
+/// 动作：机器人水平夹持样品（同货架抓取姿态：夹指面朝上、被夹取面朝上）运动到测厚结构正上方，样品中心对准结构中心 →
+/// J6 带动夹爪整体结构与夹取的样品一起翻转 180°（J6 轴水平，原夹取面转到下面）→ 测量等待 → J6 回转 180° 回到原来状态。
+/// 只用水平夹持姿态：进给方向在四个水平方向中选可达且无碰撞的一组（翻转轴随进给方向而定，被夹取面翻向不变）。
 /// 测厚信号待定：测量等待用固定时长的停留段占位（见 <see cref="MeasureDwellSeconds"/>）。
 /// </summary>
 public static class RobotThicknessPlanner
 {
-    /// <summary>测厚点位（装置上表面中心，世界坐标 mm；CAD fenxishebei-02-02 包围盒 X305~385 / Y-255~-175 / Z200~220）。</summary>
-    public static readonly Vec3 StationWorld = new(345, -215, 220);
+    /// <summary>测厚结构中心点（世界坐标 mm；CAD fenxishebei-02-02 包围盒 X305~385 / Y-255~-175 / Z200~220 的中心）。样品中心在水平方向对准该点。</summary>
+    public static readonly Vec3 CenterWorld = new(345, -215, 210);
 
-    /// <summary>工具点（样品中心）悬停在点位上方的离面高度候选（mm，自低到高依次尝试）。</summary>
+    /// <summary>测厚结构上表面高度（世界坐标 mm）；悬停离面高度自此起算。</summary>
+    public const double TopSurfaceZ = 220;
+
+    /// <summary>工具点（样品中心）悬停在上表面上方的离面高度候选（mm，自低到高依次尝试）。</summary>
     public static readonly double[] HoverHeights = [100.0, 150.0, 200.0, 300.0];
 
     /// <summary>默认悬停离面高度（mm，即 <see cref="HoverHeights"/> 的首选值）。</summary>
@@ -36,7 +38,7 @@ public static class RobotThicknessPlanner
     private static readonly Vec3 Up = new(0, 0, 1);
 
     /// <summary>
-    /// 规划测厚序列（持样 → 进场到点位正上方 → J6 旋转 180° → 测量等待 → J6 回转 180°）；
+    /// 规划测厚序列（持样 → 水平夹持进场到测厚结构正上方并对中 → J6 翻转 180° → 测量等待 → J6 回转 180°）；
     /// 无可达姿态或全程无碰撞路径不可达时返回 null。各段均不做样品处置（样品始终保持被夹持）。
     /// </summary>
     public static GraspSequence? Plan(RobotBasePlacement placement, IReadOnlyList<double>? current, CollisionContext? context)
@@ -45,7 +47,7 @@ public static class RobotThicknessPlanner
         {
             foreach (var hover in HoverHeights)
             {
-                var tcp = placement.ToRobotFrame(StationWorld + Up * hover);
+                var tcp = HoverTcp(placement, hover);
                 foreach (var approach in Candidates(tcp, orientation, current))
                 {
                     // J6 旋转方向：+180° 与 −180° 终态相同，取落在 ±400° 限幅内的一侧
@@ -80,7 +82,7 @@ public static class RobotThicknessPlanner
             steps.Add(new GraspStep(q, "测厚 进场", null, SampleAction.None));
         }
 
-        steps.Add(new GraspStep(turned, $"测厚 J6 旋转 {RotateDegrees:0}°", null, SampleAction.None));
+        steps.Add(new GraspStep(turned, $"测厚 J6 翻转 {RotateDegrees:0}°", null, SampleAction.None));
         var dwellCount = Math.Max(1, (int)Math.Ceiling(MeasureDwellSeconds / DwellSegmentSeconds));
         for (var i = 0; i < dwellCount; i++)
         {
@@ -100,23 +102,19 @@ public static class RobotThicknessPlanner
         return RobotPoses.IsWithinLimits(q) ? q : null;
     }
 
-    /// <summary>工具姿态候选（优先级从高到低）：竖直朝下 × 四个周向 → 水平 × 四个进给方向。</summary>
+    /// <summary>悬停位工具点（机器人坐标系）：样品中心在水平方向对准测厚结构中心，高度为上表面上方的 <paramref name="hover"/>。</summary>
+    private static Vec3 HoverTcp(RobotBasePlacement placement, double hover) =>
+        placement.ToRobotFrame(new Vec3(CenterWorld.X, CenterWorld.Y, TopSurfaceZ + hover));
+
+    /// <summary>水平夹持的工具姿态候选：X = 进给方向（绕测厚结构中心的四个水平方向），Z = 竖直向上（同货架抓取姿态，被夹取面朝上）。</summary>
     private static IEnumerable<Mat3> Orientations(RobotBasePlacement placement)
     {
-        var station = placement.ToRobotFrame(StationWorld);
-        var radial = new Vec3(station.X, station.Y, 0).Normalized();
+        var center = placement.ToRobotFrame(CenterWorld);
+        var radial = new Vec3(center.X, center.Y, 0).Normalized();
         var tangential = new Vec3(-radial.Y, radial.X, 0);
-        var downs = new[] { -radial, radial, tangential, -tangential };
 
-        // 工具竖直朝下：X = 世界 −Z，Z（夹指上方）取水平周向
-        foreach (var down in downs)
-        {
-            var x = new Vec3(0, 0, -1);
-            yield return Mat3.FromColumns(x, Vec3.Cross(down, x), down);
-        }
-
-        // 水平姿态：X = 进给方向，Z = 竖直向上（同货架抓取姿态）
-        foreach (var approach in downs)
+        // 切向优先（腕部落在测厚结构侧方、臂身不跨在结构正上方），再试指向基座 / 背向基座
+        foreach (var approach in new[] { tangential, -tangential, -radial, radial })
         {
             yield return Mat3.FromColumns(approach, Vec3.Cross(Up, approach), Up);
         }

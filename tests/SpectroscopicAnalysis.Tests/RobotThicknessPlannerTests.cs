@@ -53,15 +53,22 @@ public sealed class RobotThicknessPlannerTests
         Assert.Equal(RobotThicknessPlanner.RotateDegrees, delta, 3);
         Assert.Equal(hover, final);
 
-        // 悬停位工具点在测厚点位正上方，高度取悬停离面高度候选之一
-        var hoverTcp = Placement.ToWorld(RobotKinematics.Forward(hover).Position);
-        Assert.Equal(RobotThicknessPlanner.StationWorld.X, hoverTcp.X, 6);
-        Assert.Equal(RobotThicknessPlanner.StationWorld.Y, hoverTcp.Y, 6);
-        Assert.Contains(RobotThicknessPlanner.HoverHeights, h => Math.Abs(h - (hoverTcp.Z - RobotThicknessPlanner.StationWorld.Z)) < 1e-3);
+        // 悬停位：样品水平夹持（工具 Z 轴 = 夹指上方 = 竖直向上，被夹取面朝上），样品中心对准测厚结构中心，
+        // 高度为上表面上方的悬停离面高度候选之一
+        var hoverPose = RobotKinematics.Forward(hover);
+        var hoverTcp = Placement.ToWorld(hoverPose.Position);
+        Assert.True(Math.Abs((hoverPose.Orientation * new Vec3(0, 0, 1)).Z - 1) < 1e-9, "悬停位工具 Z 轴应竖直向上");
+        Assert.Equal(RobotThicknessPlanner.CenterWorld.X, hoverTcp.X, 6);
+        Assert.Equal(RobotThicknessPlanner.CenterWorld.Y, hoverTcp.Y, 6);
+        Assert.Contains(RobotThicknessPlanner.HoverHeights, h => Math.Abs(h - (hoverTcp.Z - RobotThicknessPlanner.TopSurfaceZ)) < 1e-3);
 
-        // 旋转过程中样品中心（工具点）始终高于测厚装置上表面
-        var turnedTcp = Placement.ToWorld(RobotKinematics.Forward(turned).Position);
-        Assert.True(turnedTcp.Z > RobotThicknessPlanner.StationWorld.Z + 20, $"旋转后工具点高度 {turnedTcp.Z:F1}");
+        // 翻转 180°：工具 Z 轴转为竖直向下（被夹取面转到下面）；样品中心仍在结构中心的竖直线上，且始终高于上表面
+        var turnedPose = RobotKinematics.Forward(turned);
+        var turnedTcp = Placement.ToWorld(turnedPose.Position);
+        Assert.True(Math.Abs((turnedPose.Orientation * new Vec3(0, 0, 1)).Z + 1) < 1e-9, "翻转后工具 Z 轴应竖直向下");
+        Assert.Equal(hoverTcp.X, turnedTcp.X, 6);
+        Assert.Equal(hoverTcp.Y, turnedTcp.Y, 6);
+        Assert.True(turnedTcp.Z > RobotThicknessPlanner.TopSurfaceZ + 20, $"翻转后工具点高度 {turnedTcp.Z:F1}");
     }
 
     [Fact]
@@ -99,6 +106,20 @@ public sealed class RobotThicknessPlannerTests
             Assert.False(RobotCollision.PathCollides(from, step.Angles, placement!, context, carrying: true), step.Name);
             from = step.Angles;
         }
+    }
+
+    [Fact]
+    public async Task 测厚规划_自点位A出发在真实障碍下取首选悬停高度()
+    {
+        var context = new CollisionContext(await RobotSceneAssets.ObstacleMap, []);
+        var placement = RobotSceneAssets.Current.Placement;
+        Assert.NotNull(placement);
+
+        var sequence = RobotThicknessPlanner.Plan(placement, RobotPoses.PointA, context);
+
+        Assert.NotNull(sequence);
+        var hoverTcp = placement!.ToWorld(RobotKinematics.Forward(sequence!.Steps[TurnIndex(sequence) - 1].Angles).Position);
+        Assert.Equal(RobotThicknessPlanner.TopSurfaceZ + RobotThicknessPlanner.HoverHeight, hoverTcp.Z, 3);
     }
 
     [Fact]

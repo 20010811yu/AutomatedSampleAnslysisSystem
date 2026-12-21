@@ -410,7 +410,7 @@
                             <Button Content="回原点" Margin="0,0,8,0" Padding="12,5"
                                     Command="{Binding Robot.MoveToHomeCommand}"
                                     Style="{StaticResource SecondaryBtn}" />
-                            <!-- 测厚：夹爪夹着样品到测厚点位正上方，J6 带动夹爪与样品旋转 180°，测量等待后回转（须先持有样品） -->
+                            <!-- 测厚：水平夹着样品到测厚结构正上方并对中，J6 带动夹爪与样品翻转 180°（被夹取面转到下面），测量等待后回转（须先持有样品） -->
                             <Button Content="测厚" Margin="0,0,8,0" Padding="12,5"
                                     Command="{Binding Robot.MeasureThicknessCommand}"
                                     Style="{StaticResource SecondaryBtn}" />

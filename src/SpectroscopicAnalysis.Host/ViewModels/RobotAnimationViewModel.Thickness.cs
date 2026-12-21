@@ -5,7 +5,7 @@ namespace SpectroscopicAnalysis.Host.ViewModels;
 
 /// <summary>
 /// 机器人三维监控 ViewModel —— 测厚动作（测样品厚度的装置：CAD fenxishebei-02-02，点位与规划见 <see cref="RobotThicknessPlanner"/>）。
-/// 机器人夹着样品运动到测厚点位正上方 → J6 带动夹爪整体结构与夹取的样品一起旋转 180° → 测量等待 → J6 回转 180° 回到原来状态。
+/// 机器人夹着样品运动到测厚点位正上方 → 水平夹持样品到测厚结构正上方并对中 → J6 带动夹爪整体结构与样品翻转 180°（被夹取面转到下面）→ 测量等待 → J6 回转 180° 回到原来状态。
 /// 仅三维演示：测厚信号待定，测量等待为固定时长停留；不改变样品档案。
 /// </summary>
 public sealed partial class RobotAnimationViewModel
@@ -91,7 +91,7 @@ public sealed partial class RobotAnimationViewModel
         MoveTo(first.Angles, first.Name, first.ArrivalText, SampleAction.None);
     }
 
-    /// <summary>点击「测厚」：夹着样品到测厚点位正上方，J6 旋转 180°，测量等待后回转。</summary>
+    /// <summary>点击「测厚」：水平夹着样品到测厚结构正上方并对中，J6 翻转 180°，测量等待后回转。</summary>
     [RelayCommand]
     private Task MeasureThickness() => MeasureThicknessAsync();
 }

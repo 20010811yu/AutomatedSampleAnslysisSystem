@@ -54,7 +54,7 @@
 | `scene/spectrometer_frame.stl` | `fenxishebei-03-00`（去掉 zujian）+ `jifashenbei-00` + `jifashenbei-001`，三者合为一个整体 | **光谱仪结构**（SIRIUS500 本体、激发设备主体与顶板等） | 浅灰 #D1D5DB（`Brush.Robot.LightGray`） |
 | （无独立分件） | `SOLID009`（`YUF_D13_L35` 下竖直圆柱，X802.5~816.5 / Y-449.3~-435.2 / Z563.4~599.6）正下方所对的平面 | **样品的激发台** = `jifashenbei-001` 顶板上表面，中心约 (809.5, -442.2, 532.8) mm，在 `spectrometer_frame.stl` 内 | 随 `spectrometer_frame` 浅灰 |
 | `scene/fenxi02.stl` | `fenxishebei-02-00` 聚合分件 | 分析工位 | 浅灰 #D1D5DB（`Brush.Robot.LightGray`） |
-| （无独立分件，在 `fenxi02.stl` 内） | `fenxishebei-02-02`（单实体 `SOLID007`，80×80×20 平板，X305~385 / Y-255~-175 / Z200~220，上表面中心约 (345, -215, 220) mm） | **测样品厚度的装置**。动作：机器人夹着样品运动到该点位正上方 → J6 带动夹爪整体结构与样品旋转 180° → 测量结束后回转原来状态。已实现：主控台「测厚」按钮 → `RobotAnimationViewModel.MeasureThicknessCommand`，规划在 `RobotThicknessPlanner`（工具竖直朝下、悬停 100mm；首选姿态不可达时退回水平姿态）；测厚信号待定，测量等待为 2 秒固定停留 | 随 `fenxi02` 浅灰 |
+| （无独立分件，在 `fenxi02.stl` 内） | `fenxishebei-02-02`（单实体 `SOLID007`，80×80×20 平板，X305~385 / Y-255~-175 / Z200~220，上表面中心约 (345, -215, 220) mm） | **测样品厚度的装置**。结构中心约 (345, -215, 210) mm。动作：机器人**水平夹持**样品运动到测厚结构正上方、样品中心对准结构中心 → J6 带动夹爪整体结构与样品**翻转 180°**（J6 轴水平，原夹取面转到下面）→ 测量结束后回转原来状态。已实现：主控台「测厚」按钮 → `RobotAnimationViewModel.MeasureThicknessCommand`，规划在 `RobotThicknessPlanner`（只用水平夹持姿态，悬停高度 100/150/200/300mm 依次尝试，取可达且无碰撞的最小值）；测厚信号待定，测量等待为 2 秒固定停留 | 随 `fenxi02` 浅灰 |
 | `scene/scene_static.stl` | 场景其余静态件（含传送带下方支撑腿、光谱仪范围内的台架横梁等） | CAD 场景静态件 | 场景灰 #6B7280（`Brush.Robot.Scene`） |
 | `scene/slots/*.stl` | D55X8 货架子结构（`slots.json` 映射库位号） | 货架库位，可见性/材质按样品状态切换 | 按库位状态（`Brush.RackSlot.*`） |
 | `gripper.stl` | `fenxishebei-01-00` 末端执行器（夹爪本体 + E-ELGPS40 电动夹爪 + 夹指） | 法兰夹爪，挂 J6 随腕部运动 | #374151（`Brush.Robot.Gripper`） |
