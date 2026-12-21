@@ -139,6 +139,11 @@
     {
       "file": "wrist_disk.stl",
       "joint": "J6"
+    },
+    {
+      "comment": "法兰夹爪（1218.FCStd fenxishebei-01-00 末端执行器：fenxishebei-01-01 夹爪本体 + E-ELGPS40-100-T0-L5 电动夹爪 + 01-02-x 夹指 + 01-03-1；tools/robot-assets/export_gripper.py 导出，已换算到机器人自身坐标系，与 CAD 零位姿态一致）。挂 J6 随腕部运动。包围盒 (533.0,-28.5,866.6)-(742.5,148.0,911.6)，67630 面，0.25mm/0.25rad 细分",
+      "file": "gripper.stl",
+      "joint": "J6"
     }
   ]
 }

@@ -55,4 +55,6 @@
     <Color x:Key="Color.Robot.Wrist">#2563EB</Color>
     <Color x:Key="Color.Robot.Scene">#6B7280</Color>
     <Color x:Key="Color.Robot.LightGray">#D1D5DB</Color>
+    <!-- 法兰夹爪（fenxishebei-01-00 末端执行器；深灰与机身/腕部蓝拉开层次） -->
+    <Color x:Key="Color.Robot.Gripper">#374151</Color>
 </ResourceDictionary>
