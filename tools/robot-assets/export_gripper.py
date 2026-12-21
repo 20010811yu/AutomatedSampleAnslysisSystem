@@ -7,6 +7,7 @@
 夹爪在 1218.FCStd 中是 fenxishebei_01_00（机器人+夹爪总成）下、挂在 Link6 法兰前方的 6 个对象：
   fenxishebei-01-01（夹爪本体）、E-ELGPS40-100-T0-L5（电动夹爪，含子件）、
   fenxishebei-01-02-1/-2/-001（夹指）、fenxishebei-01-03-1（附件）。
+电动夹爪容器内 COMPOUND413 下的 COMPOUND408 / COMPOUND409 两个实体不导出（EXCLUDED_OBJECTS，2026-12-21 删除）。
 导入场景时它们被排除（不进 scene_static），由本脚本单独导出并挂到 rig.json 的 J6 节点随腕部运动。
 
 坐标换算：CAD 中机器人处于零位姿态，几何取全局位姿后左乘机器人总成全局位姿的逆，
@@ -33,9 +34,17 @@ GRIPPER_ROOTS = (
     "fenxishebei_01_03_1",
 )
 
+# 夹爪总成中不导出的对象（2026-12-21 用户要求删除）：电动夹爪 E-ELGPS40 下 COMPOUND413（COMPOUND003）容器内的两个实体
+EXCLUDED_OBJECTS = frozenset({
+    "Part__Feature671",   # COMPOUND408
+    "Part__Feature672",   # COMPOUND409
+})
+
 
 def iter_leaf_shapes(o, to_robot_frame):
-    """递归到叶子取几何并换算到机器人自身坐标系（Group 容器无直接 Shape，逐子对象展开）。"""
+    """递归到叶子取几何并换算到机器人自身坐标系（Group 容器无直接 Shape，逐子对象展开）；<see cref="EXCLUDED_OBJECTS"/> 中的对象跳过。"""
+    if o.Name in EXCLUDED_OBJECTS:
+        return
     group = getattr(o, "Group", None) or []
     if group:
         for c in group:
