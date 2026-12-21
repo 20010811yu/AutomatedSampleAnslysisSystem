@@ -41,3 +41,21 @@
 10. **范围**：仅修改与当前任务相关的代码；不重构无关代码；不删除现有规则文档中的约束。
 11. **禁止身份内容**：程序不得包含用户账号、角色权限、操作员/登录展示、操作者字段等任何身份相关操作与内容（开发规范第 5 节决策），新增功能亦不得引入。
 12. **SCT 机制文档同步（强制）**：凡修改 SCT 机制相关代码（注册/测高触发/编排兜底/任务队列/状态机/货架划分，模块 SctStrategy、Workflow 编排、SampleManager 注册），完成并验证后必须同步更新 [docs/SCT任务机制总结.md](docs/SCT任务机制总结.md)（含其中的代码位置锚点），随本次修改一并提交。
+13. **3D 场景资产对照（主控台机器人监控卡，资产在 `src/SpectroscopicAnalysis.Host/Assets/Robot/`，清单 `rig.json`）**：分件文件名与 CAD 对象的对应关系、作用与颜色如下，**用户已指定，不得擅自改名、合并或改色**；新增/拆分分件后必须同步更新本表、`rig.json` 分件注释与 `Robot3DViewport.MaterialBrushFor` 映射。
+
+| 分件文件 | CAD 对象（1218.FCStd） | 作用 | 颜色（主题键） |
+|---|---|---|---|
+| `scene/dabiao.stl` | `550-立柱+内罩(1)`（打标头融合体 + scanner+lens） | **激光打标设备** | #1E90FF（`Brush.Robot.Marker`） |
+| `scene/camera.stl` | `视场镜件`（FV60 支架 + MV-CS050-10GMGC 相机 + MVL-MF1228M-8MP 镜头） | **三维监控的相机结构** | #FF8C00（`Brush.Robot.Camera`） |
+| `scene/conveyor_a.stl` | `_CC01AC-W40-L1.715(5050)002`（传送带总成下） | **传送带A：放置进料的生产样** | #32CD32（`Brush.Robot.Conveyor`） |
+| `scene/conveyor_b.stl` | `Symmetry of EMB03-W40-L1.572`（传送带总成下，A 的镜像） | **传送带B：放置进料的生产样** | #32CD32（`Brush.Robot.Conveyor`） |
+| `scene/conveyor_frame.stl` | `fenxishebei-04-00` 去掉两条传送带后的其余结构 | **传送带整体结构**的机架/横梁/滚筒/电机/传感器等 | 浅灰 #D1D5DB（`Brush.Robot.LightGray`） |
+| `scene/fenxi02.stl` | `fenxishebei-02-00` 聚合分件 | 分析工位 | 浅灰 #D1D5DB（`Brush.Robot.LightGray`） |
+| `scene/scene_static.stl` | 场景其余静态件（含传送带下方支撑腿等） | CAD 场景静态件 | 场景灰 #6B7280（`Brush.Robot.Scene`） |
+| `scene/slots/*.stl` | D55X8 货架子结构（`slots.json` 映射库位号） | 货架库位，可见性/材质按样品状态切换 | 按库位状态（`Brush.RackSlot.*`） |
+| `gripper.stl` | `fenxishebei-01-00` 末端执行器（夹爪本体 + E-ELGPS40 电动夹爪 + 夹指） | 法兰夹爪，挂 J6 随腕部运动 | #374151（`Brush.Robot.Gripper`） |
+| `wrist_tubular / wrist_tilt / wrist_disk.stl` | IRB1200 Link4–6 | 腕部（J4 / J5 / J6） | #2563EB（`Brush.Robot.Wrist`） |
+| `base_column.stl` | IRB1200 底座 | 机器人基座 | #9CA3AF（`Brush.Robot.Base`） |
+| `upper_arm / lower_arm / housing.stl` | IRB1200 Link1–3 | 机身（J1 / J2 / J3） | #D6D9DE（`Brush.Robot.Body`） |
+
+资产工具在 `tools/robot-assets/`：独立分件由 `export_*.py` 从 `C:\Users\YK\Desktop\1218.FCStd` 导出（freecadcmd 运行，STL 即场景坐标）；从 `scene_static.stl` 拆出分件一律用 `remove_components_from_scene.py`（先 `dry` 核对、再 `apply`，并做区域外逐面比对）——**禁止全量重跑 `import_1218_scene.py` 覆盖现用文件**：现用文件在导入后做过多次未落入脚本的手工清理，全量重导会把已清理的几何带回来。
