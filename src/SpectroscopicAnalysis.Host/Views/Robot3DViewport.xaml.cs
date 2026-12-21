@@ -22,10 +22,14 @@ public partial class Robot3DViewport
         public required string Id { get; init; }
         public required ModelVisual3D Visual { get; init; }
         public required AxisAngleRotation3D Rotation { get; init; }
+        public required Point3D Pivot { get; init; }
         public JointNode? Child { get; set; }
     }
 
     private JointNode? _chainHead;
+
+    /// <summary>关节链末端（J6，夹爪所在节点）：携带中的样品模型挂到其内容组，随腕部一起运动。</summary>
+    private JointNode? _chainTail;
 
     public Robot3DViewport()
     {
@@ -62,6 +66,7 @@ public partial class Robot3DViewport
         if (_sceneReady)
         {
             ApplyJointAngles(vm.JointAngles);
+            ApplyCarriedSample(vm);
             return;
         }
 
@@ -76,10 +81,17 @@ public partial class Robot3DViewport
         // 加载完成立即应用当前关节角与库位状态（VM 可能在加载期间已推进动画/刷新档案）
         ApplyJointAngles(vm.JointAngles);
         ApplySlotStates(vm.SlotStates);
+        ApplyCarriedSample(vm);
     }
 
     /// <summary>场景（相机/标记/机器人模型）是否已构建完成（幂等加载守卫）。</summary>
     private bool _sceneReady;
+
+    /// <summary>最近一次应用的库位状态（携带样品变化时据此取材质并重新应用）。</summary>
+    private Dictionary<string, string> _lastStates = new();
+
+    /// <summary>携带中的样品模型（挂在 J6 内容组；null = 未携带）。</summary>
+    private GeometryModel3D? _carriedModel;
 
     /// <summary>货架库位分件（D55X8 子结构；code → 模型与容器视觉，可见性/材质按样品状态切换）。
     /// Visual3D 无 Visibility 属性：空位=从场景容器摘除，有样=挂回。</summary>
@@ -157,6 +169,7 @@ public partial class Robot3DViewport
                         Transform = new RotateTransform3D(rotation, j.Pivot),
                     },
                     Rotation = rotation,
+                    Pivot = j.Pivot,
                 };
                 if (tail is null)
                 {
@@ -290,6 +303,12 @@ public partial class Robot3DViewport
         {
             ApplySlotStates(vm.SlotStates);
         }
+        else if (e.PropertyName == nameof(RobotAnimationViewModel.CarriedSampleCode)
+                 || e.PropertyName == nameof(RobotAnimationViewModel.CarriedSampleAngles))
+        {
+            ApplyCarriedSample(vm);
+            ApplySlotStates(_lastStates);
+        }
     }
 
     private void ApplyJointAngles(double[] angles)
@@ -367,7 +386,8 @@ public partial class Robot3DViewport
         }
     }
 
-    /// <summary>应用货架库位状态（UI 线程）：有样=挂回容器并按状态着色（可用绿/需测高黄/禁用过薄红），空位=摘除隐藏。</summary>
+    /// <summary>应用货架库位状态（UI 线程）：有样=挂回容器并按状态着色（可用绿/需测高黄/禁用过薄红），空位=摘除隐藏；
+    /// 携带中的样品已随夹爪运动，其原库位同样摘除。</summary>
     private void ApplySlotStates(Dictionary<string, string> states)
     {
         var container = _slotContainer;
@@ -376,9 +396,11 @@ public partial class Robot3DViewport
             return;
         }
 
+        _lastStates = states;
+        var carried = (DataContext as RobotAnimationViewModel)?.CarriedSampleCode;
         foreach (var (code, model, visual) in _slotParts)
         {
-            if (states.TryGetValue(code, out var state))
+            if (code != carried && states.TryGetValue(code, out var state))
             {
                 if (!container.Children.Contains(visual))
                 {
@@ -418,6 +440,89 @@ public partial class Robot3DViewport
         };
         _slotStateMaterials[key] = material;
         return material;
+    }
+
+    // ==================== 携带中的样品（随 J6 运动） ====================
+
+    /// <summary>
+    /// 按 VM 的携带状态更新随夹爪运动的样品模型（UI 线程）：未携带=摘除；
+    /// 携带=取该库位网格、按其状态着色，挂到 J6 内容组，并施加偏移变换使其在夹住时的关节角下恰好位于库位原位——
+    /// 此后随关节链一起运动，即“样品从货架取走、随夹爪移动”。
+    /// </summary>
+    private void ApplyCarriedSample(RobotAnimationViewModel vm)
+    {
+        var tail = _chainTail;
+        if (_carriedModel is not null && tail?.Visual.Content is Model3DGroup oldGroup)
+        {
+            oldGroup.Children.Remove(_carriedModel);
+        }
+
+        _carriedModel = null;
+        var code = vm.CarriedSampleCode;
+        if (tail is null || code is null || vm.CarriedSampleAngles is not { Length: 6 } graspAngles)
+        {
+            return;
+        }
+
+        var mesh = _slotParts.FirstOrDefault(p => p.Code == code).Model.Geometry;
+        if (mesh is null)
+        {
+            return;
+        }
+
+        if (tail.Visual.Content is not Model3DGroup group)
+        {
+            group = new Model3DGroup();
+            tail.Visual.Content = group;
+        }
+
+        var material = _lastStates.TryGetValue(code, out var state) ? MaterialForSlotState(state) : MaterialForSlotState(string.Empty);
+        _carriedModel = new GeometryModel3D
+        {
+            Geometry = mesh,
+            Material = material,
+            Transform = new MatrixTransform3D(CarriedSampleOffset(graspAngles)),
+        };
+        group.Children.Add(_carriedModel);
+    }
+
+    /// <summary>
+    /// 携带样品的偏移矩阵 = J6 内容坐标系到世界坐标系的变换（在夹住时的关节角下）的逆。
+    /// 库位网格为世界坐标；经此变换后挂进 J6 内容组，在夹住姿态下位置不变，随后的关节运动则由视觉树层级自然带出。
+    /// 变换顺序与视觉树一致：J6 最先、J1 最后，再整体摆放（绕 Z 旋转 → 平移）。
+    /// </summary>
+    private Matrix3D CarriedSampleOffset(double[] graspAngles)
+    {
+        var chain = Matrix3D.Identity;
+        var i = graspAngles.Length - 1;
+        for (var node = _chainTail; node is not null && i >= 0; node = Previous(node), i--)
+        {
+            chain.Append(new RotateTransform3D(
+                new AxisAngleRotation3D(node.Rotation.Axis, graspAngles[i]), node.Pivot).Value);
+        }
+
+        if (_basePlacement is not null)
+        {
+            chain.Append(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0, 0, 1), _basePlacement.RotZDeg), new Point3D(0, 0, 0)).Value);
+            chain.Append(new TranslateTransform3D(_basePlacement.Pos.X, _basePlacement.Pos.Y, _basePlacement.Pos.Z).Value);
+        }
+
+        chain.Invert();
+        return chain;
+    }
+
+    /// <summary>关节链中 <paramref name="node"/> 的上一节点（J6 → J1 方向反向遍历）。</summary>
+    private JointNode? Previous(JointNode node)
+    {
+        for (var candidate = _chainHead; candidate is not null && candidate.Child is not null; candidate = candidate.Child)
+        {
+            if (ReferenceEquals(candidate.Child, node))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
     }
 
     // ==================== rig.json 解析与 STL 加载（后台线程） ====================

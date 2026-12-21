@@ -313,6 +313,45 @@ public sealed class RobotKinematicsTests
         Assert.StartsWith("已放回：", put.Steps[^1].ArrivalText);
     }
 
+    [Fact]
+    public void 携带样品偏移矩阵_夹住姿态下不动_随关节链运动后落在新工具点()
+    {
+        // 与视口 CarriedSampleOffset 同构：偏移 = J6 内容系→世界系变换（J6 最先、J1 最后、再整体摆放）的逆
+        var placement = RobotSceneAssets.Current.Placement!;
+        var q0 = RobotGraspPlanner.Plan(RobotSceneAssets.Current.Slots["A13"], placement, RobotPoses.Home)!.Grasp;
+        var q1 = RobotPoses.Home;
+        Matrix3D Chain(double[] q)
+        {
+            var m = Matrix3D.Identity;
+            for (var i = 5; i >= 0; i--)
+            {
+                var pivot = RobotKinematics.Pivots[i];
+                var axis = RobotKinematics.Axes[i];
+                m.Append(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(axis.X, axis.Y, axis.Z), q[i]), pivot.X, pivot.Y, pivot.Z).Value);
+            }
+
+            m.Append(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0, 0, 1), placement.RotZDeg), 0, 0, 0).Value);
+            m.Append(new TranslateTransform3D(placement.Position.X, placement.Position.Y, placement.Position.Z).Value);
+            return m;
+        }
+
+        var offset = Chain(q0);
+        offset.Invert();
+        var slot = RobotSceneAssets.Current.Slots["A13"];
+        var p0 = new Point3D(slot.X, slot.Y, slot.Z);
+
+        var atGrasp = p0 * offset * Chain(q0);
+        Assert.Equal(slot.X, atGrasp.X, 3);
+        Assert.Equal(slot.Y, atGrasp.Y, 3);
+        Assert.Equal(slot.Z, atGrasp.Z, 3);
+
+        var moved = p0 * offset * Chain(q1);
+        var tcp = placement.ToWorld(RobotKinematics.Forward(q1).Position);
+        Assert.Equal(tcp.X, moved.X, 3);
+        Assert.Equal(tcp.Y, moved.Y, 3);
+        Assert.Equal(tcp.Z, moved.Z, 3);
+    }
+
     private static async Task<bool> WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow + timeout;

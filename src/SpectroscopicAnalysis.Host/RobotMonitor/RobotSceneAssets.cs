@@ -17,8 +17,8 @@ public sealed record RobotBasePlacement(Vec3 Position, double RotZDeg)
     public Vec3 ToWorld(Vec3 robot) => Position + Mat3.Rz(RotZDeg) * robot;
 }
 
-/// <summary>三维监控场景数据：机器人摆放位姿 + 货架库位世界坐标（库位号 → 中心点，mm）。</summary>
-public sealed record RobotScene(RobotBasePlacement? Placement, IReadOnlyDictionary<string, Vec3> Slots);
+/// <summary>三维监控场景数据：机器人摆放位姿 + 货架库位世界坐标（库位号 → 中心点，mm）+ 静态场景分件（rig.json 中不挂关节的 scene/ 文件，相对 Assets/Robot）。</summary>
+public sealed record RobotScene(RobotBasePlacement? Placement, IReadOnlyDictionary<string, Vec3> Slots, IReadOnlyList<string> StaticSceneFiles);
 
 /// <summary>
 /// 机器人三维资产中的场景数据读取（rig.json basePlacement + scene/slots/slots.json 库位中心）。
@@ -40,13 +40,12 @@ public static class RobotSceneAssets
     {
         try
         {
-            var path = Path.Combine(AppContext.BaseDirectory, "Assets", "Robot", "scene", "scene_static.stl");
-            if (!File.Exists(path))
-            {
-                return null;
-            }
-
-            return ObstacleHeightMap.FromStl(path, Current.Slots.Values);
+            // 静态场景分件（scene_static / fenxi02 / dabiao / camera / conveyor_* …）全部计入障碍
+            var paths = Current.StaticSceneFiles
+                .Select(f => Path.Combine(AppContext.BaseDirectory, "Assets", "Robot", f.Replace('/', Path.DirectorySeparatorChar)))
+                .Where(File.Exists)
+                .ToArray();
+            return paths.Length == 0 ? null : ObstacleHeightMap.FromStl(paths, Current.Slots.Values);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
@@ -87,13 +86,36 @@ public static class RobotSceneAssets
                 }
             }
 
-            return new RobotScene(placement, slots);
+            return new RobotScene(placement, slots, StaticSceneFilesOf(rigPath));
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
             // 资产缺失/损坏：返回空场景，抓取功能不可用；调用方按"无可达解"提示
-            return new RobotScene(null, new Dictionary<string, Vec3>());
+            return new RobotScene(null, new Dictionary<string, Vec3>(), Array.Empty<string>());
         }
+    }
+
+    /// <summary>rig.json 中不挂关节的 scene/ 分件（CAD 世界坐标静态场景）。</summary>
+    private static IReadOnlyList<string> StaticSceneFilesOf(string rigPath)
+    {
+        if (!File.Exists(rigPath))
+        {
+            return Array.Empty<string>();
+        }
+
+        using var rig = JsonDocument.Parse(File.ReadAllText(rigPath));
+        var files = new List<string>();
+        foreach (var part in rig.RootElement.GetProperty("parts").EnumerateArray())
+        {
+            var file = part.TryGetProperty("file", out var f) && f.ValueKind == JsonValueKind.String ? f.GetString() : null;
+            var onJoint = part.TryGetProperty("joint", out var joint) && joint.ValueKind == JsonValueKind.String;
+            if (!onJoint && file?.StartsWith("scene/", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                files.Add(file);
+            }
+        }
+
+        return files;
     }
 
     private static Vec3 ReadVec3(JsonElement el) =>

@@ -38,8 +38,46 @@ public sealed class ObstacleHeightMap
     }
 
     /// <summary>由二进制 STL（世界坐标）构建；<paramref name="rackSlots"/> 为全部库位中心，用于剔除货架区域。</summary>
-    public static ObstacleHeightMap FromStl(string path, IEnumerable<Vec3> rackSlots)
+    public static ObstacleHeightMap FromStl(string path, IEnumerable<Vec3> rackSlots) => FromStl([path], rackSlots);
+
+    /// <summary>由多个二进制 STL（世界坐标静态场景分件）合并构建。</summary>
+    public static ObstacleHeightMap FromStl(IEnumerable<string> paths, IEnumerable<Vec3> rackSlots)
     {
+        var heights = new Dictionary<long, float>();
+        foreach (var path in paths)
+        {
+            AddStl(path, heights);
+        }
+
+        // 剔除货架区域
+        foreach (var slot in rackSlots)
+        {
+            var reach = RackClearRadius + CellMillimeters;
+            var gx0 = (int)Math.Floor((slot.X - reach) / CellMillimeters);
+            var gx1 = (int)Math.Floor((slot.X + reach) / CellMillimeters);
+            var gy0 = (int)Math.Floor((slot.Y - reach) / CellMillimeters);
+            var gy1 = (int)Math.Floor((slot.Y + reach) / CellMillimeters);
+            for (var gx = gx0; gx <= gx1; gx++)
+            {
+                for (var gy = gy0; gy <= gy1; gy++)
+                {
+                    var centerX = (gx + 0.5) * CellMillimeters;
+                    var centerY = (gy + 0.5) * CellMillimeters;
+                    if (Math.Sqrt((centerX - slot.X) * (centerX - slot.X) + (centerY - slot.Y) * (centerY - slot.Y)) <= RackClearRadius)
+                    {
+                        heights.Remove(KeyOf(gx, gy));
+                    }
+                }
+            }
+        }
+
+        return new ObstacleHeightMap(heights);
+    }
+
+    /// <summary>把一个 STL 的全部三角形记入高度图（保守处理：三角形 XY 包围盒覆盖到的所有格都记入该三角形的最高点）。</summary>
+    private static void AddStl(string path, Dictionary<long, float> heights)
+    {
+        var cell = CellMillimeters;
         var bytes = File.ReadAllBytes(path);
         var triangleCount = BitConverter.ToInt32(bytes, 80);
         if (bytes.Length < 84 + triangleCount * 50)
