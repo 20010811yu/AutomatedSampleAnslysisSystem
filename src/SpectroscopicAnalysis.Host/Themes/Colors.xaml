@@ -42,7 +42,7 @@
 
     <!-- 货架示意图库位专用（主控台货架A/B 卡片；在 Badge 浅底基础上加深一档，空位沿用 Badge.Idle 不变；
          文字仍用 Badge.*.Fg，加深后对比度仍足） -->
-    <Color x:Key="Color.RackSlot.Info.Bg">#00FF00</Color>
+    <Color x:Key="Color.RackSlot.Info.Bg">#00CC00</Color>
     <Color x:Key="Color.RackSlot.Info.Fg">#FFFFFF</Color>
     <Color x:Key="Color.RackSlot.Warning.Bg">#FDE68A</Color>
     <Color x:Key="Color.RackSlot.Failed.Bg">#FF0000</Color>
