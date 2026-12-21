@@ -75,6 +75,15 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     /// <summary>锁：按钮（UI 线程）与推进循环（定时器线程）切换目标时的互斥。</summary>
     private readonly object _motionLock = new();
 
+    /// <summary>多段动作队列（抓取序列等）：当前段到位后自动推进下一段，队列为空才算整个动作完成。</summary>
+    private readonly Queue<MotionSegment> _motionQueue = new();
+
+    /// <summary>当前段到位文案（null 用默认"已到位：目标名"；抓取序列最后一段用"已抓取：…"）。</summary>
+    private string? _arrivalText;
+
+    /// <summary>一段运动：目标关节角 + 目标名 + 可选到位文案。</summary>
+    private sealed record MotionSegment(double[] Angles, string Name, string? ArrivalText);
+
     public RobotAnimationViewModel(IUiDispatcher ui, ISctSampleRepository samples,
         ISampleDataChangeNotifier sampleDataChanged)
     {
@@ -130,15 +139,79 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
 
     /// <summary>点击点位A：运动到右前高位伸展姿态（六轴协作）。</summary>
     [RelayCommand]
-    private void MoveToPointA() => MoveTo(RobotPoses.PointA, "点位A");
+    private void MoveToPointA()
+    {
+        ClearMotionQueue();
+        MoveTo(RobotPoses.PointA, "点位A");
+    }
 
     /// <summary>点击点位B：运动到左后低姿收拢姿态（六轴协作）。</summary>
     [RelayCommand]
-    private void MoveToPointB() => MoveTo(RobotPoses.PointB, "点位B");
+    private void MoveToPointB()
+    {
+        ClearMotionQueue();
+        MoveTo(RobotPoses.PointB, "点位B");
+    }
 
     /// <summary>回原点：运动到全零位。</summary>
     [RelayCommand]
-    private void MoveToHome() => MoveTo(RobotPoses.Home, "原点");
+    private void MoveToHome()
+    {
+        ClearMotionQueue();
+        MoveTo(RobotPoses.Home, "原点");
+    }
+
+    /// <summary>清空多段动作队列（手动点位/停止时丢弃未执行的后续段）。</summary>
+    private void ClearMotionQueue()
+    {
+        lock (_motionLock)
+        {
+            _motionQueue.Clear();
+        }
+    }
+
+    /// <summary>
+    /// 夹爪去抓取指定货架库位（点击货架示意图库位触发）：先到库位前方 150mm 的预抓取位，再沿进给方向推进到抓取位
+    /// （工具点对准库位中心、夹爪水平朝向库位），到位后停留在抓取位。仅三维演示，不改变样品档案与库位占用。
+    /// 返回是否已启动（库位无坐标或超出机器人可达范围时返回 false 并提示）。
+    /// </summary>
+    public bool GraspSlot(string positionCode, string? sampleId)
+    {
+        IsLooping = false;
+        lock (_motionLock)
+        {
+            _motionQueue.Clear();
+        }
+
+        var label = string.IsNullOrEmpty(sampleId) ? positionCode : $"{positionCode}（{sampleId}）";
+        var scene = RobotSceneAssets.Current;
+        if (scene.Placement is null || !scene.Slots.TryGetValue(positionCode, out var slotWorld))
+        {
+            CurrentActionText = $"库位 {positionCode} 缺少三维坐标，无法抓取";
+            return false;
+        }
+
+        double[] current;
+        lock (_motionLock)
+        {
+            current = (double[])_displayAngles.Clone();
+        }
+
+        var plan = RobotGraspPlanner.Plan(slotWorld, scene.Placement, current);
+        if (plan is null)
+        {
+            CurrentActionText = $"库位 {positionCode} 超出机器人可达范围";
+            return false;
+        }
+
+        lock (_motionLock)
+        {
+            _motionQueue.Enqueue(new MotionSegment(plan.Grasp, $"抓取 {label} 抓取位", $"已抓取：{label}"));
+        }
+
+        MoveTo(plan.PreGrasp, $"抓取 {label} 预抓取位");
+        return true;
+    }
 
     /// <summary>是否处于 A↔B 往复循环运动（到位后自动反向运动到另一端点，直至手动停止）。</summary>
     [ObservableProperty]
@@ -172,6 +245,7 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
         lock (_motionLock)
         {
             _targetName = null;
+            _motionQueue.Clear();
         }
 
         CurrentActionText = "已停止";
@@ -179,7 +253,7 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     }
 
     /// <summary>切换运动目标：以当前显示角为起点重新插值（UI 线程调用；超限目标直接忽略）。</summary>
-    private void MoveTo(double[] target, string name)
+    private void MoveTo(double[] target, string name, string? arrivalText = null)
     {
         if (!RobotPoses.IsWithinLimits(target))
         {
@@ -199,6 +273,7 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
             _duration = ComputeDurationSeconds(maxDelta, FactorOf(SelectedSpeed));
             _elapsed = 0;
             _targetName = name;
+            _arrivalText = arrivalText;
         }
 
         CurrentActionText = $"前往{name}…";
@@ -254,6 +329,12 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
 
                 // 插值为纯内存计算，任意线程安全；结果经 IUiDispatcher 切 UI 线程刷新（开发规范第 4 节）
                 var looping = IsLooping;
+                string? arrivalText;
+                lock (_motionLock)
+                {
+                    arrivalText = _arrivalText;
+                }
+
                 _ui.Invoke(() =>
                 {
                     _displayAngles = frame;
@@ -265,7 +346,12 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
                             return; // 往复循环：到位即自动反向，不显示"已到位"停留态
                         }
 
-                        CurrentActionText = $"已到位：{arrived}";
+                        if (ChainQueuedSegment())
+                        {
+                            return; // 多段动作（抓取序列）：到位即推进下一段
+                        }
+
+                        CurrentActionText = arrivalText ?? $"已到位：{arrived}";
                         IsMoving = false;
                     }
                     else if (moving)
@@ -298,6 +384,25 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
         }
 
         return false; // 到达其他目标（如手动点"回原点"）：不衔接，正常显示已到位
+    }
+
+    /// <summary>多段动作衔接：当前段到位且队列中还有后续段时，出队并以其为新的运动目标（UI 线程调用）。
+    /// 返回是否已衔接（是则由新段继续驱动状态文案与运动标志）。</summary>
+    private bool ChainQueuedSegment()
+    {
+        MotionSegment? next;
+        lock (_motionLock)
+        {
+            next = _motionQueue.Count > 0 ? _motionQueue.Dequeue() : null;
+        }
+
+        if (next is null)
+        {
+            return false;
+        }
+
+        MoveTo(next.Angles, next.Name, next.ArrivalText);
+        return true;
     }
 
     /// <summary>
