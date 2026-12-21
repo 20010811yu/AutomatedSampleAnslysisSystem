@@ -271,7 +271,13 @@ public sealed class RobotKinematicsTests
         var scene = RobotSceneAssets.Current;
         var placement = scene.Placement!;
 
-        foreach (var (code, slotWorld) in scene.Slots.OrderBy(s => s.Key, StringComparer.Ordinal))
+        // B24（货架B 最底层、紧邻机器人基座的一列）：水平夹持时腕心落在基座立柱轮廓内（离 J1 竖轴约 140–210mm、高度低于立柱顶），
+        // 按真实几何不可达——规划应返回 null，而不是给出一条穿过机器人本体的路径
+        var blocked = RobotGraspPlanner.PlanPick(scene.Slots["B24"], "B24", placement, RobotPoses.Home,
+            new CollisionContext(Map.Value, scene.Slots.Where(s => s.Key != "B24").Select(s => s.Value).ToList()));
+        Assert.Null(blocked);
+
+        foreach (var (code, slotWorld) in scene.Slots.OrderBy(s => s.Key, StringComparer.Ordinal).Where(s => s.Key != "B24"))
         {
             var others = scene.Slots.Where(s => s.Key != code).Select(s => s.Value).ToList();
             var sequence = RobotGraspPlanner.PlanPick(slotWorld, code, placement, RobotPoses.Home, new CollisionContext(Map.Value, others));

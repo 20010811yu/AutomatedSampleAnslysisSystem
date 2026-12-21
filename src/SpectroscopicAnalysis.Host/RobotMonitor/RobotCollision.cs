@@ -139,6 +139,12 @@ public static class RobotCollision
     /// <summary>小臂等效半径（mm）。</summary>
     public const double ForearmRadius = 75.0;
 
+    /// <summary>腕壳后端（J4 回转的管状腕壳后端面中心，零位机器人坐标系）；随 J1–J4 运动。</summary>
+    private static readonly Vec3 WristShellRearHome = new(289, 0, 889);
+
+    /// <summary>腕壳（腕心后方 160mm 的管状壳体）等效半径（mm）：壳体截面半径 58–72，取偏松的 60。</summary>
+    public const double WristShellRadius = 60.0;
+
     /// <summary>腕部/夹爪本体等效半径（mm）。</summary>
     public const double WristRadius = 45.0;
 
@@ -171,10 +177,12 @@ public static class RobotCollision
         var shoulder = placement.ToWorld(RobotKinematics.TransformPoint(angles, ShoulderHome, 0, 0));
         var elbow = placement.ToWorld(RobotKinematics.TransformPoint(angles, ElbowHome, 0, 1));
         var wrist = placement.ToWorld(RobotKinematics.TransformPoint(angles, WristHome, 0, 2));
+        var shellRear = placement.ToWorld(RobotKinematics.TransformPoint(angles, WristShellRearHome, 0, 3));
         var tool = placement.ToWorld(RobotKinematics.Forward(angles).Position);
 
         return SegmentHits(shoulder, elbow, UpperArmRadius, context)
                || SegmentHits(elbow, wrist, ForearmRadius, context)
+               || SegmentHits(shellRear, wrist, WristShellRadius, context)
                || SegmentHits(wrist, tool, WristRadius, context, thinNearEnd: true, tool)
                || (carrying && SampleHits(tool, context));
     }

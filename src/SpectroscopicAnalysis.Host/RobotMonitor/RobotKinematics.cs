@@ -148,7 +148,7 @@ public static class RobotKinematics
     /// <summary>J1–J6 轴心（机器人自身坐标系、零位）。</summary>
     public static readonly Vec3[] Pivots =
     [
-        new(0, 0, 0), new(0, 0, 400), new(20, 0, 880), new(288, 0, 889), new(500, 0, 889), new(528, 0, 889),
+        new(0, 0, 0), new(0, 0, 400), new(20, 0, 880), new(288, 0, 889), new(449, 0, 889), new(528, 0, 889),
     ];
 
     /// <summary>J1–J6 轴向（机器人自身坐标系）。</summary>
@@ -157,8 +157,9 @@ public static class RobotKinematics
         new(0, 0, 1), new(0, 1, 0), new(0, 1, 0), new(1, 0, 0), new(0, 1, 0), new(1, 0, 0),
     ];
 
-    /// <summary>零位腕心（J4/J5/J6 三轴交点）。</summary>
-    public static readonly Vec3 WristCenterHome = new(500, 0, 889);
+    /// <summary>零位腕心（J4/J5/J6 三轴交点）：由腕部关节圆柱（wrist_tilt 回转体 x 402–498、半径 46）的轴心拟合而得。
+    /// 2026-12-21 修正：原取法兰面 x=500，偏离真实 J5 轴心 51mm，导致 J5 大角度弯折时腕部关节圆柱甩出腕壳、看起来脱开。</summary>
+    public static readonly Vec3 WristCenterHome = new(449, 0, 889);
 
     /// <summary>零位工具中心点 TCP（夹爪两指中点、指面前端；由 gripper.stl 指尖包围盒 717.5–742.5 / ±12.5 / 871.6–879.6 取定）。
     /// 工具坐标系与零位机器人坐标系同向：+X 为进给方向（指向夹指尖），+Y 为两指开合方向，+Z 指向夹爪上方。</summary>
@@ -322,7 +323,7 @@ public static class RobotKinematics
         var z = wrist.Z;
 
         // 零位几何：肩 S=(0,400)、肘 E0=(20,880)、腕 W0=(500,889)（平面坐标 x=径向, z）
-        const double sx = 0, sz = 400, ex = 20, ez = 880, wx = 500, wz = 889;
+        const double sx = 0, sz = 400, ex = 20, ez = 880, wx = 449, wz = 889;   // 腕 = WristCenterHome
         var l1 = Math.Sqrt((ex - sx) * (ex - sx) + (ez - sz) * (ez - sz));
         var l2 = Math.Sqrt((wx - ex) * (wx - ex) + (wz - ez) * (wz - ez));
         var d = Math.Sqrt(r * r + (z - sz) * (z - sz));
