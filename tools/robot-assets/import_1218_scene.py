@@ -133,7 +133,8 @@ def main():
     if base_obj is not None:
         robot_roots.append(base_obj)
     # D55X8 货架子树（D55X8-025/D55X8-057，库位分件由 export_d55_slots.py 单独导出）不并入场景静态件
-    for slot_root_name in ("D55X8_1", "D55X8_2"):
+    # 传送带总成 fenxishebei-04-00 子树（export_conveyor.py 单独导出 conveyor_a/b/frame）不并入场景静态件
+    for slot_root_name in ("D55X8_1", "D55X8_2", "fenxishebei_04_00"):
         slot_root = next((o for o in doc.Objects if o.Name == slot_root_name), None)
         if slot_root is not None:
             robot_roots.append(slot_root)

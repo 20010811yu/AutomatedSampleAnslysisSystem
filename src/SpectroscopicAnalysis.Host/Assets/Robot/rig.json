@@ -99,7 +99,7 @@
   ],
   "parts": [
     {
-      "comment": "CAD 场景静态件（STL 即世界坐标，不参与机器人摆放变换）。2026-12-21 移除生成时未排除的法兰夹爪残留：停在 CAD 法兰原位的 12 个连通块共 12916 面（区域 X540-770 / Y-400..-175 / Z855-920，按共享顶点连通块整体删除）；夹爪现由 gripper.stl 挂 J6 随腕部运动。重新导入时 import_1218_scene.py 已排除 fenxishebei-01，不会再出现",
+      "comment": "CAD 场景静态件（STL 即世界坐标，不参与机器人摆放变换）。2026-12-21 移除生成时未排除的法兰夹爪残留：停在 CAD 法兰原位的 12 个连通块共 12916 面（区域 X540-770 / Y-400..-175 / Z855-920，按共享顶点连通块整体删除）；夹爪现由 gripper.stl 挂 J6 随腕部运动。重新导入时 import_1218_scene.py 已排除 fenxishebei-01，不会再出现。2026-12-21 又按连通块拆出相机结构（视场镜件 → camera.stl）与传送带总成（fenxishebei-04-00 → conveyor_a/b/frame.stl，tools/robot-assets/remove_components_from_scene.py）；传送带下方的支撑腿不属于该总成，仍在 scene_static 内",
       "file": "scene/scene_static.stl",
       "joint": null
     },
@@ -116,6 +116,21 @@
     {
       "comment": "三维监控相机结构（1218.FCStd 模块「视场镜件」_X2_89C689C97EC44EF6_X0_：FV60 支架 + 海康威视相机 MV-CS050-10GMGC + 镜头 MVL-MF1228M-8MP + 支座 SOLID001，6 实体，68836 面，1.0mm/0.35° 细分；tools/robot-assets/export_camera.py 导出，STL 即场景坐标，无需变换）。2026-12-21 从 scene_static 拆出单独上色深橙（Brush.Robot.Camera #FF8C00）。包围盒 (910.0,169.1,779.1)-(990.0,335.0,957.2)",
       "file": "scene/camera.stl",
+      "joint": null
+    },
+    {
+      "comment": "传送带A（1218.FCStd 传送带总成 fenxishebei-04-00 下的 _CC01AC-W40-L1.715(5050)002，2 段带体，344 面；用于放置进料的生产样。tools/robot-assets/export_conveyor.py 导出，STL 即场景坐标）。2026-12-21 从 scene_static 拆出单独上色亮绿（Brush.Robot.Conveyor #32CD32）。包围盒 (821.7,84.0,455.7)-(2079.3,154.0,514.3)",
+      "file": "scene/conveyor_a.stl",
+      "joint": null
+    },
+    {
+      "comment": "传送带B（同一总成下的 Symmetry of EMB03-W40-L1.572，传送带A 的镜像，2 段带体，344 面；用于放置进料的生产样）。亮绿（Brush.Robot.Conveyor #32CD32）。包围盒 (821.7,-76.0,455.7)-(2079.3,-6.0,514.3)",
+      "file": "scene/conveyor_b.stl",
+      "joint": null
+    },
+    {
+      "comment": "传送带其余结构（fenxishebei-04-00 去掉两条传送带后的机架/横梁/滚筒/电机/传感器/挡料块等，84 实体，147464 面，2.0mm/0.5° 细分；总成末端 6 件 fenxishebei-04-001/-04-04/-04-05 及其镜像沿用既有排除项未导出）。浅灰（Brush.Robot.LightGray）。包围盒 (820.0,-153.0,335.0)-(2080.0,198.3,613.0)",
+      "file": "scene/conveyor_frame.stl",
       "joint": null
     },
     {

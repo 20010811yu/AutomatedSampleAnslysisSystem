@@ -172,9 +172,10 @@ public partial class Robot3DViewport
             }
 
             _chainHead = head;
+            _chainTail = tail;
 
             // 分件按所属关节挂进对应节点：
-            // - scene/ 下的分件（scene_static / fenxi02 / dabiao / camera）为 CAD 世界坐标静态场景 → 挂场景根，不做任何变换；
+            // - scene/ 下的分件（scene_static / fenxi02 / dabiao / camera / conveyor_*）为 CAD 世界坐标静态场景 → 挂场景根，不做任何变换；
             // - 其余 joint=null 分件（base_column）→ 机器人静态根，随机型整体摆放；
             // - 挂关节的分件 → 对应关节节点
             var robotRoot = new ModelVisual3D();
@@ -533,12 +534,16 @@ public partial class Robot3DViewport
 
     /// <summary>分件材质刷（只取主题资源键，禁止硬编码——开发规范 UI 规则 7；后台线程取自 App 级字典）。
     /// fenxi02（分析工位 fenxishebei-02-00 聚合分件）→ 浅灰；dabiao（激光打标机，CAD 模块 550-立柱+内罩(1)）→ 道奇蓝；
-    /// camera（三维监控相机结构，CAD 模块「视场镜件」）→ 深橙；scene_static（CAD 场景静态件）→ 场景灰；
+    /// camera（三维监控相机结构，CAD 模块「视场镜件」）→ 深橙；
+    /// conveyor_a / conveyor_b（传送带A/B，放置进料生产样）→ 亮绿；conveyor_frame（传送带其余结构）→ 浅灰；
+    /// scene_static（CAD 场景静态件）→ 场景灰；
     /// gripper（法兰夹爪）→ 深灰；link6/腕部 → 主色蓝；基座/其余 → 机身灰。</summary>
     private static Brush MaterialBrushFor(string file)
     {
         var key = file.Contains("dabiao", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Marker"
             : file.Contains("camera", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Camera"
+            : file.Contains("conveyor_a", StringComparison.OrdinalIgnoreCase) || file.Contains("conveyor_b", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Conveyor"
+            : file.Contains("conveyor_frame", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.LightGray"
             : file.Contains("fenxi02", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.LightGray"
             : file.Contains("scene_static", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Scene"
             : file.Contains("gripper", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Gripper"
