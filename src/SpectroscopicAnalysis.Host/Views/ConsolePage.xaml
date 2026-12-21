@@ -414,6 +414,14 @@
                             <Button Content="测厚" Margin="0,0,8,0" Padding="12,5"
                                     Command="{Binding Robot.MeasureThicknessCommand}"
                                     Style="{StaticResource SecondaryBtn}" />
+                            <!-- 激光打标：夹着样品到打标头（scanner+lens）正下方对焦对中，打标停留后沿工具轴退离（须先持有样品）；打标信号暂未设置，仅按钮触发 -->
+                            <Button Content="激光打标" Margin="0,0,8,0" Padding="12,5"
+                                    Command="{Binding Robot.LaserMarkCommand}"
+                                    Style="{StaticResource SecondaryBtn}" />
+                            <!-- 视觉拍照：夹着样品到相机支架方孔中心正下方（支架之下）对中，样品落在矩形框内，拍照停留后沿工具轴退离（须先持有样品）；触发信号暂未设置，仅按钮触发 -->
+                            <Button Content="视觉拍照" Margin="0,0,8,0" Padding="12,5"
+                                    Command="{Binding Robot.VisionCaptureCommand}"
+                                    Style="{StaticResource SecondaryBtn}" />
                             <!-- 手动进料：夹爪前往手动进料位取出生产样（已持有该样时再点为放回），流程同点击货架库位 -->
                             <Button Content="手动进料" Margin="0,0,8,0" Padding="12,5"
                                     Command="{Binding Robot.ManualFeedCommand}"

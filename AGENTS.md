@@ -45,15 +45,15 @@
 
 | 分件文件 | CAD 对象（1218.FCStd） | 作用 | 颜色（主题键） |
 |---|---|---|---|
-| `scene/dabiao.stl` | `550-立柱+内罩(1)`（打标头融合体 + scanner+lens） | **激光打标设备** | #1E90FF（`Brush.Robot.Marker`） |
-| `scene/camera.stl` | `视场镜件`（FV60 支架 + MV-CS050-10GMGC 相机 + MVL-MF1228M-8MP 镜头） | **三维监控的相机结构** | #FF8C00（`Brush.Robot.Camera`） |
+| `scene/dabiao.stl` | `550-立柱+内罩(1)`（打标头融合体 + scanner+lens） | **激光打标设备**。**激光打标点位** = scanner+lens（容器 `scanner_lens`，JG+SL+1064 激光器 + HousingSAPZ11A 转接座 + 10mm 光束扩束镜片；包围盒 X854.8~957.6 / Y-386.2~-267.8 / Z990.1~1121.5，中心约 (906.2, -327.0)）：打标装置固定不动，机器人夹样到其**正下方**，被打标面距打标头底面 164mm（对焦焦距，用户给定）；点位按钮「激光打标」，打标信号暂未设置（`RobotMarkPlanner`）。碰撞模型中该分件按**悬空设备**处理（文件名含 `dabiao`：不记实心柱，逐格记底面高度，部件顶部高于底面才判碰撞），其正下方允许通过 | #1E90FF（`Brush.Robot.Marker`） |
+| `scene/camera.stl` | `视场镜件`（FV60 支架 + MV-CS050-10GMGC 相机 + MVL-MF1228M-8MP 镜头） | **视觉结构 / 三维监控的相机结构**。**视觉点位** = FV60 相机支架(新)002 顶板上的方孔（X916~974 / Y239.5~297.5，58×58，顶板 Z841.6~847.6，中心约 (945.0, 268.5)），镜头轴线（最低点 Z852.4）竖直穿过其中心向下俯视，透过方孔可见的区域即矩形框；机器人夹样到方孔**中心正下方、支架之下**（支架底面 Z779.1，其下为滑道面约 Z520），样品中心水平对准方孔（落在矩形框内），拍照停留后沿工具轴退离；触发信号暂未设置（`RobotVisionPlanner`，按钮「视觉拍照」，拍照时样品上表面距支架底面 80mm、距镜头约 153mm）。进场须经支架外侧同高度的引入点水平进入，不能从方孔正上方竖直下降。碰撞模型中该分件按**悬空设备**处理（文件名含 `camera`：不记实心柱，逐格记底面高度，部件顶部高于底面才判碰撞） | #FF8C00（`Brush.Robot.Camera`） |
 | `scene/conveyor_a.stl` | `_CC01AC-W40-L1.715(5050)002`（传送带总成下） | **传送带A：放置进料的生产样** | #32CD32（`Brush.Robot.Conveyor`） |
 | `scene/conveyor_b.stl` | `Symmetry of EMB03-W40-L1.572`（传送带总成下，A 的镜像） | **传送带B：放置进料的生产样** | #32CD32（`Brush.Robot.Conveyor`） |
 | `scene/conveyor_frame.stl` | `fenxishebei-04-00` 去掉两条传送带后的其余结构 | **传送带整体结构**的机架/横梁/滚筒/电机/传感器等 | 浅灰 #D1D5DB（`Brush.Robot.LightGray`） |
 | `scene/zujian.stl` | `zujian`（`fenxishebei-03-00` 下容器，4 实体） | **光谱仪内放置清理激发态的结构装置** | #F5F5DC（`Brush.Robot.Zujian`） |
 | `scene/spectrometer_frame.stl` | `fenxishebei-03-00`（去掉 zujian）+ `jifashenbei-00` + `jifashenbei-001`，三者合为一个整体 | **光谱仪结构**（SIRIUS500 本体、激发设备主体与顶板等） | 浅灰 #D1D5DB（`Brush.Robot.LightGray`） |
 | （无独立分件） | `SOLID009`（`YUF_D13_L35` 下竖直圆柱，X802.5~816.5 / Y-449.3~-435.2 / Z563.4~599.6）正下方所对的平面 | **样品的激发台** = `jifashenbei-001` 顶板上表面，中心约 (809.5, -442.2, 532.8) mm，在 `spectrometer_frame.stl` 内 | 随 `spectrometer_frame` 浅灰 |
-| `scene/fenxi02.stl` | `fenxishebei-02-00` 聚合分件 | 分析工位 | 浅灰 #D1D5DB（`Brush.Robot.LightGray`） |
+| `scene/fenxi02.stl` | `fenxishebei-02-00` 聚合分件，**不含**其中的 D55X8-025/057 库位子结构（2026-12-21 按各库位包围盒删除 57 个副本共 7980 面；放置架夹具保留） | 分析工位（含两个货架的放置架）。样品只由 `scene/slots/*.stl` 按样品档案的库位占用显示：空位不显示样品，被夹爪取走后原位为空 | 浅灰 #D1D5DB（`Brush.Robot.LightGray`） |
 | （无独立分件，在 `fenxi02.stl` 内） | `fenxishebei-02-02`（单实体 `SOLID007`，80×80×20 平板，X305~385 / Y-255~-175 / Z200~220，上表面中心约 (345, -215, 220) mm） | **测样品厚度的装置**。结构中心约 (345, -215, 210) mm。动作：机器人**水平夹持**样品运动到测厚结构正上方、样品中心对准结构中心 → J6 带动夹爪整体结构与样品**翻转 180°**（J6 轴水平，原夹取面转到下面）→ 测量结束后回转原来状态。已实现：主控台「测厚」按钮 → `RobotAnimationViewModel.MeasureThicknessCommand`，规划在 `RobotThicknessPlanner`（只用水平夹持姿态，悬停高度 100/150/200/300mm 依次尝试，取可达且无碰撞的最小值）；测厚信号待定，测量等待为 2 秒固定停留 | 随 `fenxi02` 浅灰 |
 | `scene/scene_static.stl` | 场景其余静态件（含传送带下方支撑腿、光谱仪范围内的台架横梁等） | CAD 场景静态件 | 场景灰 #6B7280（`Brush.Robot.Scene`） |
 | `scene/slots/*.stl` | D55X8 货架子结构（`slots.json` 映射库位号） | 货架库位，可见性/材质按样品状态切换 | 按库位状态（`Brush.RackSlot.*`） |
