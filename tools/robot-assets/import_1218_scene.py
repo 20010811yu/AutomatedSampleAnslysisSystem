@@ -29,7 +29,8 @@ JUNK_TYPE_KEYWORDS = ("origin", "plane", "line", "point", "axis", "datum")
 
 EXCLUDE_NAME_KEYWORDS = ("fenxishebei-01", "fenxishebei_01", "irb1200", "irc5",
     "scanner+lens", "e-elgps40", "solid005", "fenxishebei-01-02",
-    "fenxishebei-04-001", "fenxishebei-04-04", "fenxishebei-04-05")
+    "fenxishebei-04-001", "fenxishebei-04-04", "fenxishebei-04-05",
+    "89c689c97ec44ef6")  # 视场镜件（三维监控相机结构：FV60 支架 + MV-CS050-10GMGC 相机 + MVL-MF1228M-8MP 镜头）→ export_camera.py 单独导出上色
 BASE_LABEL = "COMPOUND404"
 
 

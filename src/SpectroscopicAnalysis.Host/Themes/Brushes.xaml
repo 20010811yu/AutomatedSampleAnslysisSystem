@@ -57,6 +57,7 @@
     <SolidColorBrush x:Key="Brush.Robot.LightGray" Color="{StaticResource Color.Robot.LightGray}" />
     <SolidColorBrush x:Key="Brush.Robot.Gripper" Color="{StaticResource Color.Robot.Gripper}" />
     <SolidColorBrush x:Key="Brush.Robot.Marker" Color="{StaticResource Color.Robot.Marker}" />
+    <SolidColorBrush x:Key="Brush.Robot.Camera" Color="{StaticResource Color.Robot.Camera}" />
 
     <!-- HandyControl 主题键覆盖（核心集；合并顺序保证覆盖生效） -->
     <SolidColorBrush x:Key="PrimaryBrush" Color="{StaticResource Color.Primary}" />
