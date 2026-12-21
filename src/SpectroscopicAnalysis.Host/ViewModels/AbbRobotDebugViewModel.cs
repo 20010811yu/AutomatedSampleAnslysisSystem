@@ -34,6 +34,7 @@ public sealed partial class AbbRobotDebugViewModel : ObservableObject
             ReceivedText += $"[{DateTime.Now:HH:mm:ss}] 收：{e.Line}\r\n";
             LastReceivedJson = e.Line;
             LastMessageTime = DateTime.Now.ToString("HH:mm:ss");
+            AppendToPointRow(e.Line);
         });
 
         ReloadFromOptions();
@@ -224,7 +225,42 @@ public sealed partial class AbbRobotDebugViewModel : ObservableObject
         [ObservableProperty]
         private string _sendText = string.Empty;
 
+        /// <summary>该点位最近一次发送后收到的机器人原文行（时间戳 + 内容，持续追加）；下次发送时清空。</summary>
+        [ObservableProperty]
+        private string _receivedText = string.Empty;
+
         public AbbPointItem(string name) => _name = name;
+    }
+
+    /// <summary>最近一次发送成功的点位行：其后收到的机器人原文行（心跳 100 除外）记到该行的接收框。</summary>
+    private AbbPointItem? _activePoint;
+
+    /// <summary>把收到的原文行记到当前点位行（见 <see cref="_activePoint"/>）；100 状态上报为周期心跳，不记入。</summary>
+    private void AppendToPointRow(string line)
+    {
+        if (_activePoint is null || IsStatusReport(line))
+        {
+            return;
+        }
+
+        _activePoint.ReceivedText += $"[{DateTime.Now:HH:mm:ss}] 收：{line}\r\n";
+    }
+
+    /// <summary>该原文行是否为 100 机器人状态上报（心跳）：无法按 JSON 解析时视为非心跳。</summary>
+    private static bool IsStatusReport(string line)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(line);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("id_command", out var id)
+                && id.ValueKind == JsonValueKind.Number
+                && id.GetInt32() == AbbCommandIds.StatusReport;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     /// <summary>手动命令点位集合（进料带/视觉/测高/激发/铣床/打标/货架）。</summary>
@@ -244,7 +280,7 @@ public sealed partial class AbbRobotDebugViewModel : ObservableObject
 
     /// <summary>
     /// 点位发送：将该点位输入框内容经 SendRawAsync 原文直发机器人（未接入走 4016 错误链）。
-    /// 发送成功后同步更新报文监控的"最近发送"与收发时间。
+    /// 发送成功后同步更新报文监控的"最近发送"与收发时间，并把该行设为当前点位：此后收到的原文行显示在该行右侧接收框。
     /// </summary>
     [RelayCommand]
     private async Task SendPointAsync(AbbPointItem? point, CancellationToken ct)
@@ -267,6 +303,8 @@ public sealed partial class AbbRobotDebugViewModel : ObservableObject
             LastError = null;
             LastSentJson = $"[{point.Name}] {line}";
             LastMessageTime = DateTime.Now.ToString("HH:mm:ss");
+            point.ReceivedText = string.Empty;
+            _activePoint = point;
         }
         catch (Exception ex)
         {

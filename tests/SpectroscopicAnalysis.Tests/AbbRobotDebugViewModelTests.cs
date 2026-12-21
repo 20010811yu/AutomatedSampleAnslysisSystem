@@ -148,4 +148,60 @@ public class AbbRobotDebugViewModelTests
         Assert.False(vm.IsRobotConnected);
         Assert.Equal("未接入", vm.ConnectionText);
     }
+
+    [Fact]
+    public async Task 点位发送后_收到的原文行记入该行接收框_心跳不计_切换点位后记入新行()
+    {
+        var server = new FakeAbbRobotServer { Connected = true };
+        var vm = Create(server: server);
+        var a = vm.DebugPoints.First(p => p.Name == "进料带A");
+        var b = vm.DebugPoints.First(p => p.Name == "货架B");
+
+        // 未发送任何点位：收到的行不记入点位行
+        server.TriggerRawLineReceived("orphan");
+        Assert.Equal(string.Empty, a.ReceivedText);
+
+        a.SendText = "cmd-a";
+        await vm.SendPointCommand.ExecuteAsync(a);
+        server.TriggerRawLineReceived("""{"id_command":103,"timestamp":"2026-12-21 10:00:00","data":"{\"ack_command\":200,\"accepted\":true}"}""");
+        server.TriggerRawLineReceived("""{"id_command":100,"timestamp":"2026-12-21 10:00:01","data":"{\"mode\":\"AUTO\"}"}""");
+        server.TriggerRawLineReceived("plain reply");
+
+        Assert.Contains("收：{\"id_command\":103", a.ReceivedText);
+        Assert.Contains("收：plain reply", a.ReceivedText);
+        Assert.DoesNotContain("100", a.ReceivedText);   // 心跳状态上报不记入点位行
+        Assert.DoesNotContain("orphan", a.ReceivedText);
+        Assert.Equal(string.Empty, b.ReceivedText);
+
+        // 换一个点位发送：该行接收框清空，之后的回执行记到新行
+        b.SendText = "cmd-b";
+        await vm.SendPointCommand.ExecuteAsync(b);
+        server.TriggerRawLineReceived("""{"id_command":101,"timestamp":"2026-12-21 10:00:02","data":"{\"task_id\":\"T1\",\"success\":true}"}""");
+
+        Assert.StartsWith("[", b.ReceivedText);
+        Assert.Contains("\"id_command\":101", b.ReceivedText);
+        Assert.DoesNotContain("101", a.ReceivedText);   // 旧行不再追加
+
+        // 同一点位再次发送：接收框清空后重新记录
+        await vm.SendPointCommand.ExecuteAsync(b);
+        Assert.Equal(string.Empty, b.ReceivedText);
+    }
+
+    [Fact]
+    public async Task 点位发送失败时_不切换当前点位()
+    {
+        var server = new FakeAbbRobotServer { Connected = true };
+        var vm = Create(server: server);
+        var a = vm.DebugPoints.First(p => p.Name == "进料带A");
+        var b = vm.DebugPoints.First(p => p.Name == "铣床");
+
+        a.SendText = "cmd-a";
+        await vm.SendPointCommand.ExecuteAsync(a);
+
+        b.SendText = "";   // 内容为空：发送被拒
+        await vm.SendPointCommand.ExecuteAsync(b);
+        server.TriggerRawLineReceived("reply-for-a");
+        Assert.Contains("reply-for-a", a.ReceivedText);
+        Assert.Equal(string.Empty, b.ReceivedText);
+    }
 }
