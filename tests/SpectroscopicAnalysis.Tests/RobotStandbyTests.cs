@@ -59,6 +59,7 @@ public sealed class RobotStandbyTests
         yield return new Command("测厚", true, all, from => RobotThicknessPlanner.Plan(Placement, from, all));
         yield return new Command("激光打标", true, all, from => RobotMarkPlanner.Plan(Placement, from, all));
         yield return new Command("视觉拍照", true, all, from => RobotVisionPlanner.Plan(Placement, from, all));
+        yield return new Command("废料放置", true, all, from => RobotWastePlanner.Plan(Placement, from, all));
     }
 
     [Fact]
@@ -134,7 +135,7 @@ public sealed class RobotStandbyTests
     [Fact]
     public void 任一待命位出发_任一指令均可规划出无碰撞序列()
     {
-        // 起始姿态：原点 + 八个待命位
+        // 起始姿态：原点 + 九个待命位
         var context = Context();
         var sources = new List<(string Name, double[] Pose)> { ("原点", RobotPoses.Home) };
         foreach (var group in Groups)
@@ -156,7 +157,7 @@ public sealed class RobotStandbyTests
     [Fact]
     public void 任意中途姿态出发_任一指令均可规划出无碰撞序列()
     {
-        // 起始状态（模拟运动中途停止后下达新指令）：手动点位 A/B（空爪），以及取出 A13 / 放回 B16 / 归档盒2 / 激发 / 测厚 / 激光打标序列的途经姿态。
+        // 起始状态（模拟运动中途停止后下达新指令）：手动点位 A/B（空爪），以及取出 A13 / 放回 B16 / 归档盒2 / 激发 / 测厚 / 激光打标 / 废料放置序列的途经姿态。
         // 中途状态按实际处理：取出——夹住后持样且 A13 已空；放回——松开前持样且 B16 为空，松开后空爪且 B16 已放回；其余各序列全程持样。
         var sources = new List<(string Name, double[] Pose, bool Carrying, string? EmptySlot)>
         {
@@ -171,6 +172,7 @@ public sealed class RobotStandbyTests
             ("激发", RobotSparkPlanner.Plan(Placement, RobotPoses.Home, Context())!),
             ("测厚", RobotThicknessPlanner.Plan(Placement, RobotPoses.Home, Context())!),
             ("激光打标", RobotMarkPlanner.Plan(Placement, RobotPoses.Home, Context())!),
+            ("废料放置", RobotWastePlanner.Plan(Placement, RobotPoses.Home, Context())!),
         };
         var pickAttach = pick.Steps.ToList().FindIndex(s => s.Action == SampleAction.Attach);
         var putDetach = put.Steps.ToList().FindIndex(s => s.Action == SampleAction.Detach);
@@ -194,7 +196,7 @@ public sealed class RobotStandbyTests
             }
         }
 
-        // 指令：每类点位取代表（覆盖八个分组）；空爪只下发取出，持样只下发放回与各工位动作（同界面的持样检查）
+        // 指令：每类点位取代表（覆盖九个分组）；空爪只下发取出，持样只下发放回与各工位动作（同界面的持样检查）
         var targets = new[] { "A13", "A25", "B16", "B32", "CA", "M01" };
         foreach (var (source, from, carrying, empty) in sources)
         {
@@ -231,6 +233,7 @@ public sealed class RobotStandbyTests
                 commands.Add(new Command("测厚", true, context, f => RobotThicknessPlanner.Plan(Placement, f, context)));
                 commands.Add(new Command("激光打标", true, context, f => RobotMarkPlanner.Plan(Placement, f, context)));
                 commands.Add(new Command("视觉拍照", true, context, f => RobotVisionPlanner.Plan(Placement, f, context)));
+                commands.Add(new Command("废料放置", true, context, f => RobotWastePlanner.Plan(Placement, f, context)));
             }
 
             foreach (var command in commands)
@@ -256,6 +259,7 @@ public sealed class RobotStandbyTests
             ("测厚", RobotStandbyGroup.Thickness, () => RobotThicknessPlanner.Plan(Placement, RobotPoses.Home, Context()), "测厚完成：已回转，样品仍在夹爪中"),
             ("激光打标", RobotStandbyGroup.Mark, () => RobotMarkPlanner.Plan(Placement, RobotPoses.Home, Context()), "打标完成：已退离打标位，样品仍在夹爪中"),
             ("视觉拍照", RobotStandbyGroup.Camera, () => RobotVisionPlanner.Plan(Placement, RobotPoses.Home, Context()), "视觉拍照完成：已退离视觉点位，样品仍在夹爪中"),
+            ("废料放置", RobotStandbyGroup.Waste, () => RobotWastePlanner.Plan(Placement, RobotPoses.Home, Context()), "废料放置完成：已离开废料滑槽，样品仍在夹爪中"),
         };
 
         foreach (var (name, group, plan, prefix) in checks)

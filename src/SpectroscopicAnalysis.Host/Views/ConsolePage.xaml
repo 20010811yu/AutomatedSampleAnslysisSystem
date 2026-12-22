@@ -450,6 +450,10 @@
                         <Button Content="归档放置" Margin="0,0,8,0" Padding="12,5"
                                 Command="{Binding Robot.ArchiveCommand}"
                                 Style="{StaticResource SecondaryBtn}" />
+                        <!-- 废料放置：夹着样品到废料滑槽上接近传感器（E2E_X3D1_M1G_002）正上方的废料点位，废料停留后竖直提升退离（须先持有样品）；废料信号暂未设置，仅按钮触发 -->
+                        <Button Content="废料放置" Margin="0,0,8,0" Padding="12,5"
+                                Command="{Binding Robot.WastePlaceCommand}"
+                                Style="{StaticResource SecondaryBtn}" />
                         <!-- A↔B 往复循环：到位后自动反向运动，直至点击「停止」（循环中置灰防重复启动） -->
                         <Button Content="A↔B 往复循环" Margin="0,0,8,0" Padding="12,5"
                                 Command="{Binding Robot.StartLoopCommand}"

@@ -26,6 +26,9 @@ public enum RobotStandbyGroup
 
     /// <summary>激发点位。</summary>
     Spark,
+
+    /// <summary>废料点位（废料滑槽，接近传感器 E2E_X3D1_M1G_002 正上方）。</summary>
+    Waste,
 }
 
 /// <summary>
@@ -64,6 +67,7 @@ public sealed class RobotStandby
             [RobotStandbyGroup.Thickness] = new("测厚", new Vec3(345.0, -215.0, 0), null, null),
             [RobotStandbyGroup.Mark] = new("激光打标", new Vec3(906.2, -327.0, 0), null, null),
             [RobotStandbyGroup.Spark] = new("激发", new Vec3(809.5, -459.7, 0), null, null),
+            [RobotStandbyGroup.Waste] = new("废料", new Vec3(901.43, 254.5, 0), null, null),
         };
 
     private static readonly Vec3 Up = new(0, 0, 1);
