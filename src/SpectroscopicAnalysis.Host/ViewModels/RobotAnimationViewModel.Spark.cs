@@ -5,7 +5,8 @@ namespace SpectroscopicAnalysis.Host.ViewModels;
 
 /// <summary>
 /// 机器人三维监控 ViewModel —— 激发台动作（激发点位：光谱仪激发台压紧夹具正下方的台面，点位与规划见 <see cref="RobotSparkPlanner"/>）。
-/// 机器人夹着样品运动到夹具正下方、台面上方并对中 → 激发停留 → 沿工具轴退离。仅三维演示：激发信号暂未设置，激发停留为固定时长；不改变样品档案。
+/// 机器人夹着样品运动到夹具正下方、台面上方并对中 → 激发停留 → 沿工具轴退离。仅三维演示：「激发完成」信号暂未接入，样品放到激发点后固定等待 15 秒
+/// （<see cref="RobotSparkPlanner.SparkDwellSeconds"/>）再退离、回待命位；不改变样品档案。
 /// </summary>
 public sealed partial class RobotAnimationViewModel
 {
@@ -79,7 +80,7 @@ public sealed partial class RobotAnimationViewModel
         Play(sequence.Steps);
     }
 
-    /// <summary>点击「激发」：夹着样品到激发台压紧夹具正下方的台面上方对中，激发停留后沿工具轴退离。激发信号暂未设置，仅由按钮触发。</summary>
+    /// <summary>点击「激发」：夹着样品到激发台压紧夹具正下方的台面上方对中，激发停留 15 秒（激发完成信号暂未接入的固定等待）后沿工具轴退离。仅由按钮触发。</summary>
     [RelayCommand]
     private Task SparkStand() => SparkStandAsync();
 }

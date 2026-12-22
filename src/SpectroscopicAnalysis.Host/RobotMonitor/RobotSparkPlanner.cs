@@ -5,8 +5,9 @@ namespace SpectroscopicAnalysis.Host.RobotMonitor;
 /// 夹具正下方的台面开有激发口 X780~860 / Y-500~-447，样品盖在开口上，电极件 SOLID009 位于开口前缘 (809.5,-442.2)；
 /// 台面正上方竖直装着压紧夹具 CAD 容器 TCL16x75S(0,DMSG-1)_AllCATPart003，底面 Z648，轴线 X809.5 / Y-477.2）。
 /// 作用：样品盖在夹具正下方的激发口上（台面 Z532.8），由夹具压紧后激发分析（电极件 SOLID009 在开口前缘 Y-442.2）。
-/// 动作：机器人水平夹持样品（同货架抓取姿态）运动到激发点位（夹具与电极之间的开口上方）并对中 → 激发停留 → 沿工具轴退离。
-/// 激发信号暂未设置：激发停留用固定时长的停留段占位（见 <see cref="SparkDwellSeconds"/>）。
+/// 动作：机器人水平夹持样品（同货架抓取姿态）运动到激发点位（夹具与电极之间的开口上方）并对中 → 激发停留 → 沿工具轴退离 → 回激发待命位。
+/// 激发流程：样品放到激发点后须等「激发完成」信号再去抓取、回待命位；该信号暂未接入，
+/// 暂以固定时长的停留段占位——样品放到激发点后等待 <see cref="SparkDwellSeconds"/> 秒再离开激发点（接入信号后改为按信号结束等待）。
 /// 碰撞模型把夹爪近似为工具轴线上半径 45mm 的胶囊，工具点不得低于台面上方 <see cref="HoverHeight"/>，
 /// 故样品下表面悬在台面上方约 45mm（薄样）；真正放到台面需要夹爪松开或翻转，待激发信号接入时再定。
 /// </summary>
@@ -34,8 +35,9 @@ public static class RobotSparkPlanner
     /// <summary>激发位工具点高度（世界坐标 mm）= 台面 + <see cref="HoverHeight"/>。</summary>
     public static readonly double SparkToolZ = TableSurfaceZ + HoverHeight;
 
-    /// <summary>激发停留时长（秒）：激发信号暂未设置，先按固定时长停留，接入信号后改为按信号结束等待。</summary>
-    public const double SparkDwellSeconds = 3.0;
+    /// <summary>激发停留时长（秒）：正式流程须等「激发完成」信号再去抓取、回待命位；该信号暂未接入，
+    /// 暂按固定时长停留——样品放到激发点后等待 15 秒再离开激发点（退离、回待命位），接入信号后改为按信号结束等待。</summary>
+    public const double SparkDwellSeconds = 15.0;
 
     /// <summary>单段停留时长（秒）：停留段以零行程运动段实现，每段取运动时长下限 0.5s。</summary>
     public const double DwellSegmentSeconds = 0.5;
@@ -112,7 +114,7 @@ public static class RobotSparkPlanner
         var dwellCount = Math.Max(1, (int)Math.Ceiling(SparkDwellSeconds / DwellSegmentSeconds));
         for (var i = 0; i < dwellCount; i++)
         {
-            steps.Add(new GraspStep(spark, "激发 激发中（等待激发信号）", null, SampleAction.None));
+            steps.Add(new GraspStep(spark, $"激发 激发中（激发完成信号暂未接入，固定等待 {SparkDwellSeconds:0}s）", null, SampleAction.None));
         }
 
         var pose = RobotKinematics.Forward(spark);

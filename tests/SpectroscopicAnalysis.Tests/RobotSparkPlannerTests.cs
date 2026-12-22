@@ -82,6 +82,43 @@ public sealed class RobotSparkPlannerTests
     }
 
     [Fact]
+    public void 激发停留_样品放到激发点后固定等待15秒再退离()
+    {
+        var scene = RobotSceneAssets.Current;
+        var placement = scene.Placement!;
+        var context = new CollisionContext(Map.Value, scene.Slots.Values.ToList());
+        var sequence = RobotSparkPlanner.Plan(placement, RobotPoses.Home, context);
+        Assert.True(sequence is not null, $"激发点位 {RobotSparkPlanner.CenterWorld} 无可达的无碰撞路径");
+
+        // 「激发完成」信号暂未接入：停留段文案标明固定等待，段数 = 停留时长 ÷ 单段时长
+        const string dwellKey = "激发中";
+        var dwell = sequence!.Steps.Where(s => s.Name.Contains(dwellKey, StringComparison.Ordinal)).ToList();
+        var expectedCount = Math.Max(1, (int)Math.Ceiling(RobotSparkPlanner.SparkDwellSeconds / RobotSparkPlanner.DwellSegmentSeconds));
+        Assert.Equal(15.0, RobotSparkPlanner.SparkDwellSeconds, 6);
+        Assert.Equal(expectedCount, dwell.Count);
+        Assert.Contains("固定等待 15s", dwell[0].Name, StringComparison.Ordinal);
+
+        // 按播放流程逐段衔接（上一段末帧 = 插值到其总时长，作为下一段起点）：停留段并为一段，总时长 = 段数 × 单段时长 = 15s
+        var frame = (double[])RobotPoses.Home.Clone();
+        var dwellChecked = false;
+        foreach (var segment in RobotAnimationViewModel.GroupSteps(sequence.Steps))
+        {
+            IReadOnlyList<double[]> waypoints = [frame, .. segment.Waypoints];
+            var legEnds = RobotAnimationViewModel.ComputeLegEnds(waypoints, 1.0);
+            if (segment.Name.Contains(dwellKey, StringComparison.Ordinal))
+            {
+                Assert.Equal(expectedCount, segment.Waypoints.Count);
+                Assert.Equal(RobotSparkPlanner.SparkDwellSeconds, legEnds[^1], 6);
+                dwellChecked = true;
+            }
+
+            frame = RobotAnimationViewModel.InterpolatePath(waypoints, legEnds, legEnds[^1]);
+        }
+
+        Assert.True(dwellChecked, "激发序列缺少停留段");
+    }
+
+    [Fact]
     public async Task 激发_未持样时提示且不启动()
     {
         var vm = new RobotAnimationViewModel(new FakeUiDispatcher(), new FakeSampleRepository(), new SampleDataChangeNotifier());
