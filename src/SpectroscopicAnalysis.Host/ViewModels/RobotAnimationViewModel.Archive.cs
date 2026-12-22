@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpectroscopicAnalysis.Host.RobotMonitor;
 
@@ -9,7 +11,7 @@ namespace SpectroscopicAnalysis.Host.ViewModels;
 /// </summary>
 public sealed partial class RobotAnimationViewModel
 {
-    /// <summary>归档盒数量（按钮「归档盒1」~「归档盒N」）。</summary>
+    /// <summary>归档盒数量（下拉框选项「归档盒1」~「归档盒N」）。</summary>
     public static int ArchiveBoxCount => RobotArchivePlanner.Boxes.Count;
 
     /// <summary>
@@ -100,27 +102,23 @@ public sealed partial class RobotAnimationViewModel
         MoveTo(first.Angles, first.Name, first.ArrivalText, SampleAction.None);
     }
 
-    /// <summary>点击「归档盒1」：夹着样品到归档盒1 盒口正上方的归档点位，归档停留后竖直提升退离。归档信号暂未设置，仅由按钮触发。</summary>
-    [RelayCommand]
-    private Task Archive1() => ArchiveAsync(1);
+    /// <summary>归档盒下拉框选项（「归档盒1」~「归档盒N」，N = <see cref="ArchiveBoxCount"/>）。</summary>
+    public ObservableCollection<string> ArchiveBoxOptions { get; } =
+        new(Enumerable.Range(1, ArchiveBoxCount).Select(i => $"{ArchiveOptionPrefix}{i}"));
 
-    /// <summary>点击「归档盒2」：同 <see cref="Archive1"/>，目标为归档盒2。</summary>
-    [RelayCommand]
-    private Task Archive2() => ArchiveAsync(2);
+    /// <summary>下拉框当前选中的归档盒（「归档盒N」）。</summary>
+    public const string ArchiveOptionPrefix = "归档盒";
 
-    /// <summary>点击「归档盒3」：同 <see cref="Archive1"/>，目标为归档盒3。</summary>
-    [RelayCommand]
-    private Task Archive3() => ArchiveAsync(3);
+    /// <summary>下拉框选中的归档盒（默认归档盒1）。</summary>
+    [ObservableProperty]
+    private string _selectedArchiveBox = $"{ArchiveOptionPrefix}1";
 
-    /// <summary>点击「归档盒4」：同 <see cref="Archive1"/>，目标为归档盒4。</summary>
+    /// <summary>点击「归档放置」：夹着样品到下拉框选中的归档盒口正上方的归档点位，归档停留后竖直提升退离。归档信号暂未设置，仅由按钮触发。</summary>
     [RelayCommand]
-    private Task Archive4() => ArchiveAsync(4);
+    private Task Archive() => ArchiveAsync(SelectedArchiveNumber);
 
-    /// <summary>点击「归档盒5」：同 <see cref="Archive1"/>，目标为归档盒5。</summary>
-    [RelayCommand]
-    private Task Archive5() => ArchiveAsync(5);
-
-    /// <summary>点击「归档盒6」：同 <see cref="Archive1"/>，目标为归档盒6。</summary>
-    [RelayCommand]
-    private Task Archive6() => ArchiveAsync(6);
+    /// <summary>下拉框选中项对应的归档盒序号（选项格式不符时为 0，<see cref="ArchiveAsync"/> 按“序号无效”提示）。</summary>
+    private int SelectedArchiveNumber =>
+        SelectedArchiveBox.StartsWith(ArchiveOptionPrefix, StringComparison.Ordinal)
+        && int.TryParse(SelectedArchiveBox[ArchiveOptionPrefix.Length..], out var number) ? number : 0;
 }

@@ -144,26 +144,49 @@ public sealed class RobotArchivePlannerTests
     }
 
     [Fact]
-    public async Task 归档按钮_六个命令分别对应六个归档盒()
+    public async Task 归档放置_未选有效归档盒时提示且不启动()
     {
         var vm = new RobotAnimationViewModel(new FakeUiDispatcher(), new FakeSampleRepository(), new SampleDataChangeNotifier());
+        Assert.Equal(6, vm.ArchiveBoxOptions.Count);
+        Assert.Equal("归档盒1", vm.SelectedArchiveBox);
+
         await vm.ManualFeedCommand.ExecuteAsync(null);
         Assert.True(await WaitUntilAsync(() => !vm.IsMoving, TimeSpan.FromSeconds(90)), $"取出未完成：{vm.CurrentActionText}");
 
-        var commands = new[]
-        {
-            (vm.Archive1Command, 1), (vm.Archive2Command, 2), (vm.Archive3Command, 3),
-            (vm.Archive4Command, 4), (vm.Archive5Command, 5), (vm.Archive6Command, 6),
-        };
+        vm.SelectedArchiveBox = "归档盒X";
+        await vm.ArchiveCommand.ExecuteAsync(null);
+        Assert.False(vm.IsMoving);
+        Assert.Contains("无效", vm.CurrentActionText);
+        vm.StopMotionCommand.Execute(null);
+    }
 
-        // 逐个启动后立即停止（只验证命令可启动并指向对应归档盒，不等待全程）
-        foreach (var (command, number) in commands)
+    [Fact]
+    public async Task 归档放置_下拉框选中第几个归档盒_按钮就运动到哪个归档盒()
+    {
+        var vm = new RobotAnimationViewModel(new FakeUiDispatcher(), new FakeSampleRepository(), new SampleDataChangeNotifier());
+
+        // 先从手动进料位取出生产样
+        await vm.ManualFeedCommand.ExecuteAsync(null);
+        Assert.True(await WaitUntilAsync(() => !vm.IsMoving, TimeSpan.FromSeconds(90)), $"取出未完成：{vm.CurrentActionText}");
+        Assert.Equal(RobotAnimationViewModel.ManualFeedCode, vm.CarriedSampleCode);
+
+        // 逐个选择归档盒1~6，启动后立即停止（只验证下拉选中项驱动目标归档盒，不等待全程）
+        foreach (var option in vm.ArchiveBoxOptions)
         {
-            await command.ExecuteAsync(null);
-            Assert.True(vm.IsMoving, $"归档盒{number} 命令未启动：{vm.CurrentActionText}");
+            vm.SelectedArchiveBox = option;
+            await vm.ArchiveCommand.ExecuteAsync(null);
+            Assert.True(vm.IsMoving, $"{option} 未启动：{vm.CurrentActionText}");
+            Assert.Contains($"{option} ", vm.CurrentActionText);
             vm.StopMotionCommand.Execute(null);
             Assert.Equal(RobotAnimationViewModel.ManualFeedCode, vm.CarriedSampleCode);
         }
+
+        // 末位完整走一遍：选中归档盒6 → 到位停留后提升退离
+        vm.SelectedArchiveBox = "归档盒6";
+        Assert.True(await vm.ArchiveAsync(6), $"归档盒6 未启动：{vm.CurrentActionText}");
+        Assert.True(await WaitUntilAsync(() => !vm.IsMoving, TimeSpan.FromSeconds(90)), $"归档盒6 未完成：{vm.CurrentActionText}");
+        Assert.Equal("归档完成：已离开归档盒6，样品仍在夹爪中", vm.CurrentActionText);
+        vm.StopMotionCommand.Execute(null);
     }
 
     private static async Task<bool> WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
