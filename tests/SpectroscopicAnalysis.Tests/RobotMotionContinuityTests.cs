@@ -89,6 +89,26 @@ public sealed class RobotMotionContinuityTests
     }
 
     [Fact]
+    public void 插值到终点_末帧逐位等于末位途经姿态_后续停留段不因浮点尾差被按有行程计时()
+    {
+        // a + (b − a) 的浮点结果可与 b 相差 1ulp（本例 137.56699999999998 ≠ 137.567）：到位帧若取插值算式的结果，
+        // 作为下一段起点时零行程段会被当成有行程（时长≈0），停留总时长少算一个单位
+        double[] a = [-169.261, 0, 0, 0, 0, 0];
+        double[] b = [137.567, 0, 0, 0, 0, 0];
+        Assert.NotEqual(b[0], a[0] + (b[0] - a[0]));
+
+        // 到位帧 = 末位途经姿态本身（超时夹在终点亦然）
+        var legEnds = RobotAnimationViewModel.ComputeLegEnds([a, b], 1.0);
+        var arrived = RobotAnimationViewModel.InterpolatePath([a, b], legEnds, legEnds[^1]);
+        Assert.Equal(b, arrived);
+        Assert.Equal(b, RobotAnimationViewModel.InterpolatePath([a, b], legEnds, 99));
+
+        // 以到位帧为起点的停留段：每程仍为零行程、取时长下限（2 程 = 1s，而不是 0.5s）
+        var dwell = RobotAnimationViewModel.ComputeLegEnds([arrived, b, b], 1.0);
+        Assert.Equal(2 * 0.5, dwell[^1], 9);
+    }
+
+    [Fact]
     public void 连续运动_依次经过每个途经姿态_整条路径首尾缓入缓出_途经点处不停顿()
     {
         // 一条 4 段的直线（每段 30°），匀速段时长 30/90 秒

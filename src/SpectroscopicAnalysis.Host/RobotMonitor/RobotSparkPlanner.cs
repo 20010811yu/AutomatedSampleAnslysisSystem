@@ -89,7 +89,9 @@ public static class RobotSparkPlanner
                     continue;
                 }
 
-                return Build(head, standby, transit, back, approach, placement);
+                // 停留位取进场段的末位途经点本身（同一数组）：它由引入点逆推回激发点求得，与 approach 仅相差浮点尾差，
+                // 若停留段另用 approach，首程会被当成有行程（时长≈0），停留总时长少算 0.5s
+                return Build(head, standby, transit, back, transit[^1], placement);
             }
         }
 

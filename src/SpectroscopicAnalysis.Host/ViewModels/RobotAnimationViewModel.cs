@@ -568,11 +568,19 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     /// 连续运动插值（经过多个途经姿态）：整体进度按缓入缓出（smoothstep）推进并折算为沿路径的时间 τ；
     /// τ 落在第 k 段就在第 k−1、k 两个途经姿态之间**线性**插值——缓动只作用于整条路径，段内不再缓动，途经姿态处才不会停顿。
     /// 单个途经姿态时与 <see cref="Interpolate"/> 等价。
+    /// 已到终点（elapsed ≥ 总时长）时末帧直接取末位途经姿态本身，与规划点位逐位相等。
     /// </summary>
     public static double[] InterpolatePath(IReadOnlyList<double[]> waypoints, IReadOnlyList<double> legEnds, double elapsed)
     {
         var total = legEnds[^1];
         var clamped = CompatMath.Clamp(elapsed / total, 0, 1);
+        if (clamped >= 1)
+        {
+            // 不能沿用 start + (target − start) × 1：其浮点结果可与 target 相差 1ulp，该帧作为下一段的起点时，
+            // 零行程停留段会被按有行程计时（≈0s），停留总时长少算一个单位（如 15s → 14.5s）
+            return (double[])waypoints[^1].Clone();
+        }
+
         var tau = clamped * clamped * (3 - 2 * clamped) * total;
 
         var k = 1;
