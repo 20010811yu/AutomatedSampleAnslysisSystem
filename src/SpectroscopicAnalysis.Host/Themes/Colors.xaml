@@ -59,8 +59,8 @@
     <Color x:Key="Color.Robot.Gripper">#374151</Color>
     <!-- 激光打标机（dabiao：CAD 模块 550-立柱+内罩(1)，含 GL-01 打标头 + scanner+lens；道奇蓝独立标识设备） -->
     <Color x:Key="Color.Robot.Marker">#1E90FF</Color>
-    <!-- 三维监控相机结构（camera：CAD 模块「视场镜件」，FV60 支架 + MV-CS050-10GMGC 相机 + MVL-MF1228M-8MP 镜头；深橙独立标识） -->
-    <Color x:Key="Color.Robot.Camera">#FF8C00</Color>
+    <!-- 三维监控相机结构（camera：CAD 模块「视场镜件」，FV60 支架 + MV-CS050-10GMGC 相机 + MVL-MF1228M-8MP 镜头；深灰黑独立标识） -->
+    <Color x:Key="Color.Robot.Camera">#202020</Color>
     <!-- 传送带A/B（CAD：传送带总成 fenxishebei-04-00 下的 _CC01AC-W40-L1.715(5050)002 与 Symmetry of EMB03-W40-L1.572，放置进料生产样；
          亮绿标出带面；总成其余结构 conveyor_frame 用 Robot.LightGray 浅灰） -->
     <Color x:Key="Color.Robot.Conveyor">#32CD32</Color>
