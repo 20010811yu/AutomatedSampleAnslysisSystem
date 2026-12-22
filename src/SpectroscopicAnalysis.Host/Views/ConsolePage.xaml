@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:views="clr-namespace:SpectroscopicAnalysis.Host.Views">
     <!-- 主控台：GNR 光谱仪(占位) / 激光打标面板 / 货架A(5×5)+货架B(8×4) / 机器人三维监控 / 全流程运行日志+报警面板 -->
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <ScrollViewer x:Name="PageRoot" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="16">
 
             <!-- 顶行四列：GNR 光谱仪(占位) | 激光打标面板 | SCT货架(5×5) | 分析样货架(8×4) -->
@@ -385,13 +385,14 @@
                 </Border>
             </Grid>
 
-            <!-- 机器人三维监控：整行模块（四列行下方；日志与报警在其下方一行两列） -->
-            <Border Style="{StaticResource Card}" Margin="{DynamicResource Spacing.CardGap}">
+            <!-- 机器人三维监控：整行模块（四列行下方；日志与报警在其下方一行两列）。
+                 模块高度 = 页面可视区（PageRoot）的 75%（code-behind 挂 SizeChanged 赋值，随窗口尺寸与 UI 缩放档位联动），视口填满卡片剩余高度 -->
+            <Border x:Name="RobotCard" Style="{StaticResource Card}" Margin="{DynamicResource Spacing.CardGap}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
                     <!-- 标题行右侧放速度档位与动作状态；点位按钮独占下一行并按窗口宽度自动换行：不随页面滚动，始终可见（运动规则见 docs/ABB IRB1200 运动规则图解） -->
                     <DockPanel Grid.Row="0" Margin="0,0,0,8" LastChildFill="False">
@@ -455,8 +456,9 @@
                                 Command="{Binding Robot.StopMotionCommand}"
                                 Style="{StaticResource SecondaryBtn}" />
                     </WrapPanel>
-                    <!-- 3D 视口需显式高度（页面为纵向滚动布局，StackPanel 不约束子项高度） -->
-                    <views:Robot3DViewport Grid.Row="2" DataContext="{Binding Robot}" Height="560" />
+                    <!-- 3D 视口填满卡片剩余高度（卡片高度已在上方按可视区 75% 绑定，视口不再写固定值；
+                         极矮窗口下保底 240，避免按钮换行挤压把视口挤没） -->
+                    <views:Robot3DViewport Grid.Row="2" DataContext="{Binding Robot}" MinHeight="240" />
                 </Grid>
             </Border>
 
