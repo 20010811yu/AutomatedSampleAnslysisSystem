@@ -5,7 +5,9 @@ namespace SpectroscopicAnalysis.Host.ViewModels;
 
 /// <summary>
 /// 机器人三维监控 ViewModel —— 废料放置动作（废料点位：废料滑槽上接近传感器 E2E_X3D1_M1G_002 的正上方，点位与规划见 <see cref="RobotWastePlanner"/>）。
-/// 机器人夹着样品运动到废料点位上方的悬停点 → 竖直下放到废料点位 → 废料停留 → 竖直提升退离。仅三维演示：废料信号暂未设置，停留为固定时长；不改变样品档案。
+/// 机器人夹着样品运动到废料点位上方的悬停点 → 竖直下放到废料点位 → 废料停留 → 松开夹爪（样品落入滑槽沿斜面下滑）→ 空夹提升退离。
+/// 废料信号暂未设置，停留为固定时长；放置完成后不再抓取——夹持的是货架A/B 的 SCT 样时，经归档处置服务删除其档案
+/// （含级联的标准值/控制限，操作日志保留），货架示意图与三维货架对应库位随即腾空；进料位生产样不绑定档案，仅腾空夹爪。
 /// </summary>
 public sealed partial class RobotAnimationViewModel
 {
@@ -73,13 +75,19 @@ public sealed partial class RobotAnimationViewModel
         return started;
     }
 
-    /// <summary>启动废料放置序列（UI 线程）：按段播放（连续同名的途经点合并为一次连续运动，首段立即执行，其余入队）。各段均不处置样品（样品始终保持被夹持）。</summary>
+    /// <summary>启动废料放置序列（UI 线程）：记录放置目标（松开样品时写入归档留痕），按段播放（连续同名的途经点合并为一次连续运动，首段立即执行，其余入队）。
+    /// 停留末位松开夹爪（<see cref="SampleAction.Release"/>），其后各段夹爪为空。</summary>
     private void StartWasteSequence(GraspSequence sequence)
     {
+        _placementTarget = WasteTarget;
         Play(sequence.Steps);
     }
 
-    /// <summary>点击「废料放置」：夹着样品到废料滑槽上接近传感器正上方的废料点位，废料停留后竖直提升退离。废料信号暂未设置，仅由按钮触发。</summary>
+    /// <summary>废料放置的目标描述（归档留痕用）。</summary>
+    public const string WasteTarget = "废料滑槽";
+
+    /// <summary>点击「废料放置」：夹着样品到废料滑槽上接近传感器正上方的废料点位，废料停留后松开夹爪（样品落入滑槽），空夹竖直提升退离。
+    /// 废料信号暂未设置，仅由按钮触发；放置完成后不再抓取。</summary>
     [RelayCommand]
     private Task WastePlace() => WastePlaceAsync();
 }

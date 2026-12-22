@@ -1,6 +1,6 @@
 # SCT 任务机制总结
 
-> 生成时间：2026-11-27 · 基于当前代码实现梳理（非规范文档，规范以 `docs/上位机任务清单.md`、`docs/开发规范.md` 为准）· 2026-12-22 更新：SCT 样注册不再自动入队
+> 生成时间：2026-11-27 · 基于当前代码实现梳理（非规范文档，规范以 `docs/上位机任务清单.md`、`docs/开发规范.md` 为准）· 2026-12-22 更新：SCT 样注册不再自动入队；归档 / 废料放置后的档案处置（第十节）
 
 ## 一、样品注册（`src/SpectroscopicAnalysis.Host/SampleManager/SampleRegistrationService.cs`）
 
@@ -56,6 +56,7 @@ MeasuringHeight 仅测高链经过，UpdatingCoeff 仅标准化链；主任务�
 - **货架A（SCT 样品货架）：A01–A25**（5×5，行优先连续编号，行以数字 1–5 表示）；
 - **货架B：B01–B32**（8×4，行优先连续编号），与货架A 分卡展示、互不占用；SCT 样可注册到货架B，主控台两张卡片均按 SCT 样 RackPosition 分流渲染（ConsoleViewModel.RefreshRack）；
 - 注册查重：生产样架位占用同时查 SCT 表与生产样表做防御，SCT 样仅查 SCT 表。
+- **库位腾空的两个出口**：样品档案页手动删除（`SamplesViewModel.DeleteAsync`），以及机器人把该库位的样品放入归档位 / 废料位后的自动处置（第十节）；两者共用 `DeletePairWithChildren` 级联语义，货架示意图与三维货架经 `SampleDataChanged` 同步刷新。
 
 ## 八、测试覆盖（`tests/SpectroscopicAnalysis.Tests/`）
 
@@ -63,6 +64,7 @@ MeasuringHeight 仅测高链经过，UpdatingCoeff 仅标准化链；主任务�
 - `WorkflowOrchestratorTests.cs`：测高回填、前置测高合格继续、不合格换样、无替代样失败。
 - `SampleRegistrationServiceTests.cs`：SCT 样注册不入队（已填厚度 Normal 可用 / 未填厚度 NeedMeasure，均不 SubmitTask）、生产样注册自动入队、孪生档案、检查样/控样认证标准值校验写入与孪生共享。
 - `SctCertifiedValueRepositoryTests.cs`：SQLite 集成测试（`ReplaceBySampleId` 事务覆盖、`GetBySampleIdOrPair` 孪生回退）、注册表单 VM 标准值校验与映射、样品档案详情孪生共享提示。
+- `SctSampleArchiveServiceTests.cs`：归档处置服务（Fake 仓储：级联删除本体与孪生、历史日志保留、归档留痕、队列任务移除、变更通知、空位/进料位不处置、删除失败走 5005；真实 SQLite 集成：档案/标准值/控制限删除、操作日志保留、系数来源置空）；`RobotArchivePlannerTests` / `RobotWastePlannerTests` 另含三维端到端用例（货架A 样→归档盒、货架B 样→废料滑槽：停留末位松开、夹爪为空、档案删除、三维库位腾空）。
 - 另有 `SctManualTriggerTests`、`SctPageTests`、`SctSampleRepositoryTests` 等。
 
 ## 九、SCT 策略配置项说明（`SctStrategy/SctPolicyOptions.cs`）
@@ -123,6 +125,16 @@ UI 入口：顶栏模式按钮（`MainViewModel.SetModeCommand`，启动默认�
 - **勾选后**：两类样品在**同牌号候选池**内可互相承担对方任务（`SelectControlSample` `:843-873`、`SelectTypeStdSample` `:879-893` 与编排器 `CheckAlloySwitchBeforeDequeue` `:502-589` 均按牌号精确过滤）——自动选样在"使用次数最少"的同牌号候选池中选取，次数并列时优先本类型；任务完成计时按任务用途归属（控制检查刷检查计时、类型标准化刷类型标准化期限），不随样品档案类型漂移。
 - 典型用法：某牌号检查样或控样存量少、且另一类同牌号标样可兼顾职能时开启，减少"无可用样品"报警（5101/5103）。
 
+## 十、归档 / 废料放置后的档案处置（2026-12-22）
+
+机器人执行归档指令（主控台三维监控「归档放置」/「废料放置」）把样品放入**归档位**（六个归档盒之一）或**废料位**（废料滑槽），放置完成后**不再抓取**；夹持的是货架A / 货架B 上的 SCT 样时，其档案随之级联删除。
+
+- **放置动作**（`RobotMonitor/RobotArchivePlanner.cs` `Plan` :86 / `Build` :122；`RobotWastePlanner.cs` `Plan` :49 / `Build` :85）：持样到待命位 → 悬停点 → 竖直下放（末位即点位）→ 停留（`ArchiveDwellSeconds` / `WasteDwellSeconds`，全部为零行程、时长精确；归档 / 废料信号暂未接入的固定等待）→ **停留末位松开夹爪**（`SampleAction.Release`，`RobotGraspPlanner.cs` :17）→ 空夹竖直提升退离 → 回待命位。回待命位按空夹爪寻路（`carrying: false`）。
+- **松开时的三维状态处置**（`ViewModels/RobotAnimationViewModel.cs` `ApplySampleAction` :545 → `ReleaseCarriedSample` :578）：货架A/B 库位**先**从 `SlotStates` 移除**再**清除携带状态——视口在携带状态清除时按占用表重新挂回库位样品，顺序颠倒会让已放入归档位的样品在原库位闪现；随后后台调用归档处置服务。手动进料位 M01 / 进料带位 CA、CB 的生产样不绑定档案：只清除携带状态，仍记为常驻。
+- **归档处置服务**（`SampleManager/SctSampleArchiveService.cs` `ArchivePlacedAsync` :39 → `DisposeCore` :72，DI 单例 `App.xaml.cs` :162）：按库位号查到 SCT 样 → `ISctSampleRepository.DeletePairWithChildren` 单事务级联删除本体、兼任孪生及双方标准值 / 控制限（`SCT_OperationLog` 故意无外键，历史日志保留；`CorrectionCoefficient.SourceSampleID` 由数据库 `ON DELETE SET NULL` 置空、系数版本保留）→ 移除本体与孪生排队中的任务（`RemoveQueuedTasksBySample`）→ 补一条归档留痕（`OperationType=Archive`，触发原因写明放置位、样品类型、孪生与处置结果；生产监控 / 样品档案的操作日志表显示为「归档」）→ `NotifySampleDataChanged()`。库位无 SCT 样（空位 / 进料位）时不做任何处置、不发通知；删除失败走错误链 5005（提示到样品档案页手动删除）并写 `Fail` 留痕，仍发通知让各台账按档案现状重载。
+- **界面刷新**：`SampleDataChanged` → 主控台货架示意图 `ConsoleViewModel.RefreshRack`（对应库位变空位、占用数减一）与三维货架 `RobotAnimationViewModel.RefreshSlotStates`（`Robot3DViewport.ApplySlotStates` 摘除该库位分件），样品档案 / SCT 管理页同时重载。
+- **与编排器 Archive 任务的关系**：任务队列的 `SctTaskType.Archive`（优先级 7）仍为空壳，当前归档指令由三维监控按钮触发、不经任务队列。
+
 ## 总结
 
-SCT 机制已完整落地：0 哨兵 + NeedMeasure 注册链路（注册只入库不入队）、阈值/孪生联动自动入队测高、内联前置测高 + 任务内换样兜底、首测回填初始厚度、过薄禁用状态机均有实现与单测覆盖，与任务清单 §三描述一致。
+SCT 机制已完整落地：0 哨兵 + NeedMeasure 注册链路（注册只入库不入队）、阈值/孪生联动自动入队测高、内联前置测高 + 任务内换样兜底、首测回填初始厚度、过薄禁用状态机、归档 / 废料放置后的档案级联处置均有实现与单测覆盖，与任务清单 §三、§四描述一致。

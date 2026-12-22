@@ -6,8 +6,9 @@ namespace SpectroscopicAnalysis.Host.RobotMonitor;
 /// 接近传感器欧姆龙 E2E-X3D1-M1G（M18 圆柱，长 48；CAD 标签 <c>E2E_X3D1_M1G_002</c>，同型 _001 在手动进料位 M01 下方、_003 在光谱仪内）
 /// 自槽底下方装入（其下为支架 fenxishebei-BASE-05），感测面与槽底齐平、沿槽底法向 (0.423, 0, 0.906) 朝上：样品落在其正上方即被检测。
 /// 作用：放置不合格的样品——机器人在传感器正上方松开样品，样品落到倾斜底面后沿斜面下滑。
-/// 动作：机器人水平夹持样品（同货架抓取姿态）运动到传感器正上方的废料点位 → 废料停留 → 竖直提升退离。
-/// 废料信号暂未设置：停留用固定时长的停留段占位（见 <see cref="WasteDwellSeconds"/>），样品始终保持被夹持，松开落放待信号接入时再定。
+/// 动作：机器人水平夹持样品（同货架抓取姿态）运动到传感器正上方的废料点位 → 废料停留 → 松开夹爪（样品落入滑槽沿斜面下滑）→ 竖直提升退离。
+/// 废料信号暂未设置：停留用固定时长的停留段占位（见 <see cref="WasteDwellSeconds"/>），停留结束即松开夹爪——样品落入滑槽，
+/// 夹爪空手竖直提升退离、回待命位，放置完成后不再抓取（接入信号后改为按信号结束松开）。
 /// 废料点位定在传感器正上方、工具点高度 = 槽底最高点 + <see cref="HoverHeight"/>（同归档盒 / 激发台规则：夹爪等效半径 45 加 5 余量）：
 /// 碰撞模型把夹持样品按竖直圆柱近似，其底部悬在槽底最高点之上；实际 8mm 生产样的底面与两侧壁顶沿（Z≈586）齐平，松开后落入槽内（落差约 45mm）。
 /// </summary>
@@ -42,8 +43,8 @@ public static class RobotWastePlanner
     public static readonly Vec3 ToolCenterWorld = new(SensorFaceWorld.X, SensorFaceWorld.Y, TroughFloorTopZ + HoverHeight);
 
     /// <summary>
-    /// 规划废料放置序列（持样到待命位 → 悬停点 → 竖直下放到废料点位 → 废料停留 → 竖直提升退离 → 回到待命位）；
-    /// 无可达姿态或全程无碰撞路径不可达时返回 null。各段均不做样品处置（样品始终保持被夹持）。
+    /// 规划废料放置序列（持样到待命位 → 悬停点 → 竖直下放到废料点位 → 废料停留 → 松开夹爪 → 竖直提升退离 → 回到待命位）；
+    /// 无可达姿态或全程无碰撞路径不可达时返回 null。停留末位松开夹爪（<see cref="SampleAction.Release"/>，样品落入滑槽），其后各段夹爪为空。
     /// </summary>
     public static GraspSequence? Plan(RobotBasePlacement placement, IReadOnlyList<double>? current, CollisionContext? context)
     {
@@ -66,9 +67,10 @@ public static class RobotWastePlanner
                     continue;
                 }
 
-                // 该候选姿态进场或回待命位不可行时继续试下一候选 / 下一姿态
+                // 该候选姿态进场或回待命位不可行时继续试下一候选 / 下一姿态；
+                // 回待命位时样品已松开落入滑槽，按空夹爪寻路
                 var transit = FindPath(ready, hover, placement, context);
-                var back = transit is null ? null : standby.Path(hover, ready, placement, context, carrying: true);
+                var back = transit is null ? null : standby.Path(hover, ready, placement, context, carrying: false);
                 if (transit is not null && back is not null)
                 {
                     return Build(head, standby, transit, back, down, orientation, placement);
@@ -79,7 +81,7 @@ public static class RobotWastePlanner
         return null;
     }
 
-    /// <summary>组装运动段：到待命位 → 进场途经点（末位即悬停点）→ 竖直下放（末位即废料点位）→ 废料停留段 → 竖直提升退离 → 回到待命位（末段带完成文案）。</summary>
+    /// <summary>组装运动段：到待命位 → 进场途经点（末位即悬停点）→ 竖直下放（末位即废料点位）→ 废料停留段（末位松开夹爪，样品落入滑槽）→ 竖直提升退离 → 回到待命位（末段带完成文案）。</summary>
     private static GraspSequence Build(IReadOnlyList<double[]> head, RobotStandby standby, IReadOnlyList<double[]> transit,
         IReadOnlyList<double[]> back, List<double[]> down, Mat3 orientation, RobotBasePlacement placement)
     {
@@ -91,25 +93,30 @@ public static class RobotWastePlanner
             steps.Add(new GraspStep(q, $"{name} 进场", null, SampleAction.None));
         }
 
-        for (var i = 0; i + 1 < down.Count; i++)
+        // 下放含末位（废料点位）：停留段全部为零行程，在废料点位的停留时长恰为 WasteDwellSeconds
+        foreach (var q in down)
         {
-            steps.Add(new GraspStep(down[i], $"{name} 下放", null, SampleAction.None));
+            steps.Add(new GraspStep(q, $"{name} 下放", null, SampleAction.None));
         }
 
+        // 停留末位到位即松开夹爪：样品留在传感器正上方落入滑槽，此后夹爪为空、不再抓取
         var dwellCount = Math.Max(1, (int)Math.Ceiling(WasteDwellSeconds / DwellSegmentSeconds));
         for (var i = 0; i < dwellCount; i++)
         {
-            steps.Add(new GraspStep(down[^1], $"{name} 放置中（等待废料信号）", null, SampleAction.None));
+            var last = i == dwellCount - 1;
+            steps.Add(new GraspStep(down[^1], $"{name} 放置中（等待废料信号）",
+                last ? $"{name}：已松开夹爪，样品放入废料滑槽" : null,
+                last ? SampleAction.Release : SampleAction.None));
         }
 
-        // 提升 = 下放途经点逆序回到悬停点
+        // 提升 = 下放途经点逆序回到悬停点（夹爪已空）
         for (var i = down.Count - 2; i >= 0; i--)
         {
             steps.Add(new GraspStep(down[i], $"{name} 提升 {RetreatMillimeters:0}mm", null, SampleAction.None));
         }
 
         steps.Add(new GraspStep(transit[^1], $"{name} 提升 {RetreatMillimeters:0}mm", null, SampleAction.None));
-        RobotGraspPlanner.AddStandby(steps, back, standby, "废料放置完成：已离开废料滑槽，样品仍在夹爪中");
+        RobotGraspPlanner.AddStandby(steps, back, standby, "废料放置完成：样品已放入废料滑槽，夹爪已空");
         return new GraspSequence(steps, Mat3.Rz(placement.RotZDeg) * (orientation * new Vec3(1, 0, 0)));
     }
 

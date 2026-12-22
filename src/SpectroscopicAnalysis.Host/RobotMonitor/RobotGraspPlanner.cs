@@ -11,6 +11,10 @@ public enum SampleAction
 
     /// <summary>到位后样品回到货架库位。</summary>
     Detach,
+
+    /// <summary>到位后夹爪松开：样品留在放置点（归档盒 / 废料滑槽），脱离夹爪且不回货架库位——放置完成，此后不再抓取。
+    /// 与 <see cref="Detach"/> 的区别：Detach 是放回原库位，Release 是离开货架（库位腾空，由归档处置服务删除档案）。</summary>
+    Release,
 }
 
 /// <summary>一段抓取运动：目标关节角（度）+ 目标名 + 可选到位文案 + 到位时对样品的处置。</summary>

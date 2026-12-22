@@ -13,10 +13,11 @@ public sealed record ArchiveBox(int Number, string CadLabel, Vec3 CenterWorld, d
 
 /// <summary>
 /// 归档放置动作规划（归档盒：见 <see cref="ArchiveBox"/>；300×200×120 开口托盘，壁厚 3，内底面 Z−200、沿口 Z−83，埋在台面之下的基座结构内，盒口上方无盖板）。
-/// 动作：机器人水平夹持样品（同货架抓取姿态）运动到归档点位正上方的悬停点 → 竖直下放到归档点位（盒口正上方）→ 归档停留 → 竖直提升退离。
+/// 动作：机器人水平夹持样品（同货架抓取姿态）运动到归档点位正上方的悬停点 → 竖直下放到归档点位（盒口正上方）→ 归档停留 → 松开夹爪（样品落入归档盒）→ 竖直提升退离。
 /// 归档点位定在盒口正上方而非盒内：机器人基座面（Z0）与台面同高，水平夹持时腕壳（半径 60）必须留在台面之上，样品伸不进沿口低于台面 113mm 的盒内；
 /// 工具点高度 = 台面板上表面 + <see cref="HoverHeight"/>（同激发台规则：夹爪等效半径 45 加 5 余量）。
-/// 归档信号暂未设置：停留用固定时长的停留段占位（见 <see cref="ArchiveDwellSeconds"/>），样品始终保持被夹持，松开落放盒内待信号接入时再定。
+/// 归档信号暂未设置：停留用固定时长的停留段占位（见 <see cref="ArchiveDwellSeconds"/>），停留结束即松开夹爪——样品自盒口上方落入盒内，
+/// 夹爪空手竖直提升退离、回待命位，放置完成后不再抓取（接入信号后改为按信号结束松开）。
 /// 点位：左列（1/3/5）取盒体中心；右列（2/4/6）的盒体 X≥800 部分上方是货架A 与传送带机架，只有 X700~800 一条能从上方进入，点位取其中心。
 /// </summary>
 public static class RobotArchivePlanner
@@ -79,8 +80,8 @@ public static class RobotArchivePlanner
     public static Vec3 ToolCenterWorld(ArchiveBox box) => new(box.PointX, box.PointY, PlatformSurfaceZ + HoverHeight);
 
     /// <summary>
-    /// 规划归档放置序列（持样到待命位 → 悬停点 → 竖直下放到归档点位 → 归档停留 → 竖直提升退离 → 回到待命位）；
-    /// 无可达姿态或全程无碰撞路径不可达时返回 null。各段均不做样品处置（样品始终保持被夹持）。
+    /// 规划归档放置序列（持样到待命位 → 悬停点 → 竖直下放到归档点位 → 归档停留 → 松开夹爪 → 竖直提升退离 → 回到待命位）；
+    /// 无可达姿态或全程无碰撞路径不可达时返回 null。停留末位松开夹爪（<see cref="SampleAction.Release"/>，样品落入归档盒），其后各段夹爪为空。
     /// </summary>
     public static GraspSequence? Plan(ArchiveBox box, RobotBasePlacement placement, IReadOnlyList<double>? current, CollisionContext? context)
     {
@@ -103,9 +104,10 @@ public static class RobotArchivePlanner
                     continue;
                 }
 
-                // 该候选姿态进场或回待命位不可行时继续试下一候选 / 下一姿态
+                // 该候选姿态进场或回待命位不可行时继续试下一候选 / 下一姿态；
+                // 回待命位时样品已松开在归档盒内，按空夹爪寻路
                 var transit = FindPath(ready, hover, placement, context);
-                var back = transit is null ? null : standby.Path(hover, ready, placement, context, carrying: true);
+                var back = transit is null ? null : standby.Path(hover, ready, placement, context, carrying: false);
                 if (transit is not null && back is not null)
                 {
                     return Build(box, head, standby, transit, back, down, orientation, placement);
@@ -116,7 +118,7 @@ public static class RobotArchivePlanner
         return null;
     }
 
-    /// <summary>组装运动段：到待命位 → 进场途经点（末位即悬停点）→ 竖直下放（末位即归档点位）→ 归档停留段 → 竖直提升退离 → 回到待命位（末段带完成文案）。</summary>
+    /// <summary>组装运动段：到待命位 → 进场途经点（末位即悬停点）→ 竖直下放（末位即归档点位）→ 归档停留段（末位松开夹爪，样品落入归档盒）→ 竖直提升退离 → 回到待命位（末段带完成文案）。</summary>
     private static GraspSequence Build(ArchiveBox box, IReadOnlyList<double[]> head, RobotStandby standby, IReadOnlyList<double[]> transit,
         IReadOnlyList<double[]> back, List<double[]> down, Mat3 orientation, RobotBasePlacement placement)
     {
@@ -128,25 +130,30 @@ public static class RobotArchivePlanner
             steps.Add(new GraspStep(q, $"{name} 进场", null, SampleAction.None));
         }
 
-        for (var i = 0; i + 1 < down.Count; i++)
+        // 下放含末位（归档点位）：停留段全部为零行程，在归档点位的停留时长恰为 ArchiveDwellSeconds
+        foreach (var q in down)
         {
-            steps.Add(new GraspStep(down[i], $"{name} 下放", null, SampleAction.None));
+            steps.Add(new GraspStep(q, $"{name} 下放", null, SampleAction.None));
         }
 
+        // 停留末位到位即松开夹爪：样品留在盒口上方落入归档盒，此后夹爪为空、不再抓取
         var dwellCount = Math.Max(1, (int)Math.Ceiling(ArchiveDwellSeconds / DwellSegmentSeconds));
         for (var i = 0; i < dwellCount; i++)
         {
-            steps.Add(new GraspStep(down[^1], $"{name} 放置中（等待归档信号）", null, SampleAction.None));
+            var last = i == dwellCount - 1;
+            steps.Add(new GraspStep(down[^1], $"{name} 放置中（等待归档信号）",
+                last ? $"{name}：已松开夹爪，样品放入{name}" : null,
+                last ? SampleAction.Release : SampleAction.None));
         }
 
-        // 提升 = 下放途经点逆序回到悬停点
+        // 提升 = 下放途经点逆序回到悬停点（夹爪已空）
         for (var i = down.Count - 2; i >= 0; i--)
         {
             steps.Add(new GraspStep(down[i], $"{name} 提升 {RetreatMillimeters:0}mm", null, SampleAction.None));
         }
 
         steps.Add(new GraspStep(transit[^1], $"{name} 提升 {RetreatMillimeters:0}mm", null, SampleAction.None));
-        RobotGraspPlanner.AddStandby(steps, back, standby, $"归档完成：已离开{name}，样品仍在夹爪中");
+        RobotGraspPlanner.AddStandby(steps, back, standby, $"归档完成：样品已放入{name}，夹爪已空");
         return new GraspSequence(steps, Mat3.Rz(placement.RotZDeg) * (orientation * new Vec3(1, 0, 0)));
     }
 

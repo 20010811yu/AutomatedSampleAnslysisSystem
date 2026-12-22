@@ -931,6 +931,7 @@ public sealed partial class ProductionMonitorViewModel : ObservableObject, IPage
                 "TypeStandardize" => "类型标准化",
                 SctTaskType.Production => "生产分析",
                 SctTaskType.Grading => "自动判级",
+                SctTaskType.Archive => "归档",
                 _ => l.OperationType,
             },
             AlloyTypeText = !string.IsNullOrWhiteSpace(alloy) ? alloy : "—",

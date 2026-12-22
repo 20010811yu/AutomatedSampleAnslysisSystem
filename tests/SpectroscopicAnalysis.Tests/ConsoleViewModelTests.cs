@@ -311,6 +311,45 @@ public sealed class ConsoleViewModelTests
         Assert.Equal("人工禁用", vm.RackRows[0].Slots[0].StateText);
     }
 
+    [Fact]
+    public async Task SampleDataChanged_归档放置删除档案后_货架示意图对应库位腾空()
+    {
+        var notifier = new SampleDataChangeNotifier();
+        var samples = new FakeSampleRepository();
+        samples.Store.Add(new SctSample
+        {
+            SampleId = "CTL-005", SampleType = SampleType.Control,
+            AlloyType = "AL", RackPosition = "A05", Status = SampleStatus.Normal, IsActive = true,
+        });
+        samples.Store.Add(new SctSample
+        {
+            SampleId = "TS-201", SampleType = SampleType.SettingUp,
+            AlloyType = "AL", RackPosition = "B12", Status = SampleStatus.Normal, IsActive = true,
+        });
+        var vm = CreateVm(samples: samples, notifier: notifier);
+        vm.OnNavigatedTo();
+        vm.RefreshRack();
+        Assert.Equal(1, vm.RackOccupiedCount);
+        Assert.True(vm.RackRows[0].Slots[4].IsOccupied);              // A05：第 1 行第 5 格
+
+        // 模拟归档处置服务删除档案后发布通知（货架A 的 A05 放入归档位 / 废料位；货架B 不受影响）
+        samples.Store.RemoveAll(s => s.SampleId == "CTL-005");
+        notifier.NotifySampleDataChanged();
+
+        // 通知触发的货架刷新在后台线程执行，轮询等待其落回 UI
+        var deadline = DateTime.UtcNow.AddSeconds(3);
+        while (DateTime.UtcNow < deadline && vm.RackRows[0].Slots[4].IsOccupied)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.False(vm.RackRows[0].Slots[4].IsOccupied);
+        Assert.Equal(RackSlotItem.StateEmpty, vm.RackRows[0].Slots[4].SlotState);
+        Assert.Equal(string.Empty, vm.RackRows[0].Slots[4].SampleIdText);
+        Assert.Equal(0, vm.RackOccupiedCount);
+        Assert.Equal(1, vm.RackBOccupiedCount);
+    }
+
     // ==================== 全流程运行日志 ====================
 
     [Fact]

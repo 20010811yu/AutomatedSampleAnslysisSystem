@@ -88,18 +88,27 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
 
     private string _sequenceLabel = string.Empty;
 
+    /// <summary>当前放置序列（归档放置 / 废料放置）的目标描述（如「归档盒3」「废料滑槽」）：停留末位松开样品时交给归档处置服务写留痕。
+    /// 每次启动放置序列时赋值；松开动作只会出现在放置序列内，故取值与当前序列一致。</summary>
+    private string _placementTarget = string.Empty;
+
     /// <summary>
     /// 一段连续运动：依次经过的途经姿态（两个及以上即为一条直线 / 折线，中间途经点不停顿）+ 目标名 + 可选到位文案 + 到位时对样品的处置。
     /// 规划器把空间直线按固定间距切成多个途经点（保证夹爪沿直线走），同名的连续途经点在入队时合并为一段（见 <see cref="GroupSteps"/>）。
     /// </summary>
     public sealed record MotionSegment(IReadOnlyList<double[]> Waypoints, string Name, string? ArrivalText, SampleAction Action);
 
+    private readonly ISctSampleArchiveService? _archive;
+
+    /// <param name="archive">归档处置服务（货架A/B 的 SCT 样放置到归档位 / 废料位后级联删除档案，操作日志保留）；
+    /// null = 不处置档案（纯三维演示，放置只改三维状态）。</param>
     public RobotAnimationViewModel(IUiDispatcher ui, ISctSampleRepository samples,
-        ISampleDataChangeNotifier sampleDataChanged)
+        ISampleDataChangeNotifier sampleDataChanged, ISctSampleArchiveService? archive = null)
     {
         _ui = ui;
         _samples = samples;
         _sampleDataChanged = sampleDataChanged;
+        _archive = archive;
         JointAngles = (double[])RobotPoses.Home.Clone();
         StartTickTimer();
         RefreshSlotStates();
@@ -126,8 +135,9 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     [ObservableProperty]
     private Dictionary<string, string> _slotStates = new();
 
-    /// <summary>夹爪当前携带的样品所在库位号（null = 未持样）。取出序列在抓取位到位时置位，放回序列在放置位到位时清空；
-    /// 仅三维演示状态——样品档案与库位占用不变。</summary>
+    /// <summary>夹爪当前携带的样品所在库位号（null = 未持样）。取出序列在抓取位到位时置位，放回序列在放置位到位时清空，
+    /// 归档 / 废料放置序列在停留末位松开时清空（样品留在放置点，货架库位腾空）；
+    /// 取出 / 放回仅三维演示状态——样品档案与库位占用不变；放置到归档位 / 废料位会经归档处置服务删除货架A/B 上 SCT 样的档案。</summary>
     [ObservableProperty]
     private string? _carriedSampleCode;
 
@@ -530,7 +540,8 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     }
 
     /// <summary>运动段到位时处置样品（UI 线程调用）：夹住 = 记录携带中的样品与其被夹住时的关节角（视口据此让样品随 J6 运动、
-    /// 并隐藏货架原位的样品）；松开 = 清除携带状态。仅三维演示状态，不改样品档案。</summary>
+    /// 并隐藏货架原位的样品）；放回 = 清除携带状态（样品回到货架库位）；放置 = 夹爪松开、样品留在放置点且库位腾空（见 <see cref="ReleaseCarriedSample"/>）。
+    /// 夹住/放回仅三维演示状态，不改样品档案；放置会经归档处置服务删除货架A/B 上 SCT 样的档案。</summary>
     private void ApplySampleAction(SampleAction action, double[] frame)
     {
         if (action == SampleAction.Attach && _sequenceCode is not null)
@@ -541,9 +552,50 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
         }
         else if (action == SampleAction.Detach)
         {
-            CarriedSampleCode = null;
-            CarriedSampleLabel = string.Empty;
-            CarriedSampleAngles = null;
+            ClearCarriedSample();
+        }
+        else if (action == SampleAction.Release)
+        {
+            ReleaseCarriedSample();
+        }
+    }
+
+    /// <summary>清除携带状态（UI 线程调用；视口收到 <see cref="CarriedSampleCode"/> 变化后按 <see cref="SlotStates"/> 重新挂回库位样品）。</summary>
+    private void ClearCarriedSample()
+    {
+        CarriedSampleCode = null;
+        CarriedSampleLabel = string.Empty;
+        CarriedSampleAngles = null;
+    }
+
+    /// <summary>
+    /// 放置到位（归档盒 / 废料滑槽，UI 线程调用）：夹爪松开，样品留在放置点，此后不再抓取。
+    /// 货架A/B 的库位须「先」从占用表移除「再」清除携带状态——视口在携带状态清除时会按占用表把样品挂回库位，
+    /// 顺序颠倒会让已放入归档位的样品在原库位闪现；随后在后台线程经归档处置服务删除该 SCT 样档案（含级联的标准值/控制限，
+    /// 操作日志保留），处置完成发布的样品数据变更会让货架示意图与本三维货架按档案现状再刷一轮。
+    /// 手动进料位 / 进料带待夹取位的生产样不绑定档案：只清除携带状态，仍记为常驻（下一件样品到位即可再次夹取）。
+    /// </summary>
+    private void ReleaseCarriedSample()
+    {
+        var code = CarriedSampleCode;
+        if (code is null)
+        {
+            return;
+        }
+
+        var placed = RackDirectory.AllPositions.Contains(code);
+        if (placed)
+        {
+            var states = new Dictionary<string, string>(SlotStates);
+            states.Remove(code);
+            SlotStates = states;
+        }
+
+        ClearCarriedSample();
+
+        if (placed && _archive is not null)
+        {
+            _ = _archive.ArchivePlacedAsync(code, _placementTarget);   // 服务内部后台执行并自行上报失败，不等待
         }
     }
 

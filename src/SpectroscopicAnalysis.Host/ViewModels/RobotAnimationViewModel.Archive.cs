@@ -7,7 +7,9 @@ namespace SpectroscopicAnalysis.Host.ViewModels;
 
 /// <summary>
 /// 机器人三维监控 ViewModel —— 归档放置动作（归档盒：CAD 容器 guidanghe006 下的六个开口托盘，点位与规划见 <see cref="RobotArchivePlanner"/>）。
-/// 机器人夹着样品运动到归档盒口正上方悬停 → 竖直下放到归档点位 → 归档停留 → 竖直提升退离。仅三维演示：归档信号暂未设置，停留为固定时长，样品始终在夹爪中；不改变样品档案。
+/// 机器人夹着样品运动到归档盒口正上方悬停 → 竖直下放到归档点位 → 归档停留 → 松开夹爪（样品落入归档盒）→ 空夹提升退离、回待命位。
+/// 归档信号暂未设置，停留为固定时长；放置完成后不再抓取——夹持的是货架A/B 的 SCT 样时，经归档处置服务删除其档案
+/// （含级联的标准值/控制限，操作日志保留），货架示意图与三维货架对应库位随即腾空；进料位生产样不绑定档案，仅腾空夹爪。
 /// </summary>
 public sealed partial class RobotAnimationViewModel
 {
@@ -79,15 +81,17 @@ public sealed partial class RobotAnimationViewModel
                 return;
             }
 
-            StartArchiveSequence(sequence);
+            StartArchiveSequence(sequence, $"归档盒{box.Number}");
             started = true;
         });
         return started;
     }
 
-    /// <summary>启动归档放置序列（UI 线程）：按段播放（连续同名的途经点合并为一次连续运动，首段立即执行，其余入队）。各段均不处置样品（样品始终保持被夹持）。</summary>
-    private void StartArchiveSequence(GraspSequence sequence)
+    /// <summary>启动归档放置序列（UI 线程）：记录放置目标（松开样品时写入归档留痕），按段播放（连续同名的途经点合并为一次连续运动，首段立即执行，其余入队）。
+    /// 停留末位松开夹爪（<see cref="SampleAction.Release"/>），其后各段夹爪为空。</summary>
+    private void StartArchiveSequence(GraspSequence sequence, string target)
     {
+        _placementTarget = target;
         Play(sequence.Steps);
     }
 
@@ -102,7 +106,8 @@ public sealed partial class RobotAnimationViewModel
     [ObservableProperty]
     private string _selectedArchiveBox = $"{ArchiveOptionPrefix}1";
 
-    /// <summary>点击「归档放置」：夹着样品到下拉框选中的归档盒口正上方的归档点位，归档停留后竖直提升退离。归档信号暂未设置，仅由按钮触发。</summary>
+    /// <summary>点击「归档放置」：夹着样品到下拉框选中的归档盒口正上方的归档点位，归档停留后松开夹爪（样品落入归档盒），空夹竖直提升退离。
+    /// 归档信号暂未设置，仅由按钮触发；放置完成后不再抓取。</summary>
     [RelayCommand]
     private Task Archive() => ArchiveAsync(SelectedArchiveNumber);
 

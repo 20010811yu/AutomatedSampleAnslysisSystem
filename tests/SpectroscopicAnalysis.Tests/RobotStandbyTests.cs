@@ -271,12 +271,12 @@ public sealed class RobotStandbyTests
             ("取出 A13", RobotStandbyGroup.RackA, () => RobotGraspPlanner.PlanPick(Scene.Slots["A13"], "A13", "A13", Placement, RobotPoses.Home, Context("A13"), Scene.Slots), "已取出：A13"),
             ("放回 B16", RobotStandbyGroup.RackB, () => RobotGraspPlanner.PlanReturn(Scene.Slots["B16"], "B16", "B16", Placement, RobotPoses.Home, Context("B16"), Scene.Slots), "已放回：B16"),
             ("进料带A夹取", RobotStandbyGroup.Feed, () => RobotGraspPlanner.PlanPick(Scene.Slots["CA"], "CA", "CA", Placement, RobotPoses.Home, Context("CA"), Scene.Slots), "已取出：CA"),
-            ("归档盒2", RobotStandbyGroup.Archive, () => RobotArchivePlanner.Plan(RobotArchivePlanner.Box(2)!, Placement, RobotPoses.Home, Context()), "归档完成：已离开归档盒2，样品仍在夹爪中"),
+            ("归档盒2", RobotStandbyGroup.Archive, () => RobotArchivePlanner.Plan(RobotArchivePlanner.Box(2)!, Placement, RobotPoses.Home, Context()), "归档完成：样品已放入归档盒2，夹爪已空"),
             ("激发", RobotStandbyGroup.Spark, () => RobotSparkPlanner.Plan(Placement, RobotPoses.Home, Context()), "激发完成：已退离激发台，样品仍在夹爪中"),
             ("测厚", RobotStandbyGroup.Thickness, () => RobotThicknessPlanner.Plan(Placement, RobotPoses.Home, Context()), "测厚完成：已回转，样品仍在夹爪中"),
             ("激光打标", RobotStandbyGroup.Mark, () => RobotMarkPlanner.Plan(Placement, RobotPoses.Home, Context()), "打标完成：已退离打标位，样品仍在夹爪中"),
             ("视觉拍照", RobotStandbyGroup.Camera, () => RobotVisionPlanner.Plan(Placement, RobotPoses.Home, Context()), "视觉拍照完成：已退离视觉点位，样品仍在夹爪中"),
-            ("废料放置", RobotStandbyGroup.Waste, () => RobotWastePlanner.Plan(Placement, RobotPoses.Home, Context()), "废料放置完成：已离开废料滑槽，样品仍在夹爪中"),
+            ("废料放置", RobotStandbyGroup.Waste, () => RobotWastePlanner.Plan(Placement, RobotPoses.Home, Context()), "废料放置完成：样品已放入废料滑槽，夹爪已空"),
         };
 
         foreach (var (name, group, plan, prefix) in checks)

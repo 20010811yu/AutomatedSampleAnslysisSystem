@@ -437,14 +437,16 @@
                         <Button Content="进料带B夹取" Margin="0,0,8,0" Padding="12,5"
                                 Command="{Binding Robot.FeedBCommand}"
                                 Style="{StaticResource SecondaryBtn}" />
-                        <!-- 归档放置：下拉框选择归档盒，按钮夹着样品到该归档盒（CAD guidanghe006 下六个开口托盘）盒口正上方的归档点位，归档停留后竖直提升退离（须先持有样品）；归档信号暂未设置，仅按钮触发 -->
+                        <!-- 归档放置：下拉框选择归档盒，按钮夹着样品到该归档盒（CAD guidanghe006 下六个开口托盘）盒口正上方的归档点位，归档停留后松开夹爪（样品落入归档盒），空夹竖直提升退离（须先持有样品）；
+                             放置完成不再抓取：夹持的是货架A/B 的 SCT 样时自动删除其档案（含级联的标准值/控制限，操作日志保留），货架示意图与三维货架对应库位腾空；归档信号暂未设置，仅按钮触发 -->
                         <ComboBox Width="96" Margin="0,0,8,0" VerticalAlignment="Center"
                                   ItemsSource="{Binding Robot.ArchiveBoxOptions}"
                                   SelectedItem="{Binding Robot.SelectedArchiveBox}" />
                         <Button Content="归档放置" Margin="0,0,8,0" Padding="12,5"
                                 Command="{Binding Robot.ArchiveCommand}"
                                 Style="{StaticResource SecondaryBtn}" />
-                        <!-- 废料放置：夹着样品到废料滑槽上接近传感器（E2E_X3D1_M1G_002）正上方的废料点位，废料停留后竖直提升退离（须先持有样品）；废料信号暂未设置，仅按钮触发 -->
+                        <!-- 废料放置：夹着样品到废料滑槽上接近传感器（E2E_X3D1_M1G_002）正上方的废料点位，废料停留后松开夹爪（样品落入滑槽），空夹竖直提升退离（须先持有样品）；
+                             放置完成不再抓取：夹持的是货架A/B 的 SCT 样时自动删除其档案（含级联的标准值/控制限，操作日志保留），货架示意图与三维货架对应库位腾空；废料信号暂未设置，仅按钮触发 -->
                         <Button Content="废料放置" Margin="0,0,8,0" Padding="12,5"
                                 Command="{Binding Robot.WastePlaceCommand}"
                                 Style="{StaticResource SecondaryBtn}" />

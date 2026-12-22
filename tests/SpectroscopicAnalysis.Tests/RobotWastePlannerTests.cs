@@ -1,6 +1,9 @@
 using System.IO;
+using SpectroscopicAnalysis.Host.Data.Models;
+using SpectroscopicAnalysis.Host.LoggingAlarm;
 using SpectroscopicAnalysis.Host.RobotMonitor;
 using SpectroscopicAnalysis.Host.SampleManager;
+using SpectroscopicAnalysis.Host.SctStrategy;
 using SpectroscopicAnalysis.Host.Ui;
 using SpectroscopicAnalysis.Host.ViewModels;
 using Xunit;
@@ -60,17 +63,46 @@ public sealed class RobotWastePlannerTests
         Assert.True(sequence is not null, $"废料点位 {RobotWastePlanner.ToolCenterWorld} 无可达的无碰撞路径");
         var steps = sequence!.Steps;
         Assert.StartsWith("废料放置完成：", steps[^1].ArrivalText);
-        Assert.Contains(steps, s => s.Name.Contains("放置中", StringComparison.Ordinal));
-        Assert.DoesNotContain(steps, s => s.Action != SampleAction.None);
+        Assert.Contains("夹爪已空", steps[^1].ArrivalText);
+        var dwellSteps = steps.Where(s => s.Name.Contains("放置中", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(dwellSteps);
 
-        // 逐段复核（持样）：全部运动段均在限幅内且无碰撞
+        // 停留末位松开夹爪（放置完成不再抓取）：整个序列恰有一个 Release，落在停留段的最后一步；其余步骤均不处置样品
+        var releaseIndex = steps.ToList().FindIndex(s => s.Action == SampleAction.Release);
+        Assert.True(releaseIndex >= 0, "废料放置序列缺少松开夹爪的步骤");
+        Assert.Same(dwellSteps[^1], steps[releaseIndex]);
+        Assert.Contains("已松开夹爪", steps[releaseIndex].ArrivalText);
+        Assert.All(steps.Where((_, i) => i != releaseIndex), s => Assert.Equal(SampleAction.None, s.Action));
+
+        // 逐段复核：到松开为止持样、松开后空夹，全部运动段均在限幅内且无碰撞
         var from = RobotPoses.Home;
-        foreach (var step in steps)
+        for (var i = 0; i < steps.Count; i++)
         {
+            var step = steps[i];
             Assert.True(RobotPoses.IsWithinLimits(step.Angles), $"段「{step.Name}」超轴限幅");
-            Assert.False(RobotCollision.PathCollides(from, step.Angles, placement, context, carrying: true), $"段「{step.Name}」与障碍相交");
+            Assert.False(RobotCollision.PathCollides(from, step.Angles, placement, context, carrying: i <= releaseIndex), $"段「{step.Name}」与障碍相交");
             from = step.Angles;
         }
+
+        // 停留段全部为零行程：按播放流程衔接，在废料点位的停留时长恰为 WasteDwellSeconds，松开动作随停留段合并保留
+        var frame = (double[])RobotPoses.Home.Clone();
+        var dwellChecked = false;
+        foreach (var segment in RobotAnimationViewModel.GroupSteps(steps))
+        {
+            IReadOnlyList<double[]> waypoints = [frame, .. segment.Waypoints];
+            var legEnds = RobotAnimationViewModel.ComputeLegEnds(waypoints, 1.0);
+            if (segment.Name.Contains("放置中", StringComparison.Ordinal))
+            {
+                Assert.Equal(dwellSteps.Count, segment.Waypoints.Count);
+                Assert.Equal(RobotWastePlanner.WasteDwellSeconds, legEnds[^1], 6);
+                Assert.Equal(SampleAction.Release, segment.Action);
+                dwellChecked = true;
+            }
+
+            frame = RobotAnimationViewModel.InterpolatePath(waypoints, legEnds, legEnds[^1]);
+        }
+
+        Assert.True(dwellChecked, "废料放置序列缺少停留段");
 
         // 废料停留段：工具点水平对准传感器、悬在槽底最高点上方；夹爪竖直（工具 Z = 世界 +Z）
         var dwell = steps.First(s => s.Name.Contains("放置中", StringComparison.Ordinal)).Angles;
@@ -102,7 +134,7 @@ public sealed class RobotWastePlannerTests
     }
 
     [Fact]
-    public async Task 废料放置_持样后下放到废料点位停留_结束仍在夹爪中()
+    public async Task 废料放置_持样后下放到废料点位停留_停留结束松开样品_结束夹爪为空()
     {
         var vm = new RobotAnimationViewModel(new FakeUiDispatcher(), new FakeSampleRepository(), new SampleDataChangeNotifier());
 
@@ -114,8 +146,47 @@ public sealed class RobotWastePlannerTests
         await vm.WastePlaceCommand.ExecuteAsync(null);
         Assert.True(vm.IsMoving, $"废料放置未启动：{vm.CurrentActionText}");
         Assert.True(await WaitUntilAsync(() => !vm.IsMoving, TimeSpan.FromSeconds(90)), $"废料放置未完成：{vm.CurrentActionText}");
-        Assert.Equal("废料放置完成：已离开废料滑槽，样品仍在夹爪中，已回到待命位（废料），等待指令", vm.CurrentActionText);
-        Assert.Equal(RobotAnimationViewModel.ManualFeedCode, vm.CarriedSampleCode);
+        Assert.Equal("废料放置完成：样品已放入废料滑槽，夹爪已空，已回到待命位（废料），等待指令", vm.CurrentActionText);
+        // 放置完成不再抓取：夹爪为空；手动进料位生产样不绑定档案，仍记为常驻
+        Assert.Null(vm.CarriedSampleCode);
+        Assert.Null(vm.CarriedSampleAngles);
+        Assert.Equal(RackSlotItem.StateProduction, vm.SlotStates[RobotAnimationViewModel.ManualFeedCode]);
+        vm.StopMotionCommand.Execute(null);
+    }
+
+    [Fact]
+    public async Task 废料放置_货架B的SCT样放入废料滑槽后_档案级联删除_三维库位腾空_归档留痕保留()
+    {
+        var samples = new FakeSampleRepository();
+        samples.Store.Add(new SctSample
+        {
+            SampleId = "TS-ZL104S", SampleType = SampleType.TypeStd, RackPosition = "B12",
+            Status = SampleStatus.Disabled, IsActive = false, CurrentThickness = 4, MinThickness = 5, MaxUsageCount = 30,
+        });
+        var logs = new FakeSctOperationLogRepository();
+        var errors = new FakeErrorCollector();
+        var notifier = new SampleDataChangeNotifier();
+        var engine = new SctStrategyEngine(new FakeSctPolicyStore(), samples, logs, errors);
+        var archive = new SctSampleArchiveService(samples, logs, engine, errors, new SystemLogCollector(), notifier);
+        var vm = new RobotAnimationViewModel(new FakeUiDispatcher(), samples, notifier, archive);
+        Assert.Equal(RackSlotItem.StateDisabled, vm.SlotStates["B12"]);
+
+        // 从货架B 取出该过薄禁用的控样，放到废料滑槽（不合格样品的处置路径）
+        Assert.True(await vm.GraspSlotAsync("B12", "TS-ZL104S"), $"取出未启动：{vm.CurrentActionText}");
+        Assert.True(await WaitUntilAsync(() => !vm.IsMoving, TimeSpan.FromSeconds(90)), $"取出未完成：{vm.CurrentActionText}");
+        Assert.Equal("B12", vm.CarriedSampleCode);
+        Assert.True(await vm.WastePlaceAsync(), $"废料放置未启动：{vm.CurrentActionText}");
+        Assert.True(await WaitUntilAsync(() => !vm.IsMoving, TimeSpan.FromSeconds(90)), $"废料放置未完成：{vm.CurrentActionText}");
+        Assert.True(await WaitUntilAsync(() => samples.Store.Count == 0, TimeSpan.FromSeconds(10)), "放置后档案未级联删除");
+        Assert.True(await WaitUntilAsync(() => !vm.SlotStates.ContainsKey("B12"), TimeSpan.FromSeconds(10)), "三维货架库位未腾空");
+
+        Assert.Null(vm.CarriedSampleCode);
+        Assert.Equal("废料放置完成：样品已放入废料滑槽，夹爪已空，已回到待命位（废料），等待指令", vm.CurrentActionText);
+        Assert.Equal(["TS-ZL104S"], samples.DeletedPairWithChildren);
+        var trace = Assert.Single(logs.Store, l => l.OperationType == SctTaskType.Archive);
+        Assert.Equal("TS-ZL104S", trace.SampleId);
+        Assert.Contains(RobotAnimationViewModel.WasteTarget, trace.TriggerReason);
+        Assert.Empty(errors.Collected);
         vm.StopMotionCommand.Execute(null);
     }
 

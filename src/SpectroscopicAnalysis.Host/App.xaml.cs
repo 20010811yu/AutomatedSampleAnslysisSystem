@@ -157,6 +157,9 @@ public partial class App
                 // 样品注册服务（样品档案页与主控台共用：校验/查重/入库；生产样自动入队、SCT 样仅入库即用）
                 services.AddSingleton<SampleManager.ISampleRegistrationService, SampleManager.SampleRegistrationService>();
                 services.AddSingleton<SampleManager.ISampleDataChangeNotifier, SampleManager.SampleDataChangeNotifier>();
+                // SCT 样归档处置服务（机器人把货架A/B 的 SCT 样放入归档盒 / 废料滑槽后：级联删除档案与标准值/控制限，操作日志保留；
+                // 由机器人三维监控 VM 在放置松开时调用）
+                services.AddSingleton<SampleManager.ISctSampleArchiveService, SampleManager.SctSampleArchiveService>();
                 // 校正计算引擎（纯计算：线性模型 + IEC 干扰迭代；干扰系数由调用方提供）
                 services.AddSingleton<Correction.ICorrectionEngine, Correction.CorrectionEngine>();
                 services.AddSingleton<ViewModels.ProductionMonitorViewModel>();
