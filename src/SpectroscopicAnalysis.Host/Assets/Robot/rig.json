@@ -11,6 +11,11 @@
     ],
     "rotZDeg": 330.0
   },
+  "display": {
+    "comment": "三维视口显示缩放（2026-12-22；仅影响 Robot3DViewport 的显示，不改变任何关节轴心、库位/工位点、规划与碰撞数据）。partScale：每个部件绕自身锚点等比放大——锚点即该部件必须保持不动的点位（关节部件=所属关节 pivot；gripper=工具中心点 TCP；库位样品=slots.json 的 center；带作业点的场景设备=分件 display.anchor；其余=网格包围盒中心）。spacingScale：整个场景（机器人+设备+样品）绕相机注视点等比放大，即所有点位之间的间距同比放大——点位不动的前提下结构间距只能这样整体放大（单独推远某台设备必然移动其作业点）。屏幕上部件尺寸×(partScale·spacingScale)、结构间距×spacingScale。两值缺省 1.0=与加入前显示完全一致；非正数按 1.0 处理。分件可加 display.scale 覆盖 partScale、display.anchor 覆盖默认锚点（分件自身坐标：机器人件为机器人坐标系、scene/ 件为世界坐标，mm）。带多个点位的整体件（scene_static / fenxi02 / conveyor_frame）等比缩放必然移动其上的点位，固定 scale=1.0 不随 partScale 放大。注意 partScale>1 时相邻连杆在关节处的重叠会增加（连杆在轴心处本就贴合）；固定相机按原包络取景，放大后边缘可能裁切，可滚轮缩放",
+    "partScale": 1.0,
+    "spacingScale": 1.0
+  },
   "joints": [
     {
       "id": "J1",
@@ -101,52 +106,120 @@
     {
       "comment": "CAD 场景静态件（STL 即世界坐标，不参与机器人摆放变换）。2026-12-21 移除生成时未排除的法兰夹爪残留：停在 CAD 法兰原位的 12 个连通块共 12916 面（区域 X540-770 / Y-400..-175 / Z855-920，按共享顶点连通块整体删除）；夹爪现由 gripper.stl 挂 J6 随腕部运动。重新导入时 import_1218_scene.py 已排除 fenxishebei-01，不会再出现。2026-12-21 又按连通块拆出相机结构（视场镜件 → camera.stl）与传送带总成（fenxishebei-04-00 → conveyor_a/b/frame.stl，tools/robot-assets/remove_components_from_scene.py）；传送带下方的支撑腿不属于该总成，仍在 scene_static 内。同日拆出光谱仪结构（fenxishebei-03-00 + jifashenbei-00/001 → spectrometer_frame.stl + zujian.stl）：该范围框内套着台架横梁、支撑腿等别的设备，按对象包围盒 + 到参考网格距离双重核对后保留在 scene_static 内。同日又按包围盒删除手动进料位的生产样 SOLID（D55X8 下，(953.5,-223.0,454.5)-(983.5,-193.0,462.5)，1 块 72 面）：改由 slots/m01.stl（库位 M01，生产样色 Brush.Robot.ProductionSample）常驻显示并随夹爪运动；其下的手动进料平板 fenxishebei-BASE-04-1 仍在 scene_static 内",
       "file": "scene/scene_static.stl",
-      "joint": null
+      "joint": null,
+      "display": {
+        "comment": "多点位整体件（归档盒、废料滑槽、手动进料平板等都在其内）：等比缩放必然移动其上的点位，固定 1.0 不随 partScale 放大",
+        "scale": 1.0
+      }
     },
     {
       "comment": "分析工位 fenxishebei-02-00 聚合分件（1218.FCStd 同名实体，194 实体；106852 面，2.0mm/0.35° 细分）。2026-12-19 从 scene_static 拆出单独上色：浅灰（Brush.Robot.LightGray）。2026-12-21 按各库位包围盒删除其中的 57 个 D55X8 库位子结构副本（D55X8-025/057 的 A01~A25、B01~B32，每个 1 块 140 面，共 7980 面）：样品只由 scene/slots/*.stl 按样品档案的库位占用显示，原先的灰色静态副本会让空位看着有样、样品被夹走后原位仍留灰样；放置架夹具（fenxishebei-02-01.xxxx 的托座/压爪、货架B 的放置架列）保留。包围盒 (-112.5,-770.5,-1.0)-(1007.5,182.5,619.3)（STL 即场景坐标）。其中的 fenxishebei-02-02（单实体 SOLID007，80×80×20 平板，X305~385 / Y-255~-175 / Z200~220，上表面中心约 (345,-215,220)）是测样品厚度的装置：机器人夹着样品运动到该点位正上方 → 手腕夹爪带动样品旋转 180° → 测量结束后回转到原来状态",
       "file": "scene/fenxi02.stl",
-      "joint": null
+      "joint": null,
+      "display": {
+        "comment": "多点位整体件（货架A/B 共 57 个库位 + 测厚装置）：等比缩放必然移动库位中心，样品与夹爪会与货架错位，固定 1.0 不随 partScale 放大",
+        "scale": 1.0
+      }
     },
     {
       "comment": "打标机完整装配（dabiao.FCStd：GL-01 打标头融合体含伸出轴 + scanner+lens 组件[转接座 HousingSAPZ11A + JG+SL+1064 激光器 + 10mm 光束扩束镜片]，2026-12-19 补齐此前遗漏的 scanner+lens 部分；67060 面，1.5mm/0.35° 细分）。放置位置（场景坐标 mm）：全局包围盒 (841.9,-386.2,990.1)-(957.6,307.8,1121.5)（STL 即场景坐标，无需变换）。对应 CAD 模块 550-立柱+内罩(1)（1218.FCStd 容器 _550_X2_62536807673A_X0___X2_7ACB67F1_X0___X2_51498DEF_X0__1_，48 实体 = 打标头融合体 + scanner_lens，无其他几何）；2026-12-21 单独上色道奇蓝（Brush.Robot.Marker #1E90FF）标识激光打标设备",
       "file": "scene/dabiao.stl",
-      "joint": null
+      "joint": null,
+      "display": {
+        "comment": "锚点 = 激光打标点位（scanner+lens 中心，同 RobotMarkPlanner.CenterWorld）：绕它放大，打标点位不动",
+        "anchor": [
+          906.2,
+          -327.0,
+          1055.8
+        ]
+      }
     },
     {
       "comment": "三维监控相机结构（1218.FCStd 模块「视场镜件」_X2_89C689C97EC44EF6_X0_：FV60 支架 + 海康威视相机 MV-CS050-10GMGC + 镜头 MVL-MF1228M-8MP + 支座 SOLID001，6 实体，68836 面，1.0mm/0.35° 细分；tools/robot-assets/export_camera.py 导出，STL 即场景坐标，无需变换）。2026-12-21 从 scene_static 拆出单独上色（Brush.Robot.Camera；2026-12-22 由深橙 #FF8C00 改为深灰黑 #202020）。包围盒 (910.0,169.1,779.1)-(990.0,335.0,957.2)。2026-12-21：FV60 相机支架(新)002 顶板方孔（X916~974 / Y239.5~297.5，58×58）中心 (945.0,268.5) 正下方为视觉拍照点位（RobotVisionPlanner），碰撞模型按悬空设备处理（不记实心柱，逐格记底面高度）",
       "file": "scene/camera.stl",
-      "joint": null
+      "joint": null,
+      "display": {
+        "comment": "锚点 = 视觉拍照点位（支架顶板方孔中心，同 RobotVisionPlanner.CenterWorld）：绕它放大，视觉点位不动",
+        "anchor": [
+          945.0,
+          268.5,
+          847.6
+        ]
+      }
     },
     {
       "comment": "传送带A（1218.FCStd 传送带总成 fenxishebei-04-00 下的 _CC01AC-W40-L1.715(5050)002，2 段带体，344 面；用于放置进料的生产样。tools/robot-assets/export_conveyor.py 导出，STL 即场景坐标）。2026-12-21 从 scene_static 拆出单独上色亮绿（Brush.Robot.Conveyor #32CD32）。包围盒 (821.7,84.0,455.7)-(2079.3,154.0,514.3)",
       "file": "scene/conveyor_a.stl",
-      "joint": null
+      "joint": null,
+      "display": {
+        "comment": "锚点 = 进料带A 待夹取位 CA 的生产样中心（slots.json）：绕它放大，夹取点位不动",
+        "anchor": [
+          872.8,
+          119.0,
+          518.3
+        ]
+      }
     },
     {
       "comment": "传送带B（同一总成下的 Symmetry of EMB03-W40-L1.572，传送带A 的镜像，2 段带体，344 面；用于放置进料的生产样）。亮绿（Brush.Robot.Conveyor #32CD32）。包围盒 (821.7,-76.0,455.7)-(2079.3,-6.0,514.3)",
       "file": "scene/conveyor_b.stl",
-      "joint": null
+      "joint": null,
+      "display": {
+        "comment": "锚点 = 进料带B 待夹取位 CB 的生产样中心（slots.json）：绕它放大，夹取点位不动",
+        "anchor": [
+          872.8,
+          -41.0,
+          518.3
+        ]
+      }
     },
     {
       "comment": "传送带其余结构（fenxishebei-04-00 去掉两条传送带后的机架/横梁/滚筒/电机/传感器/挡料块等，84 实体，147064 面，2.0mm/0.5° 细分；总成末端 6 件 fenxishebei-04-001/-04-04/-04-05 及其镜像沿用既有排除项未导出）。浅灰（Brush.Robot.LightGray）。包围盒 (820.0,-153.0,335.0)-(2080.0,198.3,613.0)。2026-12-21 按包围盒删除进料带A/B 待夹取位置的生产样灰色副本（\\X2\\4EA754C1\\X0\\ 与其 Symmetry，4 块 400 面）：改由 slots/ca.stl、slots/cb.stl（库位 CA / CB，生产样色 Brush.Robot.ProductionSample）常驻显示并随夹爪运动",
       "file": "scene/conveyor_frame.stl",
-      "joint": null
+      "joint": null,
+      "display": {
+        "comment": "多点位整体件（同时承载 CA / CB 两个夹取位）：等比缩放会让机架与两条带面错位，固定 1.0 不随 partScale 放大",
+        "scale": 1.0
+      }
     },
     {
       "comment": "光谱仪整体其余结构（= fenxishebei-03-00 容器去掉 zujian + 顶层实体 jifashenbei-00 激发设备主体 + jifashenbei-001 顶板，三者合为一个整体的光谱仪结构；164 实体，79845 面，2.0mm/0.5° 细分；tools/robot-assets/export_spectrometer.py 导出，STL 即场景坐标）。样品激发台台面 = jifashenbei-001 顶板上表面（Z532.8）；台面上方的压紧夹具 TCL16x75S(0,DMSG-1)_AllCATPart003 于 2026-12-22 拆出为 scene/spark_stand.stl（tools/robot-assets/remove_spark_stand_from_frame.py 按包围盒剔除其 5264 个三角形，其余几何逐字节保留；79845 → 74581 面）。2026-12-21 从 scene_static 拆出，浅灰（Brush.Robot.LightGray）。包围盒 (343.0,-1130.2,-657.9)-(967.3,-295.0,736.1)",
       "file": "scene/spectrometer_frame.stl",
-      "joint": null
+      "joint": null,
+      "display": {
+        "comment": "锚点 = 激发点位（夹具轴线与电极轴线中点、台面上表面，同 RobotSparkPlanner.CenterWorld）：绕它放大，激发点位不动",
+        "anchor": [
+          809.5,
+          -459.7,
+          532.8
+        ]
+      }
     },
     {
       "comment": "激发台压紧夹具（1218.FCStd 容器 TCL16x75S(0,DMSG-1)_AllCATPart003，fenxishebei-03-00 下，2 实体：夹具体 + 底板/立杆；14926 面，0.5mm/0.35° 细分；tools/robot-assets/export_spectrometer.py 导出，STL 即场景坐标）。竖直装在激发台台面（Z532.8）正上方，轴线 X809.5 / Y-477.2，底面 Z648；样品放在其正下方台面上压紧激发，电极件 SOLID009 在其前方 (809.5,-442.2)。激发点位 = 夹具轴线正下方（RobotSparkPlanner，按钮「激发」，激发信号暂未设置）。2026-12-22 从 spectrometer_frame 拆出单独上色深橙（Brush.Robot.SparkStand #FF8C00）；碰撞模型按悬空设备处理（不记实心柱，逐格记底面高度）。包围盒 (775.4,-492.2,648.0)-(841.5,-462.2,788.0)",
       "file": "scene/spark_stand.stl",
-      "joint": null
+      "joint": null,
+      "display": {
+        "comment": "锚点 = 激发点位（同 RobotSparkPlanner.CenterWorld，位于夹具正下方台面）：绕它放大，激发点位不动",
+        "anchor": [
+          809.5,
+          -459.7,
+          532.8
+        ]
+      }
     },
     {
       "comment": "激发台电极头组件（1218.FCStd fenxishebei-03-00 下悬在激发台台面上方的设备：35HSH6403-L1级 同步电机组件[35HS 电机 / CQ0020 / RF0026 / RZ0027 / LM312 / 61901ZZ 轴承 / 6199RS 同步带轮] + YUF-D13-L35 下电极件 SOLID009，合并包围盒 X754.2~821.4 / Y-459.9~-408.6 / Z563.9~736.1；2026-12-22 用 tools/robot-assets/remove_spark_head_from_frame.py 按包围盒从 spectrometer_frame 拆出 14192 个三角形，光谱仪其余几何逐字节保留 74581 → 60389 面）。STL 即场景坐标；颜色仍为浅灰（Brush.Robot.LightGray），仅用于碰撞模型：按悬空设备处理（逐格记底面高度），使其下方 Z533~647 的台面通道可通过——否则机器人持样无法到达激发点位。下方支架 Symmetry of fenxishebei-03-06 仍在 spectrometer_frame 内",
       "file": "scene/spark_head.stl",
-      "joint": null
+      "joint": null,
+      "display": {
+        "comment": "锚点 = 电极件 SOLID009 开口前缘轴线底端 (809.5,-442.2,563.9)：以其为不动点向上生长，保住下方 Z533~647 的持样通道（绕包围盒中心放大会垂到台面附近，视觉上堵住激发点）",
+        "anchor": [
+          809.5,
+          -442.2,
+          563.9
+        ]
+      }
     },
     {
       "comment": "zujian（光谱仪 fenxishebei-03-00 下的容器 zujian，放置清理激发态的结构装置，4 实体，3052 面，1.0mm/0.35° 细分）。2026-12-21 从 scene_static 拆出单独上色米色（Brush.Robot.Zujian #F5F5DC）。包围盒 (317.0,-350.0,0.0)-(502.0,-275.0,283.0)",
@@ -184,7 +257,15 @@
     {
       "comment": "法兰夹爪（1218.FCStd fenxishebei-01-00 末端执行器：fenxishebei-01-01 夹爪本体 + E-ELGPS40-100-T0-L5 电动夹爪 + 01-02-x 夹指 + 01-03-1；tools/robot-assets/export_gripper.py 导出，已换算到机器人自身坐标系，与 CAD 零位姿态一致）。挂 J6 随腕部运动。包围盒 (533.0,-28.5,866.6)-(742.5,28.5,911.6)，52290 面，0.25mm/0.25rad 细分。2026-12-21 按用户要求删除电动夹爪容器内 COMPOUND413 下的 COMPOUND408 / COMPOUND409 两个实体（原向 +Y 侧伸出到 148.0，共 15340 面；导出脚本 EXCLUDED_OBJECTS 排除后重导，夹指与工具中心点不变）",
       "file": "gripper.stl",
-      "joint": "J6"
+      "joint": "J6",
+      "display": {
+        "comment": "锚点 = 工具中心点 TCP（夹爪两指中点、指面前端，同 RobotKinematics.ToolCenterHome）。与 wrist_disk 同挂 J6 但不绕 J6 轴心缩放——否则 TCP 随放大偏离库位中心；TCP 为缩放不动点，抓取位仍精确对准库位中心",
+        "anchor": [
+          740.0,
+          0.0,
+          875.6
+        ]
+      }
     }
   ]
 }

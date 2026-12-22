@@ -13,6 +13,7 @@ namespace SpectroscopicAnalysis.Host.Views;
 /// 机器人三维视口（纯视觉控件，开发规范 3.3：code-behind 仅纯视觉行为）。
 /// 启动时异步加载 Assets/Robot 的 rig.json + STL 分件（tools/robot-assets 管线产物），
 /// 按关节链构建嵌套 ModelVisual3D（FK 由 WPF 变换层级自然组合）；订阅 VM 关节角逐帧应用旋转（姿态动画渲染）。
+/// 显示缩放（rig.json display：部件绕锚点放大 / 整体间距放大，见 RobotDisplayLayout）只加在分件与场景根上，不进入关节链、不改任何点位。
 /// </summary>
 public partial class Robot3DViewport
 {
@@ -92,9 +93,9 @@ public partial class Robot3DViewport
     /// <summary>携带中的样品模型（挂在 J6 内容组；null = 未携带）。</summary>
     private GeometryModel3D? _carriedModel;
 
-    /// <summary>货架库位分件（D55X8 子结构；code → 模型与容器视觉，可见性/材质按样品状态切换）。
+    /// <summary>货架库位分件（D55X8 子结构；code → 模型与容器视觉，可见性/材质按样品状态切换；Center = 库位中心，显示缩放与携带样品的不动点）。
     /// Visual3D 无 Visibility 属性：空位=从场景容器摘除，有样=挂回。</summary>
-    private readonly List<(string Code, GeometryModel3D Model, ModelVisual3D Visual)> _slotParts = new();
+    private readonly List<(string Code, GeometryModel3D Model, ModelVisual3D Visual, Point3D Center)> _slotParts = new();
 
     /// <summary>库位分件的挂载容器（LoadSlotPartsAsync 赋值；空位摘除/有样挂回操作目标）。</summary>
     private ModelVisual3D? _slotContainer;
@@ -105,8 +106,11 @@ public partial class Robot3DViewport
     /// <summary>机器人整体摆放位姿（rig.json basePlacement；来自 CAD 底座 COMPOUND404 全局 Placement）。</summary>
     private BasePlacement? _basePlacement;
 
-    /// <summary>解析 cad_rig.json（CAD 场景模式：枢轴为世界坐标父相对偏移；部件含 scene 静态与 Link 分件）。</summary>
-    private static (List<RigJoint> Joints, List<(string File, string? Joint)> Parts, BasePlacement? BasePlacement) LoadCadRig(string path)
+    /// <summary>显示缩放配置（rig.json display：部件绕锚点放大 + 整体间距放大；缺省 1.0/1.0 与加入前显示一致）。仅影响显示，不改任何点位。</summary>
+    private RobotDisplayOptions _display = RobotDisplayOptions.Default;
+
+    /// <summary>解析 cad_rig.json（CAD 场景模式：枢轴为世界坐标父相对偏移；部件含 scene 静态与 Link 分件；display 节点同 rig.json）。</summary>
+    private static (List<RigJoint> Joints, List<(string File, string? Joint)> Parts, BasePlacement? BasePlacement, RobotDisplayOptions Display) LoadCadRig(string path)
     {
         using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
         var joints = new List<RigJoint>();
@@ -127,7 +131,7 @@ public partial class Robot3DViewport
                     : null));
         }
 
-        return (joints, parts, null);
+        return (joints, parts, null, RobotDisplayOptions.Parse(doc.RootElement, WarnDisplayConfig));
     }
 
     /// <summary>异步加载 rig.json 与各分件 STL（I/O 与网格解析在后台线程；组合在 UI 线程）。返回是否加载成功。</summary>
@@ -139,12 +143,13 @@ public partial class Robot3DViewport
             // CAD 模式：scene/cad_rig.json 存在时加载 CAD 场景装配（scene_static + 机器人 Link 分件，
             // 关节枢轴为世界坐标父相对偏移），程序原始 STL 分件不加载；否则回退程序 rig.json 模型
             var cadRigPath = Path.Combine(assetsDir, "scene", "cad_rig.json");
-            var (joints, partFiles, basePlacement) = File.Exists(cadRigPath)
+            var (joints, partFiles, basePlacement, display) = File.Exists(cadRigPath)
                 ? await Task.Run(() => LoadCadRig(cadRigPath))
                 : await Task.Run(() => LoadRig(assetsDir));
             _basePlacement = basePlacement;
+            _display = display;
             File.AppendAllText(Path.Combine(Path.GetTempPath(), "robot3d_debug.log"),
-                $"{DateTime.Now:HH:mm:ss.fff} rig: joints={joints.Count} parts={partFiles.Count} base={basePlacement?.Pos.ToString() ?? "null"}\n");
+                $"{DateTime.Now:HH:mm:ss.fff} rig: joints={joints.Count} parts={partFiles.Count} base={basePlacement?.Pos.ToString() ?? "null"} display: partScale={display.PartScale} spacingScale={display.SpacingScale}\n");
             // STL 解析在后台线程（几何逐件冻结解除线程亲和）；材质为 UI 资源，须在 UI 线程组装
             var loadedGeometries = await Task.Run(() => LoadPartGeometries(assetsDir, partFiles));
             foreach (var (mesh, file, _) in loadedGeometries)
@@ -152,7 +157,7 @@ public partial class Robot3DViewport
                 File.AppendAllText(Path.Combine(Path.GetTempPath(), "robot3d_debug.log"),
                     $"{DateTime.Now:HH:mm:ss.fff} part {file}: tris={mesh.TriangleIndices.Count / 3} bounds={mesh.Bounds}\n");
             }
-            var loadedModels = BuildPartModels(loadedGeometries);
+            var loadedModels = BuildPartModels(loadedGeometries, display, joints);
 
             // ===== 构建嵌套关节链：J1 → J2 → … → J6（FK 由视觉树层级自然组合） =====
             JointNode? head = null;
@@ -254,6 +259,15 @@ public partial class Robot3DViewport
                 RobotRoot.Children.Add(robotRoot);
             }
 
+            // 整体间距缩放（rig.json display.spacingScale）：整个场景绕相机注视点等比放大——机器人、库位样品、设备同步放大，
+            // 各点位两两间距同比放大而相对关系不变，夹爪仍精确落在库位/工位上。注视点取相机视线上的目标点
+            // （Position + LookDirection，不另设魔数），画面中心保持不动；倍数为 1 时不挂变换
+            if (Viewport.Camera is PerspectiveCamera camera
+                && RobotDisplayTransforms.SpacingAbout(camera.Position + camera.LookDirection, display.SpacingScale) is { } spacing)
+            {
+                RobotRoot.Transform = spacing;
+            }
+
             LoadingHint.Visibility = Visibility.Collapsed;
             return true;
         }
@@ -335,11 +349,11 @@ public partial class Robot3DViewport
             return;
         }
 
-        // 后台线程：解析清单 + 逐件读取 STL（冻结几何解除线程亲和）
+        // 后台线程：解析清单 + 逐件读取 STL（冻结几何解除线程亲和）；center 为库位中心（slots.json），显示缩放的不动点
         var loaded = await Task.Run(() =>
         {
             using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(manifestPath));
-            var result = new List<(string Code, MeshGeometry3D Mesh)>();
+            var result = new List<(string Code, MeshGeometry3D Mesh, Point3D? Center)>();
             var missing = new List<string>();
             foreach (var slot in doc.RootElement.GetProperty("slots").EnumerateArray())
             {
@@ -358,7 +372,8 @@ public partial class Robot3DViewport
                     group.Children[0] is GeometryModel3D { Geometry: MeshGeometry3D mesh })
                 {
                     mesh.Freeze();
-                    result.Add((code, mesh));
+                    _ = TryReadPoint(slot, "center", out var center);
+                    result.Add((code, mesh, center));
                 }
                 else
                 {
@@ -375,13 +390,21 @@ public partial class Robot3DViewport
             return result;
         });
 
-        // UI 线程：组装分件模型（初始不挂载=隐藏；材质在首次 ApplySlotStates 时按状态赋予）
+        // UI 线程：组装分件模型（初始不挂载=隐藏；材质在首次 ApplySlotStates 时按状态赋予）。
+        // 库位样品绕库位中心显示缩放（rig.json display.partScale）：中心即抓取时的工具中心点，与绕 TCP 缩放的夹爪保持贴合；
+        // 清单缺 center 时取包围盒中心；倍数为 1 时不挂变换
         _slotContainer = container;
-        foreach (var (code, mesh) in loaded)
+        foreach (var (code, mesh, center) in loaded)
         {
+            var anchor = center ?? BoundsCenter(mesh.Bounds);
             var model = new GeometryModel3D { Geometry = mesh, Material = new DiffuseMaterial() };
+            if (RobotDisplayTransforms.ScaleAbout(anchor, _display.PartScale) is { } scale)
+            {
+                model.Transform = scale;
+            }
+
             var visual = new ModelVisual3D { Content = model };
-            _slotParts.Add((code, model, visual));
+            _slotParts.Add((code, model, visual, anchor));
         }
     }
 
@@ -397,7 +420,7 @@ public partial class Robot3DViewport
 
         _lastStates = states;
         var carried = (DataContext as RobotAnimationViewModel)?.CarriedSampleCode;
-        foreach (var (code, model, visual) in _slotParts)
+        foreach (var (code, model, visual, _) in _slotParts)
         {
             if (code != carried && states.TryGetValue(code, out var state))
             {
@@ -465,7 +488,9 @@ public partial class Robot3DViewport
             return;
         }
 
-        var mesh = _slotParts.FirstOrDefault(p => p.Code == code).Model.Geometry;
+        // FirstOrDefault 未命中时为 default 元组，Model 为 null → 同样视为无网格
+        var part = _slotParts.FirstOrDefault(p => p.Code == code);
+        var mesh = part.Model?.Geometry;
         if (mesh is null)
         {
             return;
@@ -482,17 +507,19 @@ public partial class Robot3DViewport
         {
             Geometry = mesh,
             Material = material,
-            Transform = new MatrixTransform3D(CarriedSampleOffset(graspAngles)),
+            Transform = new MatrixTransform3D(CarriedSampleOffset(graspAngles, part.Center)),
         };
         group.Children.Add(_carriedModel);
     }
 
     /// <summary>
-    /// 携带样品的偏移矩阵 = J6 内容坐标系到世界坐标系的变换（在夹住时的关节角下）的逆。
-    /// 库位网格为世界坐标；经此变换后挂进 J6 内容组，在夹住姿态下位置不变，随后的关节运动则由视觉树层级自然带出。
+    /// 携带样品的偏移矩阵 = 库位显示变换（绕库位中心 <paramref name="slotCenter"/> 缩放，与挂在货架上时完全相同）·
+    /// J6 内容坐标系到世界坐标系的变换（在夹住时的关节角下）的逆。
+    /// 库位网格为世界坐标；经此变换后挂进 J6 内容组，在夹住姿态下与库位中的显示逐点重合（显示缩放下亦然），
+    /// 随后的关节运动则由视觉树层级自然带出。
     /// 变换顺序与视觉树一致：J6 最先、J1 最后，再整体摆放（绕 Z 旋转 → 平移）。
     /// </summary>
-    private Matrix3D CarriedSampleOffset(double[] graspAngles)
+    private Matrix3D CarriedSampleOffset(double[] graspAngles, Point3D slotCenter)
     {
         var chain = Matrix3D.Identity;
         var i = graspAngles.Length - 1;
@@ -509,6 +536,15 @@ public partial class Robot3DViewport
         }
 
         chain.Invert();
+
+        // 显示缩放（rig.json display.partScale）：库位显示变换作用于世界坐标网格、在关节链变换之前，故前置到逆链上；
+        // 倍数为 1 时不前置，与加入本功能前完全一致
+        var scale = RobotDisplayTransforms.ScaleAbout(slotCenter, _display.PartScale);
+        if (scale is not null)
+        {
+            chain.Prepend(scale.Value);
+        }
+
         return chain;
     }
 
@@ -533,7 +569,7 @@ public partial class Robot3DViewport
     /// <summary>机器人整体摆放位姿（rig.json basePlacement；来自 CAD 底座 COMPOUND404 全局 Placement）。</summary>
     private sealed record BasePlacement(Point3D Pos, double RotZDeg);
 
-    private static (List<RigJoint> Joints, List<(string File, string? Joint)> Parts, BasePlacement? BasePlacement) LoadRig(string assetsDir)
+    private static (List<RigJoint> Joints, List<(string File, string? Joint)> Parts, BasePlacement? BasePlacement, RobotDisplayOptions Display) LoadRig(string assetsDir)
     {
         using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(assetsDir, "rig.json")));
         var joints = new List<RigJoint>();
@@ -563,8 +599,33 @@ public partial class Robot3DViewport
             basePlacement = new BasePlacement(pos, rotZ);
         }
 
-        return (joints, parts, basePlacement);
+        // 可选 display：显示缩放（部件绕锚点放大 + 整体间距放大），缺省 1.0/1.0
+        return (joints, parts, basePlacement, RobotDisplayOptions.Parse(doc.RootElement, WarnDisplayConfig));
     }
+
+    /// <summary>显示缩放配置告警（写入与模型加载同一调试日志）：参数写错只回退默认值，不阻断模型加载。</summary>
+    private static void WarnDisplayConfig(string message) =>
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "robot3d_debug.log"),
+            $"{DateTime.Now:HH:mm:ss.fff} display config: {message}\n");
+
+    /// <summary>读取 JSON 数组 [x, y, z] 为点（非三个数值返回 false）。</summary>
+    private static bool TryReadPoint(System.Text.Json.JsonElement owner, string name, out Point3D point)
+    {
+        point = default;
+        if (!owner.TryGetProperty(name, out var el) || el.ValueKind != System.Text.Json.JsonValueKind.Array || el.GetArrayLength() != 3
+            || el[0].ValueKind != System.Text.Json.JsonValueKind.Number || el[1].ValueKind != System.Text.Json.JsonValueKind.Number
+            || el[2].ValueKind != System.Text.Json.JsonValueKind.Number)
+        {
+            return false;
+        }
+
+        point = new Point3D(el[0].GetDouble(), el[1].GetDouble(), el[2].GetDouble());
+        return true;
+    }
+
+    /// <summary>包围盒中心（Rect3D 无 Center 属性）。</summary>
+    private static Point3D BoundsCenter(Rect3D bounds) =>
+        new(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
 
     private static Vector3D ToVector(System.Text.Json.JsonElement el) => new(
         el[0].GetDouble(), el[1].GetDouble(), el[2].GetDouble());
@@ -611,9 +672,10 @@ public partial class Robot3DViewport
         return result;
     }
 
-    /// <summary>UI 线程组装分件模型（材质取主题资源刷；文件名约定：base*→基座灰 / wrist*→腕部主色 / 其余→机身浅灰）。</summary>
+    /// <summary>UI 线程组装分件模型（材质取主题资源刷；文件名约定：base*→基座灰 / wrist*→腕部主色 / 其余→机身浅灰）。
+    /// 同时按 rig.json display 给分件挂显示缩放（绕自身锚点等比放大，锚点即该部件必须保持不动的点位；倍数为 1 不挂变换）。</summary>
     private List<(Model3D Model, string File, string? Joint)> BuildPartModels(
-        List<(MeshGeometry3D Mesh, string File, string? Joint)> geometries)
+        List<(MeshGeometry3D Mesh, string File, string? Joint)> geometries, RobotDisplayOptions display, List<RigJoint> joints)
     {
         var result = new List<(Model3D, string File, string? Joint)>();
         foreach (var (mesh, file, joint) in geometries)
@@ -632,10 +694,40 @@ public partial class Robot3DViewport
                 Geometry = mesh,
                 Material = body,
             };
+            if (RobotDisplayTransforms.ScaleAbout(DisplayAnchorOf(file, joint, mesh.Bounds, display, joints), display.ScaleOf(file)) is { } scale)
+            {
+                model.Transform = scale;
+            }
+
             result.Add((model, file, joint));
         }
 
         return result;
+    }
+
+    /// <summary>分件显示缩放的锚点（rig.json 分件 display.anchor 覆盖优先）：关节部件 = 所属关节轴心；机器人静态件（base_column）= J1 轴心；
+    /// 其余（无作业点的场景件）= 网格包围盒中心。带作业点的设备由 rig.json 显式写锚点，View 层不引用规划器。</summary>
+    private static Point3D DisplayAnchorOf(string file, string? joint, Rect3D bounds, RobotDisplayOptions display, List<RigJoint> joints)
+    {
+        if (display.AnchorOf(file) is { } anchor)
+        {
+            return anchor;
+        }
+
+        if (joint is not null)
+        {
+            var node = joints.Find(j => j.Id == joint);
+            if (node is not null)
+            {
+                return node.Pivot;
+            }
+        }
+        else if (!IsWorldScenePart(file) && joints.Count > 0)
+        {
+            return joints[0].Pivot;
+        }
+
+        return BoundsCenter(bounds);
     }
 
     /// <summary>分件材质刷（只取主题资源键，禁止硬编码——开发规范 UI 规则 7；后台线程取自 App 级字典）。
