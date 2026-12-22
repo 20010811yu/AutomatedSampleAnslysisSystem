@@ -192,7 +192,7 @@ public sealed class RobotKinematicsTests
         Assert.True(vm.IsMoving);
         var arrived = await WaitUntilAsync(() => !vm.IsMoving, TimeSpan.FromSeconds(90));
         Assert.True(arrived, $"取出未在时限内完成：{vm.CurrentActionText}");
-        Assert.Equal("已取出：A12（TS-AL9985）", vm.CurrentActionText);
+        Assert.Equal("已取出：A12（TS-AL9985），已回到待命位（货架A），等待指令", vm.CurrentActionText);
 
         // 携带状态：夹住时的关节角对应的工具点 = 库位中心；当前已抬升到库位上方之外
         Assert.Equal("A12", vm.CarriedSampleCode);
@@ -211,7 +211,7 @@ public sealed class RobotKinematicsTests
         Assert.True(await vm.GraspSlotAsync("A12", "TS-AL9985"));
         arrived = await WaitUntilAsync(() => !vm.IsMoving, TimeSpan.FromSeconds(90));
         Assert.True(arrived, $"放回未在时限内完成：{vm.CurrentActionText}");
-        Assert.Equal("已放回：A12（TS-AL9985）", vm.CurrentActionText);
+        Assert.Equal("已放回：A12（TS-AL9985），已回到待命位（货架A），等待指令", vm.CurrentActionText);
         Assert.Null(vm.CarriedSampleCode);
         Assert.Null(vm.CarriedSampleAngles);
         vm.StopMotionCommand.Execute(null);
@@ -229,7 +229,7 @@ public sealed class RobotKinematicsTests
 
         await vm.ManualFeedCommand.ExecuteAsync(null);
         Assert.True(vm.IsMoving, $"手动进料未启动：{vm.CurrentActionText}");
-        Assert.Equal("已取出：M01（生产样）", await WaitAndGetTextAsync(vm));
+        Assert.Equal("已取出：M01（生产样），已回到待命位（进料带），等待指令", await WaitAndGetTextAsync(vm));
         Assert.Equal(RobotAnimationViewModel.ManualFeedCode, vm.CarriedSampleCode);
         var graspTcp = scene.Placement!.ToWorld(RobotKinematics.Forward(vm.CarriedSampleAngles!).Position);
         Assert.Equal(slot.X, graspTcp.X, 3);
@@ -239,7 +239,7 @@ public sealed class RobotKinematicsTests
         // 再点：放回手动进料位
         await vm.ManualFeedCommand.ExecuteAsync(null);
         Assert.True(vm.IsMoving, $"放回未启动：{vm.CurrentActionText}");
-        Assert.Equal("已放回：M01（生产样）", await WaitAndGetTextAsync(vm));
+        Assert.Equal("已放回：M01（生产样），已回到待命位（进料带），等待指令", await WaitAndGetTextAsync(vm));
         Assert.Null(vm.CarriedSampleCode);
         vm.StopMotionCommand.Execute(null);
     }
@@ -259,7 +259,7 @@ public sealed class RobotKinematicsTests
         var command = code == RobotAnimationViewModel.FeedACode ? vm.FeedACommand : vm.FeedBCommand;
         await command.ExecuteAsync(null);
         Assert.True(vm.IsMoving, $"{name} 未启动：{vm.CurrentActionText}");
-        Assert.Equal($"已取出：{code}（{name}）", await WaitAndGetTextAsync(vm));
+        Assert.Equal($"已取出：{code}（{name}），已回到待命位（进料带），等待指令", await WaitAndGetTextAsync(vm));
         Assert.Equal(code, vm.CarriedSampleCode);
         var graspTcp = scene.Placement!.ToWorld(RobotKinematics.Forward(vm.CarriedSampleAngles!).Position);
         Assert.Equal(slot.X, graspTcp.X, 3);
@@ -269,7 +269,7 @@ public sealed class RobotKinematicsTests
         // 再点：放回原位
         await command.ExecuteAsync(null);
         Assert.True(vm.IsMoving, $"放回未启动：{vm.CurrentActionText}");
-        Assert.Equal($"已放回：{code}（{name}）", await WaitAndGetTextAsync(vm));
+        Assert.Equal($"已放回：{code}（{name}），已回到待命位（进料带），等待指令", await WaitAndGetTextAsync(vm));
         Assert.Null(vm.CarriedSampleCode);
         vm.StopMotionCommand.Execute(null);
     }

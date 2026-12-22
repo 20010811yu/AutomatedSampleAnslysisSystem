@@ -67,8 +67,8 @@ public sealed class RobotVisionPlannerTests
         // 相机工作距离：镜头最低点到样品上表面
         Assert.Equal(153.3, RobotVisionPlanner.LensBottomZ - RobotVisionPlanner.CaptureSurfaceZ, 3);
 
-        // 退离段：沿工具轴反方向水平退离
-        var retreatWorld = placement.ToWorld(RobotKinematics.Forward(steps[^1].Angles).Position);
+        // 退离段（之后是回到待命位）：沿工具轴反方向水平退离
+        var retreatWorld = placement.ToWorld(RobotKinematics.Forward(steps.Last(s => s.Name.Contains("退离", StringComparison.Ordinal)).Angles).Position);
         Assert.Equal(RobotVisionPlanner.RetreatMillimeters, (retreatWorld - captureWorld).Length, 3);
         Assert.Equal(captureWorld.Z, retreatWorld.Z, 3);
     }
@@ -131,7 +131,7 @@ public sealed class RobotVisionPlannerTests
         await vm.VisionCaptureCommand.ExecuteAsync(null);
         Assert.True(vm.IsMoving, $"视觉拍照未启动：{vm.CurrentActionText}");
         Assert.True(await WaitUntilAsync(() => !vm.IsMoving, TimeSpan.FromSeconds(90)), $"视觉拍照未完成：{vm.CurrentActionText}");
-        Assert.Equal("视觉拍照完成：已退离视觉点位，样品仍在夹爪中", vm.CurrentActionText);
+        Assert.Equal("视觉拍照完成：已退离视觉点位，样品仍在夹爪中，已回到待命位（相机），等待指令", vm.CurrentActionText);
 
         // 拍照停留段的工具点 = 方孔中心正下方，上表面 = 拍摄面
         Assert.Equal(RobotAnimationViewModel.FeedACode, vm.CarriedSampleCode);

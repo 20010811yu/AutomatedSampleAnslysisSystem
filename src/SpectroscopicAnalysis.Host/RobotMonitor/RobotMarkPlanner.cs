@@ -45,10 +45,19 @@ public static class RobotMarkPlanner
     /// 规划打标序列（持样 → 水平夹持进场到 scanner+lens 正下方并对中 → 打标停留 → 沿工具轴退离）；
     /// <paramref name="sampleThickness"/>：所持样品竖直方向的厚度（mm），工具点（样品中心）= 打标面 − 厚度/2。
     /// 无可达姿态或全程无碰撞路径不可达时返回 null。各段均不做样品处置（样品始终保持被夹持）。
+    /// 序列首尾均为激光打标组待命位（到待命位 → … → 打标后退离 → 回到待命位）。
     /// </summary>
     public static GraspSequence? Plan(RobotBasePlacement placement, IReadOnlyList<double>? current, CollisionContext? context,
         double sampleThickness = SampleThickness)
     {
+        var standby = RobotStandby.Of(RobotStandbyGroup.Mark, placement);
+        var ready = standby.Pose(current, placement, context, carrying: true);
+        var head = ready is null ? null : standby.Path(current, ready, placement, context, carrying: true);
+        if (ready is null || head is null)
+        {
+            return null;
+        }
+
         foreach (var orientation in Orientations(placement))
         {
             var tcp = HoverTcp(placement, sampleThickness);
@@ -61,23 +70,26 @@ public static class RobotMarkPlanner
                         continue;
                     }
 
-                    var transit = FindPath(current, approach, placement, context);
-                    if (transit is null)
+                    var transit = FindPath(ready, approach, placement, context);
+                    var back = transit is null ? null : standby.Path(retreat, ready, placement, context, carrying: true);
+                    if (transit is null || back is null)
                     {
                         continue;
                     }
 
-                    return Build(transit, approach, retreat, placement);
+                    return Build(head, standby, transit, back, approach, retreat, placement);
             }
         }
 
         return null;
     }
 
-    /// <summary>组装运动段：进场途经点 → 打标停留段 → 沿工具轴退离（末段带完成文案）。</summary>
-    private static GraspSequence Build(IReadOnlyList<double[]> transit, double[] hover, double[] retreat, RobotBasePlacement placement)
+    /// <summary>组装运动段：到待命位 → 进场途经点 → 打标停留段 → 沿工具轴退离 → 回到待命位（末段带完成文案）。</summary>
+    private static GraspSequence Build(IReadOnlyList<double[]> head, RobotStandby standby, IReadOnlyList<double[]> transit,
+        IReadOnlyList<double[]> back, double[] hover, double[] retreat, RobotBasePlacement placement)
     {
         var steps = new List<GraspStep>();
+        RobotGraspPlanner.AddStandby(steps, head, standby, action: "激光打标");
         foreach (var q in transit)
         {
             steps.Add(new GraspStep(q, "激光打标 进场", null, SampleAction.None));
@@ -89,7 +101,8 @@ public static class RobotMarkPlanner
             steps.Add(new GraspStep(hover, "激光打标 打标中（等待打标信号）", null, SampleAction.None));
         }
 
-        steps.Add(new GraspStep(retreat, $"激光打标 退离 {RetreatMillimeters:0}mm", "打标完成：已退离打标位，样品仍在夹爪中", SampleAction.None));
+        steps.Add(new GraspStep(retreat, $"激光打标 退离 {RetreatMillimeters:0}mm", null, SampleAction.None));
+        RobotGraspPlanner.AddStandby(steps, back, standby, "打标完成：已退离打标位，样品仍在夹爪中");
         var toolDirection = Mat3.Rz(placement.RotZDeg) * (RobotKinematics.Forward(hover).Orientation * new Vec3(1, 0, 0));
         return new GraspSequence(steps, toolDirection);
     }
@@ -141,7 +154,7 @@ public static class RobotMarkPlanner
     /// <summary>
     /// 进场路径（返回含终点在内的途经姿态；同测厚动作 <see cref="RobotThicknessPlanner"/> 的进场规则）：
     /// ① 直达（关节插值全程无碰撞，持样）；
-    /// ② 否则先到目标正上方/正下方的高位过渡点，再沿竖直直线细分为一串途经点到达目标（直去高位碰撞时，先收臂到目标方位上的待命位再去高位）；
+    /// ② 否则先到目标正上方/正下方的高位过渡点，再沿竖直直线细分为一串途经点到达目标（起点已是待命位，直去高位碰撞即不可行）；
     /// 每一段都做碰撞检测。都不可行返回 null。
     /// </summary>
     private static IReadOnlyList<double[]>? FindPath(IReadOnlyList<double>? current, double[] target,
@@ -186,15 +199,7 @@ public static class RobotMarkPlanner
         lead.Insert(0, high);
         if (RobotCollision.PathCollides(from, high, placement, context, carrying: true))
         {
-            // 待命位：在目标方位上把臂收回（工具点靠近 J1 竖轴、保持高位），两个高位姿态之间的关节插值远离设备
-            var toward = new Vec3(pose.Position.X, pose.Position.Y, 0).Normalized();
-            var ready = RobotKinematics.Inverse(toward * RobotGraspPlanner.ReadyRadius + Up * RobotGraspPlanner.ReadyHeight, pose.Orientation, from);
-            if (ready is null || RobotCollision.PathCollides(from, ready, placement, context, carrying: true))
-            {
-                return null;
-            }
-
-            lead.Insert(0, ready);
+            return null;
         }
 
         // 逐段复核

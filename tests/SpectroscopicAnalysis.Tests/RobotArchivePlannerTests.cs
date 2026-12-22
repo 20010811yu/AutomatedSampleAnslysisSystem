@@ -138,7 +138,7 @@ public sealed class RobotArchivePlannerTests
 
         Assert.True(await vm.ArchiveAsync(number), $"归档盒{number} 未启动：{vm.CurrentActionText}");
         Assert.True(await WaitUntilAsync(() => !vm.IsMoving, TimeSpan.FromSeconds(90)), $"归档盒{number} 未完成：{vm.CurrentActionText}");
-        Assert.Equal($"归档完成：已离开归档盒{number}，样品仍在夹爪中", vm.CurrentActionText);
+        Assert.Equal($"归档完成：已离开归档盒{number}，样品仍在夹爪中，已回到待命位（归档），等待指令", vm.CurrentActionText);
         Assert.Equal(RobotAnimationViewModel.ManualFeedCode, vm.CarriedSampleCode);
         vm.StopMotionCommand.Execute(null);
     }
@@ -176,7 +176,7 @@ public sealed class RobotArchivePlannerTests
             vm.SelectedArchiveBox = option;
             await vm.ArchiveCommand.ExecuteAsync(null);
             Assert.True(vm.IsMoving, $"{option} 未启动：{vm.CurrentActionText}");
-            Assert.Contains($"{option} ", vm.CurrentActionText);
+            Assert.Contains($"{option}：", vm.CurrentActionText);
             vm.StopMotionCommand.Execute(null);
             Assert.Equal(RobotAnimationViewModel.ManualFeedCode, vm.CarriedSampleCode);
         }
@@ -185,7 +185,7 @@ public sealed class RobotArchivePlannerTests
         vm.SelectedArchiveBox = "归档盒6";
         Assert.True(await vm.ArchiveAsync(6), $"归档盒6 未启动：{vm.CurrentActionText}");
         Assert.True(await WaitUntilAsync(() => !vm.IsMoving, TimeSpan.FromSeconds(90)), $"归档盒6 未完成：{vm.CurrentActionText}");
-        Assert.Equal("归档完成：已离开归档盒6，样品仍在夹爪中", vm.CurrentActionText);
+        Assert.Equal("归档完成：已离开归档盒6，样品仍在夹爪中，已回到待命位（归档），等待指令", vm.CurrentActionText);
         vm.StopMotionCommand.Execute(null);
     }
 

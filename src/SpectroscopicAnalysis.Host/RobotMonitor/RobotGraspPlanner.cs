@@ -54,11 +54,6 @@ public static class RobotGraspPlanner
     /// <summary>目标贴近基座时，下降点相对目标沿进给反方向或两侧平移的距离候选（mm，自小到大）</summary>
     public static readonly double[] LeadInDistances = [150.0, 300.0, 450.0];
 
-    /// <summary>待命位的工具点高度（mm，世界坐标）与到 J1 竖轴的水平距离（mm）。</summary>
-    public const double ReadyHeight = 850.0;
-
-    public const double ReadyRadius = 350.0;
-
     /// <summary>一组抓取姿态：预抓取/抓取位关节角（度）与所选进给方向（世界坐标）。</summary>
     public sealed record GraspPlan(double[] PreGrasp, double[] Grasp, Vec3 ApproachWorld);
 
@@ -131,29 +126,41 @@ public static class RobotGraspPlanner
 
     /// <summary>
     /// <summary>
-    /// 规划取出序列（夹住 → 抽出 → 抬升，样品随夹爪运动）；无碰撞序列不可达时返回 null。
+    /// 规划取出序列（到待命位 → 进场 → 夹住 → 抽出 → 抬升 → 回到待命位，样品随夹爪运动）；无碰撞序列不可达时返回 null。
     /// 推进/抽出/抬升均为工具点沿空间直线的运动（细分途经点），避免关节插值的下坠扫到上下层样品。
+    /// <paramref name="slots"/>：全部库位中心（货架待命位的方位取整个货架的中心），缺省取 <see cref="RobotSceneAssets.Current"/>。
     /// </summary>
     public static GraspSequence? PlanPick(Vec3 slotWorld, string positionCode, string label, RobotBasePlacement placement,
-        IReadOnlyList<double>? current, CollisionContext? context)
+        IReadOnlyList<double>? current, CollisionContext? context, IReadOnlyDictionary<string, Vec3>? slots = null)
     {
+        var standby = RobotStandby.Of(RobotStandby.ForSlot(positionCode), placement, slots);
+        var ready = standby.Pose(current, placement, context, carrying: false);
+        var head = ready is null ? null : standby.Path(current, ready, placement, context, carrying: false);
+        if (ready is null || head is null)
+        {
+            return null;
+        }
+
         foreach (var core in Cores(slotWorld, positionCode, placement, current, context, pushCarrying: false))
         {
             foreach (var liftHeight in LiftHeights)
             {
                 var liftTcp = LiftTcp(slotWorld, core, liftHeight);
                 var lift = Line(core.Pull[^1], liftTcp, core.Orientation, placement, context, carrying: true);
-                var transit = lift is null ? null : FindTransit(current, core.Pre, placement, context, carrying: false);
-                if (lift is null || transit is null)
+                var transit = lift is null ? null : FindTransit(ready, core.Pre, placement, context, carrying: false);
+                var back = lift is null || transit is null ? null : standby.Path(lift[^1], ready, placement, context, carrying: true);
+                if (lift is null || transit is null || back is null)
                 {
                     continue;
                 }
 
                 var steps = new List<GraspStep>();
+                AddStandby(steps, head, standby, action: $"取出 {label}");
                 AddTransit(steps, transit, $"抓取 {label} 进场");
                 AddLine(steps, core.Push, $"抓取 {label} 推进", $"抓取 {label} 抓取位", null, SampleAction.Attach);
                 AddLine(steps, core.Pull, $"取出 {label}", $"取出 {label}", null, SampleAction.None);
-                AddLine(steps, lift, $"取出 {label} 抬升", $"取出 {label} 抬升", $"已取出：{label}", SampleAction.None);
+                AddLine(steps, lift, $"取出 {label} 抬升", $"取出 {label} 抬升", null, SampleAction.None);
+                AddStandby(steps, back, standby, $"已取出：{label}");
                 return new GraspSequence(steps, core.Approach);
             }
         }
@@ -161,23 +168,33 @@ public static class RobotGraspPlanner
         return null;
     }
 
-    /// <summary>规划放回序列（持样 → 抬升位 → 预放置位 → 推入 → 松开 → 退出）；无碰撞序列不可达时返回 null。</summary>
+    /// <summary>规划放回序列（持样到待命位 → 抬升位 → 预放置位 → 推入 → 松开 → 退出 → 抬升 → 回到待命位）；无碰撞序列不可达时返回 null。</summary>
     public static GraspSequence? PlanReturn(Vec3 slotWorld, string positionCode, string label, RobotBasePlacement placement,
-        IReadOnlyList<double>? current, CollisionContext? context)
+        IReadOnlyList<double>? current, CollisionContext? context, IReadOnlyDictionary<string, Vec3>? slots = null)
     {
+        var standby = RobotStandby.Of(RobotStandby.ForSlot(positionCode), placement, slots);
+        var ready = standby.Pose(current, placement, context, carrying: true);
+        var head = ready is null ? null : standby.Path(current, ready, placement, context, carrying: true);
+        if (ready is null || head is null)
+        {
+            return null;
+        }
+
         foreach (var core in Cores(slotWorld, positionCode, placement, current, context, pushCarrying: true))
         {
             foreach (var liftHeight in LiftHeights)
             {
                 // 自预放置位出发求抬升直线，放回时逆向经过（同一组途经点）
                 var up = Line(core.Pre, LiftTcp(slotWorld, core, liftHeight), core.Orientation, placement, context, carrying: true);
-                var transit = up is null ? null : FindTransit(current, up[^1], placement, context, carrying: true);
-                if (up is null || transit is null)
+                var transit = up is null ? null : FindTransit(ready, up[^1], placement, context, carrying: true);
+                // 放回后空爪沿取出时的抬升直线升回抬升位（低位直接回待命位会扫到货架结构），再回待命位
+                var back = up is null || transit is null ? null : standby.Path(up[^1], ready, placement, context, carrying: false);
+                if (up is null || transit is null || back is null)
                 {
                     continue;
                 }
 
-                return BuildReturn(label, transit, up, core);
+                return BuildReturn(label, head, transit, up, core, standby, back);
             }
         }
 
@@ -227,19 +244,39 @@ public static class RobotGraspPlanner
         steps.Add(new GraspStep(line[^1], lastName, arrival, action));
     }
 
-    /// <summary>组装放回序列步骤：进场 → 沿抬升直线逆向下降 → 推入 → 松开 → 退出。</summary>
-    private static GraspSequence BuildReturn(string label, IReadOnlyList<double[]> transit, List<double[]> up, GraspCore core)
+    /// <summary>组装放回序列步骤：到待命位 → 进场 → 沿抬升直线逆向下降 → 推入 → 松开 → 退出 → 沿抬升直线升回抬升位 → 回到待命位。</summary>
+    private static GraspSequence BuildReturn(string label, IReadOnlyList<double[]> head, IReadOnlyList<double[]> transit, List<double[]> up,
+        GraspCore core, RobotStandby standby, IReadOnlyList<double[]> back)
     {
         var steps = new List<GraspStep>();
+        AddStandby(steps, head, standby, action: $"放回 {label}");
         AddTransit(steps, transit, $"放回 {label} 进场");
         for (var i = up.Count - 1; i >= 0; i--)
         {
             steps.Add(new GraspStep(up[i], $"放回 {label} 下降", null, SampleAction.None));
         }
 
+        // 抬升直线不含起点：补上末位（预放置位），推入自此开始——否则首段推入自预放置位上方斜向落入，未经碰撞检查
+        steps.Add(new GraspStep(core.Pre, $"放回 {label} 下降", null, SampleAction.None));
+
         AddLine(steps, core.Push, $"放回 {label} 推入", $"放回 {label} 放置位", null, SampleAction.Detach);
-        AddLine(steps, core.Pull, $"放回 {label} 退出", $"放回 {label} 退出", $"已放回：{label}", SampleAction.None);
+        AddLine(steps, core.Pull, $"放回 {label} 退出", $"放回 {label} 退出", null, SampleAction.None);
+        AddLine(steps, up, $"放回 {label} 抬升", $"放回 {label} 抬升", null, SampleAction.None);
+        AddStandby(steps, back, standby, $"已放回：{label}");
         return new GraspSequence(steps, core.Approach);
+    }
+
+    /// <summary>待命位路径记为运动段：段名为「待命位（组名）」，序列首段带动作名（「&lt;动作&gt;：待命位（组名）」，点击后即时可见要去哪个点位）；
+    /// 末位在 <paramref name="prefix"/> 非空时带到达文案「&lt;前置&gt;，已回到待命位（组名），等待指令」。</summary>
+    internal static void AddStandby(List<GraspStep> steps, IReadOnlyList<double[]> path, RobotStandby standby, string? prefix = null, string? action = null)
+    {
+        var name = action is null ? $"待命位（{standby.Name}）" : $"{action}：待命位（{standby.Name}）";
+        for (var i = 0; i + 1 < path.Count; i++)
+        {
+            steps.Add(new GraspStep(path[i], name, null, SampleAction.None));
+        }
+
+        steps.Add(new GraspStep(path[^1], name, prefix is null ? null : $"{prefix}，已回到待命位（{standby.Name}），等待指令", SampleAction.None));
     }
 
     /// <summary>进场途经点（末位即预抓取/抬升位）记为无名到达文案的进场段。</summary>
@@ -255,7 +292,7 @@ public static class RobotGraspPlanner
     /// 工具点自 <paramref name="from"/> 位姿沿空间直线到 <paramref name="toTcp"/>（姿态不变）的途经姿态（不含起点、含终点）；
     /// 途经点按 <see cref="CartesianStep"/> 细分、逐点求逆解（以上一点为参考保持同一解支），每段做碰撞检测，任一段碰撞或不可达返回 null。
     /// </summary>
-    private static List<double[]>? Line(double[] from, Vec3 toTcp, Mat3 orientation, RobotBasePlacement placement,
+    internal static List<double[]>? Line(double[] from, Vec3 toTcp, Mat3 orientation, RobotBasePlacement placement,
         CollisionContext? context, bool carrying)
     {
         var fromTcp = RobotKinematics.Forward(from).Position;
@@ -282,7 +319,7 @@ public static class RobotGraspPlanner
     /// 进场路径（返回含终点在内的途经姿态，最后一个元素即 <paramref name="target"/>）。
     /// 关节空间的直线插值并不对应空间直线（两姿态间插值时工具点会向外甩动、下坠），所以进场不能只在关节空间试几个点：
     /// ① 直达（关节插值全程无碰撞）；
-    /// ② 否则到目标正上方的 <see cref="TransitHeight"/> 高位（直接过去会碰撞时，先收臂到目标方位上的待命位再去高位），
+    /// ② 否则到目标正上方的 <see cref="TransitHeight"/> 高位（进场起点为待命位：靠近 J1 竖轴的高位收臂点），
     ///    再沿竖直直线细分为一串途经点下降到目标——每一段都做碰撞检测；
     /// ③ 目标贴近机器人基座时（腕心离 J1 竖轴过近，竖直下降会经过臂无法折叠到的区域），改为在水平偏离目标
     ///    <see cref="LeadInDistances"/> 的位置下降，再沿水平直线进入目标；
@@ -422,19 +459,11 @@ public static class RobotGraspPlanner
         }
 
         lead.Insert(0, high);
+
+        // 起点已是本组待命位，直去高位碰撞即不可行
         if (RobotCollision.PathCollides(from, high, placement, context, carrying))
         {
-            // 待命位：在目标方位上把臂收回（工具点靠近 J1 竖轴、保持高位），两个高位姿态之间的关节插值远离货架与设备
-            var toward = new Vec3(anchorTcp.X, anchorTcp.Y, 0).Normalized();
-            var ready = RobotKinematics.Inverse(toward * ReadyRadius + Up * ReadyHeight, leadPose.Orientation, from);
-            if (ready is null
-                || RobotCollision.PathCollides(from, ready, placement, context, carrying)
-                || RobotCollision.PathCollides(ready, high, placement, context, carrying))
-            {
-                return null;
-            }
-
-            lead.Insert(0, ready);
+            return null;
         }
 
         // 逐段复核（含水平进入目标的各段）
@@ -475,9 +504,9 @@ public static class RobotGraspPlanner
         return travel;
     }
 
-    private static Mat3 ToolOrientationFor(Vec3 approach, RobotBasePlacement placement) =>
+    internal static Mat3 ToolOrientationFor(Vec3 approach, RobotBasePlacement placement) =>
         // 工具坐标系：X=进给方向，Z=竖直向上，Y=Z×X（右手系）
-        placement.ToRobotFrame(Mat3.FromColumns(approach, Vec3.Cross(Up, approach), Up));
+        placement.ToRobotFrame(RobotStandby.ToolOrientation(approach));
 
     private static Vec3 GraspTcp(Vec3 slotWorld, RobotBasePlacement placement) => placement.ToRobotFrame(slotWorld);
 

@@ -53,10 +53,19 @@ public static class RobotVisionPlanner
     /// 规划视觉拍照序列（持样 → 水平夹持经引入点到方孔中心正下方并对中 → 拍照停留 → 沿工具轴退离）；
     /// <paramref name="sampleThickness"/>：所持样品竖直方向的厚度（mm），工具点（样品中心）= 拍摄面 − 厚度/2。
     /// 无可达姿态或全程无碰撞路径不可达时返回 null。各段均不做样品处置（样品始终保持被夹持）。
+    /// 序列首尾均为相机组待命位（到待命位 → … → 拍照后退离 → 回到待命位）。
     /// </summary>
     public static GraspSequence? Plan(RobotBasePlacement placement, IReadOnlyList<double>? current, CollisionContext? context,
         double sampleThickness = SampleThickness)
     {
+        var standby = RobotStandby.Of(RobotStandbyGroup.Camera, placement);
+        var ready = standby.Pose(current, placement, context, carrying: true);
+        var head = ready is null ? null : standby.Path(current, ready, placement, context, carrying: true);
+        if (ready is null || head is null)
+        {
+            return null;
+        }
+
         foreach (var orientation in Orientations(placement))
         {
             var tcp = CaptureTcp(placement, sampleThickness);
@@ -69,13 +78,14 @@ public static class RobotVisionPlanner
                     continue;
                 }
 
-                var transit = FindPath(current, capture, orientation, placement, context);
-                if (transit is null)
+                var transit = FindPath(ready, capture, orientation, placement, context);
+                var back = transit is null ? null : standby.Path(retreat, ready, placement, context, carrying: true);
+                if (transit is null || back is null)
                 {
                     continue;
                 }
 
-                return Build(transit, retreat, placement);
+                return Build(head, standby, transit, back, retreat, placement);
             }
         }
 
@@ -87,10 +97,12 @@ public static class RobotVisionPlanner
         Math.Abs(sampleCenterWorld.X - CenterWorld.X) <= FrameSizeMillimeters / 2
         && Math.Abs(sampleCenterWorld.Y - CenterWorld.Y) <= FrameSizeMillimeters / 2;
 
-    /// <summary>组装运动段：进场途经点（末位即拍照位）→ 拍照停留段 → 沿工具轴退离（末段带完成文案）。</summary>
-    private static GraspSequence Build(IReadOnlyList<double[]> transit, double[] retreat, RobotBasePlacement placement)
+    /// <summary>组装运动段：到待命位 → 进场途经点（末位即拍照位）→ 拍照停留段 → 沿工具轴退离 → 回到待命位（末段带完成文案）。</summary>
+    private static GraspSequence Build(IReadOnlyList<double[]> head, RobotStandby standby, IReadOnlyList<double[]> transit,
+        IReadOnlyList<double[]> back, double[] retreat, RobotBasePlacement placement)
     {
         var steps = new List<GraspStep>();
+        RobotGraspPlanner.AddStandby(steps, head, standby, action: "视觉拍照");
         foreach (var q in transit)
         {
             steps.Add(new GraspStep(q, "视觉拍照 进场", null, SampleAction.None));
@@ -103,7 +115,8 @@ public static class RobotVisionPlanner
             steps.Add(new GraspStep(capture, "视觉拍照 拍照中（等待触发信号）", null, SampleAction.None));
         }
 
-        steps.Add(new GraspStep(retreat, $"视觉拍照 退离 {RetreatMillimeters:0}mm", "视觉拍照完成：已退离视觉点位，样品仍在夹爪中", SampleAction.None));
+        steps.Add(new GraspStep(retreat, $"视觉拍照 退离 {RetreatMillimeters:0}mm", null, SampleAction.None));
+        RobotGraspPlanner.AddStandby(steps, back, standby, "视觉拍照完成：已退离视觉点位，样品仍在夹爪中");
         var toolDirection = Mat3.Rz(placement.RotZDeg) * (RobotKinematics.Forward(capture).Orientation * new Vec3(1, 0, 0));
         return new GraspSequence(steps, toolDirection);
     }
@@ -153,9 +166,8 @@ public static class RobotVisionPlanner
     }
 
     /// <summary>
-    /// 进场路径（返回含终点在内的途经姿态）：自拍照位沿工具轴反方向的引入点水平直线进入（逐点逆解、每段碰撞检测）；
-    /// 当前姿态到引入点：① 直达（关节插值全程无碰撞，持样）；② 否则先到引入点正上方的高位过渡点，再沿竖直直线细分下降
-    /// （直去高位碰撞时，先收臂到引入点方位上的待命位再去高位）。都不可行返回 null。
+    /// 进场路径（返回含终点在内的途经姿态）：待命位到引入点，再自引入点沿工具轴反方向水平直线进入（逐点逆解、每段碰撞检测）；
+    /// 待命位到引入点：① 直达（关节插值全程无碰撞，持样）；② 否则先到引入点正上方的高位过渡点，再沿竖直直线细分下降。都不可行返回 null。
     /// </summary>
     private static IReadOnlyList<double[]>? FindPath(IReadOnlyList<double>? current, double[] target, Mat3 orientation,
         RobotBasePlacement placement, CollisionContext? context)
@@ -190,7 +202,7 @@ public static class RobotVisionPlanner
     }
 
     /// <summary>当前姿态到 <paramref name="target"/> 的路径（含终点；同激光打标 <see cref="RobotMarkPlanner"/> 的进场规则）：
-    /// 直达，或经目标正上方的 <see cref="TransitHeight"/> 高位竖直下降。不可行返回 null。</summary>
+    /// 直达，或经目标正上方的 <see cref="TransitHeight"/> 高位竖直下降（起点已是待命位，直去高位碰撞即不可行）。不可行返回 null。</summary>
     private static IReadOnlyList<double[]>? FindPath(IReadOnlyList<double>? current, double[] target,
         RobotBasePlacement placement, CollisionContext? context, bool carrying)
     {
@@ -228,16 +240,7 @@ public static class RobotVisionPlanner
         lead.Insert(0, high);
         if (RobotCollision.PathCollides(from, high, placement, context, carrying))
         {
-            // 待命位：在目标方位上把臂收回（工具点靠近 J1 竖轴、保持高位），两个高位姿态之间的关节插值远离设备
-            var toward = new Vec3(pose.Position.X, pose.Position.Y, 0).Normalized();
-            var ready = RobotKinematics.Inverse(toward * RobotGraspPlanner.ReadyRadius + Up * RobotGraspPlanner.ReadyHeight, pose.Orientation, from);
-            if (ready is null || RobotCollision.PathCollides(from, ready, placement, context, carrying)
-                || RobotCollision.PathCollides(ready, high, placement, context, carrying))
-            {
-                return null;
-            }
-
-            lead.Insert(0, ready);
+            return null;
         }
 
         // 逐段复核

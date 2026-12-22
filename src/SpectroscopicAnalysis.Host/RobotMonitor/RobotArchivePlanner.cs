@@ -79,11 +79,19 @@ public static class RobotArchivePlanner
     public static Vec3 ToolCenterWorld(ArchiveBox box) => new(box.PointX, box.PointY, PlatformSurfaceZ + HoverHeight);
 
     /// <summary>
-    /// 规划归档放置序列（持样 → 悬停点 → 竖直下放到归档点位 → 归档停留 → 竖直提升退离）；
+    /// 规划归档放置序列（持样到待命位 → 悬停点 → 竖直下放到归档点位 → 归档停留 → 竖直提升退离 → 回到待命位）；
     /// 无可达姿态或全程无碰撞路径不可达时返回 null。各段均不做样品处置（样品始终保持被夹持）。
     /// </summary>
     public static GraspSequence? Plan(ArchiveBox box, RobotBasePlacement placement, IReadOnlyList<double>? current, CollisionContext? context)
     {
+        var standby = RobotStandby.Of(RobotStandbyGroup.Archive, placement);
+        var ready = standby.Pose(current, placement, context, carrying: true);
+        var head = ready is null ? null : standby.Path(current, ready, placement, context, carrying: true);
+        if (ready is null || head is null)
+        {
+            return null;
+        }
+
         var tcp = placement.ToRobotFrame(ToolCenterWorld(box));
         foreach (var orientation in Orientations(box, placement))
         {
@@ -95,10 +103,12 @@ public static class RobotArchivePlanner
                     continue;
                 }
 
-                // 该候选姿态进场不可行时继续试下一候选 / 下一姿态
-                if (FindPath(current, hover, placement, context) is { } transit)
+                // 该候选姿态进场或回待命位不可行时继续试下一候选 / 下一姿态
+                var transit = FindPath(ready, hover, placement, context);
+                var back = transit is null ? null : standby.Path(hover, ready, placement, context, carrying: true);
+                if (transit is not null && back is not null)
                 {
-                    return Build(box, transit, down, orientation, placement);
+                    return Build(box, head, standby, transit, back, down, orientation, placement);
                 }
             }
         }
@@ -106,11 +116,13 @@ public static class RobotArchivePlanner
         return null;
     }
 
-    /// <summary>组装运动段：进场途经点（末位即悬停点）→ 竖直下放（末位即归档点位）→ 归档停留段 → 竖直提升退离（末段带完成文案）。</summary>
-    private static GraspSequence Build(ArchiveBox box, IReadOnlyList<double[]> transit, List<double[]> down, Mat3 orientation, RobotBasePlacement placement)
+    /// <summary>组装运动段：到待命位 → 进场途经点（末位即悬停点）→ 竖直下放（末位即归档点位）→ 归档停留段 → 竖直提升退离 → 回到待命位（末段带完成文案）。</summary>
+    private static GraspSequence Build(ArchiveBox box, IReadOnlyList<double[]> head, RobotStandby standby, IReadOnlyList<double[]> transit,
+        IReadOnlyList<double[]> back, List<double[]> down, Mat3 orientation, RobotBasePlacement placement)
     {
         var name = $"归档盒{box.Number}";
         var steps = new List<GraspStep>();
+        RobotGraspPlanner.AddStandby(steps, head, standby, action: name);
         foreach (var q in transit)
         {
             steps.Add(new GraspStep(q, $"{name} 进场", null, SampleAction.None));
@@ -133,7 +145,8 @@ public static class RobotArchivePlanner
             steps.Add(new GraspStep(down[i], $"{name} 提升 {RetreatMillimeters:0}mm", null, SampleAction.None));
         }
 
-        steps.Add(new GraspStep(transit[^1], $"{name} 提升 {RetreatMillimeters:0}mm", $"归档完成：已离开{name}，样品仍在夹爪中", SampleAction.None));
+        steps.Add(new GraspStep(transit[^1], $"{name} 提升 {RetreatMillimeters:0}mm", null, SampleAction.None));
+        RobotGraspPlanner.AddStandby(steps, back, standby, $"归档完成：已离开{name}，样品仍在夹爪中");
         return new GraspSequence(steps, Mat3.Rz(placement.RotZDeg) * (orientation * new Vec3(1, 0, 0)));
     }
 
@@ -171,8 +184,8 @@ public static class RobotArchivePlanner
     }
 
     /// <summary>
-    /// 当前姿态到悬停点的进场路径（返回含终点在内的途经姿态）：① 直达（关节插值全程无碰撞，持样）；
-    /// ② 否则先到悬停点正上方的 <see cref="TransitHeight"/> 高位，再沿竖直直线细分下降（直去高位碰撞时，先收臂到悬停点方位上的待命位再去高位）。
+    /// 待命位到悬停点的进场路径（返回含终点在内的途经姿态）：① 直达（关节插值全程无碰撞，持样）；
+    /// ② 否则先到悬停点正上方的 <see cref="TransitHeight"/> 高位，再沿竖直直线细分下降（起点已是待命位，直去高位碰撞即不可行）。
     /// 都不可行返回 null。
     /// </summary>
     private static IReadOnlyList<double[]>? FindPath(IReadOnlyList<double>? current, double[] target, RobotBasePlacement placement, CollisionContext? context)
@@ -216,16 +229,7 @@ public static class RobotArchivePlanner
         lead.Insert(0, high);
         if (RobotCollision.PathCollides(from, high, placement, context, carrying: true))
         {
-            // 待命位：在悬停点方位上把臂收回（工具点靠近 J1 竖轴、保持高位），两个高位姿态之间的关节插值远离设备
-            var toward = new Vec3(pose.Position.X, pose.Position.Y, 0).Normalized();
-            var ready = RobotKinematics.Inverse(toward * RobotGraspPlanner.ReadyRadius + Up * RobotGraspPlanner.ReadyHeight, pose.Orientation, from);
-            if (ready is null || RobotCollision.PathCollides(from, ready, placement, context, carrying: true)
-                || RobotCollision.PathCollides(ready, high, placement, context, carrying: true))
-            {
-                return null;
-            }
-
-            lead.Insert(0, ready);
+            return null;
         }
 
         // 逐段复核

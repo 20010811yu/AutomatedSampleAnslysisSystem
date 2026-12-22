@@ -56,11 +56,20 @@ public static class RobotSparkPlanner
     /// <summary>
     /// 规划激发序列（持样 → 水平夹持经引入点到夹具正下方、台面上方并对中 → 激发停留 → 沿工具轴退离）。
     /// 进场：引入点 = 激发位沿工具轴反方向 150mm（夹具在 Y≥-492 一侧有实体，工具轴朝台面开口方向水平进入）；
-    /// 当前姿态到引入点：直达，或经引入点正上方高位竖直下降（直去高位碰撞时先收臂到待命位）。
+    /// 待命位到引入点：直达，或经引入点正上方高位竖直下降。
+    /// 序列首尾均为激发组待命位（到待命位 → … → 激发后退离 → 回到待命位）。
     /// 无可达姿态或全程无碰撞路径不可达时返回 null。各段均不做样品处置（样品始终保持被夹持）。
     /// </summary>
     public static GraspSequence? Plan(RobotBasePlacement placement, IReadOnlyList<double>? current, CollisionContext? context)
     {
+        var standby = RobotStandby.Of(RobotStandbyGroup.Spark, placement);
+        var ready = standby.Pose(current, placement, context, carrying: true);
+        var head = ready is null ? null : standby.Path(current, ready, placement, context, carrying: true);
+        if (ready is null || head is null)
+        {
+            return null;
+        }
+
         var tcp = SparkTcp(placement);
         foreach (var orientation in Orientations(placement))
         {
@@ -73,23 +82,26 @@ public static class RobotSparkPlanner
                     continue;
                 }
 
-                var transit = FindPath(current, retreat, placement, context);
-                if (transit is null)
+                var transit = FindPath(ready, retreat, placement, context);
+                var back = transit is null ? null : standby.Path(retreat, ready, placement, context, carrying: true);
+                if (transit is null || back is null)
                 {
                     continue;
                 }
 
-                return Build(transit, approach, placement);
+                return Build(head, standby, transit, back, approach, placement);
             }
         }
 
         return null;
     }
 
-    /// <summary>组装运动段：进场途经点（引入点之后到激发位）→ 激发停留段 → 沿工具轴退离（末段带完成文案）。</summary>
-    private static GraspSequence Build(IReadOnlyList<double[]> transit, double[] spark, RobotBasePlacement placement)
+    /// <summary>组装运动段：到待命位 → 进场途经点（引入点之后到激发位）→ 激发停留段 → 沿工具轴退离 → 回到待命位（末段带完成文案）。</summary>
+    private static GraspSequence Build(IReadOnlyList<double[]> head, RobotStandby standby, IReadOnlyList<double[]> transit,
+        IReadOnlyList<double[]> back, double[] spark, RobotBasePlacement placement)
     {
         var steps = new List<GraspStep>();
+        RobotGraspPlanner.AddStandby(steps, head, standby, action: "激发");
         foreach (var q in transit)
         {
             steps.Add(new GraspStep(q, "激发 进场", null, SampleAction.None));
@@ -104,7 +116,8 @@ public static class RobotSparkPlanner
         var pose = RobotKinematics.Forward(spark);
         var orientation = pose.Orientation;
         var retreat = RobotKinematics.Inverse(pose.Position - orientation * new Vec3(RetreatMillimeters, 0, 0), orientation, spark)!;
-        steps.Add(new GraspStep(retreat, $"激发 退离 {RetreatMillimeters:0}mm", "激发完成：已退离激发台，样品仍在夹爪中", SampleAction.None));
+        steps.Add(new GraspStep(retreat, $"激发 退离 {RetreatMillimeters:0}mm", null, SampleAction.None));
+        RobotGraspPlanner.AddStandby(steps, back, standby, "激发完成：已退离激发台，样品仍在夹爪中");
         return new GraspSequence(steps, Mat3.Rz(placement.RotZDeg) * (orientation * new Vec3(1, 0, 0)));
     }
 
@@ -153,8 +166,8 @@ public static class RobotSparkPlanner
     }
 
     /// <summary>
-    /// 进场路径（返回含终点在内的途经姿态）：当前姿态到引入点——① 直达（关节插值全程无碰撞，持样）；
-    /// ② 否则先到引入点正上方的 <see cref="TransitHeight"/> 高位，再沿竖直直线细分下降（直去高位碰撞时先收臂到待命位）；
+    /// 进场路径（返回含终点在内的途经姿态）：待命位到引入点——① 直达（关节插值全程无碰撞，持样）；
+    /// ② 否则先到引入点正上方的 <see cref="TransitHeight"/> 高位，再沿竖直直线细分下降（起点已是待命位，直去高位碰撞即不可行）；
     /// 最后自引入点沿工具轴水平直线进入激发位（逐点逆解、每段碰撞检测）。都不可行返回 null。
     /// </summary>
     private static IReadOnlyList<double[]>? FindPath(IReadOnlyList<double>? current, double[] lead, RobotBasePlacement placement, CollisionContext? context)
@@ -199,14 +212,7 @@ public static class RobotSparkPlanner
             steps.Insert(0, high);
             if (RobotCollision.PathCollides(from, high, placement, context, carrying: true))
             {
-                var toward = new Vec3(pose.Position.X, pose.Position.Y, 0).Normalized();
-                var ready = RobotKinematics.Inverse(toward * RobotGraspPlanner.ReadyRadius + Up * RobotGraspPlanner.ReadyHeight, orientation, from);
-                if (ready is null || RobotCollision.PathCollides(from, ready, placement, context, carrying: true))
-                {
-                    return null;
-                }
-
-                steps.Insert(0, ready);
+                return null;
             }
 
             var start = from;

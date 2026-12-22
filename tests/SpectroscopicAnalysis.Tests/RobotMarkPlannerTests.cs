@@ -113,7 +113,7 @@ public sealed class RobotMarkPlannerTests
         await vm.LaserMarkCommand.ExecuteAsync(null);
         Assert.True(vm.IsMoving, $"激光打标未启动：{vm.CurrentActionText}");
         Assert.True(await WaitUntilAsync(() => !vm.IsMoving, TimeSpan.FromSeconds(90)), $"激光打标未完成：{vm.CurrentActionText}");
-        Assert.Equal("打标完成：已退离打标位，样品仍在夹爪中", vm.CurrentActionText);
+        Assert.Equal("打标完成：已退离打标位，样品仍在夹爪中，已回到待命位（激光打标），等待指令", vm.CurrentActionText);
 
         // 样品仍在夹爪中；打标停留段的工具点高度 = 打标面 − 生产样半个厚度（对焦 164mm）
         Assert.Equal(RobotAnimationViewModel.ManualFeedCode, vm.CarriedSampleCode);

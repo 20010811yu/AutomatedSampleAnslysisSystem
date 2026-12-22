@@ -14,18 +14,12 @@ public sealed class RobotThicknessPlannerTests
     /// <summary>场景中的机器人摆放位姿（rig.json basePlacement）。</summary>
     private static readonly RobotBasePlacement Placement = new(new Vec3(110, 0, 0), 330);
 
-    /// <summary>旋转段下标：序列中 J6 相对前一段变化超过 90° 的那一段。</summary>
+    /// <summary>J6 翻转段的下标：序列中名称含「翻转」的那一段（其前一段即测厚悬停位，之后为测量等待、J6 回转与回到待命位）。</summary>
     private static int TurnIndex(GraspSequence sequence)
     {
-        for (var i = 1; i < sequence.Steps.Count; i++)
-        {
-            if (Math.Abs(sequence.Steps[i].Angles[5] - sequence.Steps[i - 1].Angles[5]) > 90)
-            {
-                return i;
-            }
-        }
-
-        return -1;
+        var index = sequence.Steps.ToList().FindIndex(s => s.Name.Contains("翻转", StringComparison.Ordinal));
+        Assert.True(index >= 1, "序列中应有 J6 旋转段");
+        return index;
     }
 
     [Fact]
@@ -46,7 +40,8 @@ public sealed class RobotThicknessPlannerTests
 
         var hover = sequence.Steps[turn - 1].Angles;
         var turned = sequence.Steps[turn].Angles;
-        var final = sequence.Steps[^1].Angles;
+        // J6 回转段（之后是回到待命位）
+        var final = sequence.Steps.Last(s => s.Name.Contains("回转", StringComparison.Ordinal)).Angles;
 
         // J6 恰好转 180°（±180° 终态相同），回转后与旋转前完全一致
         var delta = Math.Abs(RobotKinematics.NormalizeDegrees(turned[5] - hover[5]));
@@ -76,17 +71,22 @@ public sealed class RobotThicknessPlannerTests
     {
         var sequence = RobotThicknessPlanner.Plan(Placement, RobotPoses.Home, null)!;
         var turn = TurnIndex(sequence);
+        var back = sequence.Steps.ToList().FindIndex(s => s.Name.Contains("回转", StringComparison.Ordinal));
+        Assert.True(back > turn, "序列中应有 J6 回转段");
 
         // 旋转段之后、回转段之前全部是与旋转段同姿态的停留段
-        for (var i = turn + 1; i < sequence.Steps.Count - 1; i++)
+        for (var i = turn + 1; i < back; i++)
         {
             Assert.Contains("测量中", sequence.Steps[i].Name);
             Assert.Equal(sequence.Steps[turn].Angles, sequence.Steps[i].Angles);
         }
 
-        Assert.True(sequence.Steps.Count - 2 - turn >= 1, "至少应有一段测量等待");
+        Assert.True(back - turn - 1 >= 1, "至少应有一段测量等待");
+
+        // 末段：回转后回到测厚组待命位，到位文案带完成前缀与等待指令
         Assert.NotNull(sequence.Steps[^1].ArrivalText);
-        Assert.Contains("回转", sequence.Steps[^1].ArrivalText);
+        Assert.StartsWith("测厚完成：", sequence.Steps[^1].ArrivalText);
+        Assert.Contains("待命位（测厚）", sequence.Steps[^1].ArrivalText);
     }
 
     [Fact]

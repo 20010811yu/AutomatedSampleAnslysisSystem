@@ -105,7 +105,7 @@ public sealed class RobotSparkPlannerTests
         await vm.SparkStandCommand.ExecuteAsync(null);
         Assert.True(vm.IsMoving, $"激发未启动：{vm.CurrentActionText}");
         Assert.True(await WaitUntilAsync(() => !vm.IsMoving, TimeSpan.FromSeconds(90)), $"激发未完成：{vm.CurrentActionText}");
-        Assert.Equal("激发完成：已退离激发台，样品仍在夹爪中", vm.CurrentActionText);
+        Assert.Equal("激发完成：已退离激发台，样品仍在夹爪中，已回到待命位（激发），等待指令", vm.CurrentActionText);
         Assert.Equal(RobotAnimationViewModel.ManualFeedCode, vm.CarriedSampleCode);
         vm.StopMotionCommand.Execute(null);
     }

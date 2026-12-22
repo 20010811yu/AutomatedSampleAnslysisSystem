@@ -38,11 +38,19 @@ public static class RobotThicknessPlanner
     private static readonly Vec3 Up = new(0, 0, 1);
 
     /// <summary>
-    /// 规划测厚序列（持样 → 水平夹持进场到测厚结构正上方并对中 → J6 翻转 180° → 测量等待 → J6 回转 180°）；
+    /// 规划测厚序列（持样到待命位 → 水平夹持进场到测厚结构正上方并对中 → J6 翻转 180° → 测量等待 → J6 回转 180° → 回到待命位）；
     /// 无可达姿态或全程无碰撞路径不可达时返回 null。各段均不做样品处置（样品始终保持被夹持）。
     /// </summary>
     public static GraspSequence? Plan(RobotBasePlacement placement, IReadOnlyList<double>? current, CollisionContext? context)
     {
+        var standby = RobotStandby.Of(RobotStandbyGroup.Thickness, placement);
+        var ready = standby.Pose(current, placement, context, carrying: true);
+        var head = ready is null ? null : standby.Path(current, ready, placement, context, carrying: true);
+        if (ready is null || head is null)
+        {
+            return null;
+        }
+
         foreach (var orientation in Orientations(placement))
         {
             foreach (var hover in HoverHeights)
@@ -57,15 +65,16 @@ public static class RobotThicknessPlanner
                         continue;
                     }
 
-                    var transit = FindPath(current, approach, placement, context);
-                    if (transit is null
+                    var transit = FindPath(ready, approach, placement, context);
+                    var back = transit is null ? null : standby.Path(approach, ready, placement, context, carrying: true);
+                    if (transit is null || back is null
                         || RobotCollision.PathCollides(approach, turned, placement, context, carrying: true)
                         || RobotCollision.PathCollides(turned, approach, placement, context, carrying: true))
                     {
                         continue;
                     }
 
-                    return Build(transit, approach, turned, placement);
+                    return Build(head, standby, transit, back, approach, turned, placement);
                 }
             }
         }
@@ -73,10 +82,12 @@ public static class RobotThicknessPlanner
         return null;
     }
 
-    /// <summary>组装运动段：进场途经点 → J6 旋转 → 测量等待停留段 → J6 回转（末段带完成文案）。</summary>
-    private static GraspSequence Build(IReadOnlyList<double[]> transit, double[] hover, double[] turned, RobotBasePlacement placement)
+    /// <summary>组装运动段：到待命位 → 进场途经点 → J6 旋转 → 测量等待停留段 → J6 回转 → 回到待命位（末段带完成文案）。</summary>
+    private static GraspSequence Build(IReadOnlyList<double[]> head, RobotStandby standby, IReadOnlyList<double[]> transit,
+        IReadOnlyList<double[]> back, double[] hover, double[] turned, RobotBasePlacement placement)
     {
         var steps = new List<GraspStep>();
+        RobotGraspPlanner.AddStandby(steps, head, standby, action: "测厚");
         foreach (var q in transit)
         {
             steps.Add(new GraspStep(q, "测厚 进场", null, SampleAction.None));
@@ -89,7 +100,8 @@ public static class RobotThicknessPlanner
             steps.Add(new GraspStep(turned, "测厚 测量中（等待测厚信号）", null, SampleAction.None));
         }
 
-        steps.Add(new GraspStep(hover, $"测厚 J6 回转 {RotateDegrees:0}°", "测厚完成：已回转，样品仍在夹爪中", SampleAction.None));
+        steps.Add(new GraspStep(hover, $"测厚 J6 回转 {RotateDegrees:0}°", null, SampleAction.None));
+        RobotGraspPlanner.AddStandby(steps, back, standby, "测厚完成：已回转，样品仍在夹爪中");
         var toolDirection = Mat3.Rz(placement.RotZDeg) * (RobotKinematics.Forward(hover).Orientation * new Vec3(1, 0, 0));
         return new GraspSequence(steps, toolDirection);
     }
@@ -140,9 +152,9 @@ public static class RobotThicknessPlanner
     }
 
     /// <summary>
-    /// 进场路径（返回含终点在内的途经姿态）：① 直达（关节插值全程无碰撞，持样）；
-    /// ② 否则先到目标正上方的 <see cref="TransitHeight"/> 高位，再沿竖直直线细分为一串途经点下降到目标（直去高位碰撞时，
-    /// 先收臂到目标方位上的待命位再去高位）；每一段都做碰撞检测。都不可行返回 null。
+    /// 进场路径（返回含终点在内的途经姿态）：待命位到目标——① 直达（关节插值全程无碰撞，持样）；
+    /// ② 否则先到目标正上方的 <see cref="TransitHeight"/> 高位，再沿竖直直线细分为一串途经点下降到目标（起点已是待命位，直去高位碰撞即不可行）；
+    /// 每一段都做碰撞检测。都不可行返回 null。
     /// </summary>
     private static IReadOnlyList<double[]>? FindPath(IReadOnlyList<double>? current, double[] target,
         RobotBasePlacement placement, CollisionContext? context)
@@ -186,15 +198,7 @@ public static class RobotThicknessPlanner
         lead.Insert(0, high);
         if (RobotCollision.PathCollides(from, high, placement, context, carrying: true))
         {
-            // 待命位：在目标方位上把臂收回（工具点靠近 J1 竖轴、保持高位），两个高位姿态之间的关节插值远离设备
-            var toward = new Vec3(pose.Position.X, pose.Position.Y, 0).Normalized();
-            var ready = RobotKinematics.Inverse(toward * RobotGraspPlanner.ReadyRadius + Up * RobotGraspPlanner.ReadyHeight, pose.Orientation, from);
-            if (ready is null || RobotCollision.PathCollides(from, ready, placement, context, carrying: true))
-            {
-                return null;
-            }
-
-            lead.Insert(0, ready);
+            return null;
         }
 
         // 逐段复核
