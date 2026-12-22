@@ -6,30 +6,15 @@ using SpectroscopicAnalysis.Host.ViewModels;
 namespace SpectroscopicAnalysis.Tests;
 
 /// <summary>
-/// 机器人姿态库与动画 VM 测试：虚拟点位符合 ABB IRB 1200 轴限幅、六轴协作（各轴均有位移）、
-/// 插值端点正确且中间单调、MoveTo 命令生效（FakeUiDispatcher 同步调用）。
+/// 机器人姿态库与动画 VM 测试：轴限幅校验边界、插值端点正确且中间单调、回原点命令生效（FakeUiDispatcher 同步调用）。
 /// 运动规则依据 docs/ABB IRB1200机器人运动规则图解.docx。
 /// </summary>
 public sealed class RobotPosesTests
 {
     [Fact]
-    public void 虚拟点位_均在ABB轴限幅内()
+    public void 原点姿态_在ABB轴限幅内()
     {
         Assert.True(RobotPoses.IsWithinLimits(RobotPoses.Home));
-        Assert.True(RobotPoses.IsWithinLimits(RobotPoses.PointA));
-        Assert.True(RobotPoses.IsWithinLimits(RobotPoses.PointB));
-    }
-
-    [Fact]
-    public void 虚拟点位_六轴协作_每轴相对原点均有位移()
-    {
-        foreach (var pose in new[] { RobotPoses.PointA, RobotPoses.PointB })
-        {
-            for (var j = 0; j < 6; j++)
-            {
-                Assert.NotEqual(0.0, pose[j]);
-            }
-        }
     }
 
     [Theory]
@@ -79,18 +64,6 @@ public sealed class RobotPosesTests
         var target = new double[] { 90, 45, -60, 90, -30, 180 };
         Assert.Equal(start, RobotAnimationViewModel.Interpolate(start, target, -1));
         Assert.Equal(target, RobotAnimationViewModel.Interpolate(start, target, 2));
-    }
-
-    [Fact]
-    public void MoveTo_命令生效_状态文案更新且关节角逐帧刷新()
-    {
-        var ui = new FakeUiDispatcher();
-        var vm = new RobotAnimationViewModel(ui, new FakeSampleRepository(), new SampleDataChangeNotifier());
-
-        vm.MoveToPointACommand.Execute(null);
-
-        Assert.Equal("前往点位A…", vm.CurrentActionText);
-        Assert.True(vm.IsMoving);
     }
 
     [Fact]

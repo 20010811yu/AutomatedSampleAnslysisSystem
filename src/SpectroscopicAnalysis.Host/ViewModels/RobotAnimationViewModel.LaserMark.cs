@@ -16,8 +16,6 @@ public sealed partial class RobotAnimationViewModel
     /// </summary>
     public async Task<bool> LaserMarkAsync()
     {
-        IsLooping = false;
-
         // 立即停止当前运动并丢弃未执行的后续段（重新从停止位置规划）
         lock (_motionLock)
         {

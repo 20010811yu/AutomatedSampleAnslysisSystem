@@ -407,12 +407,6 @@
                         <TextBlock Text="机器人三维监控" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
                     </DockPanel>
                     <WrapPanel Grid.Row="1" Margin="0,0,0,8">
-                        <Button Content="点位A" Margin="0,0,8,0" Padding="12,5"
-                                Command="{Binding Robot.MoveToPointACommand}"
-                                Style="{StaticResource SecondaryBtn}" />
-                        <Button Content="点位B" Margin="0,0,8,0" Padding="12,5"
-                                Command="{Binding Robot.MoveToPointBCommand}"
-                                Style="{StaticResource SecondaryBtn}" />
                         <Button Content="回原点" Margin="0,0,8,0" Padding="12,5"
                                 Command="{Binding Robot.MoveToHomeCommand}"
                                 Style="{StaticResource SecondaryBtn}" />
@@ -454,15 +448,11 @@
                         <Button Content="废料放置" Margin="0,0,8,0" Padding="12,5"
                                 Command="{Binding Robot.WastePlaceCommand}"
                                 Style="{StaticResource SecondaryBtn}" />
-                        <!-- A↔B 往复循环：到位后自动反向运动，直至点击「停止」（循环中置灰防重复启动） -->
-                        <Button Content="A↔B 往复循环" Margin="0,0,8,0" Padding="12,5"
-                                Command="{Binding Robot.StartLoopCommand}"
-                                IsEnabled="{Binding Robot.CanStartLoop}"
-                                Style="{StaticResource PrimaryBtn}" />
+                        <!-- 停止：立即停止当前运动（多段动作丢弃未执行的后续段） -->
                         <Button Content="停止" Padding="12,5"
                                 Command="{Binding Robot.StopMotionCommand}"
                                 Style="{StaticResource SecondaryBtn}" />
-                        </WrapPanel>
+                    </WrapPanel>
                     <!-- 3D 视口需显式高度（页面为纵向滚动布局，StackPanel 不约束子项高度） -->
                     <views:Robot3DViewport Grid.Row="2" DataContext="{Binding Robot}" Height="560" />
                 </Grid>

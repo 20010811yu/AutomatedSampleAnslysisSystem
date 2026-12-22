@@ -172,12 +172,12 @@ public sealed class RobotStandbyTests
     [Fact]
     public void 任意中途姿态出发_任一指令均可规划出无碰撞序列()
     {
-        // 起始状态（模拟运动中途停止后下达新指令）：手动点位 A/B（空爪），以及取出 A13 / 放回 B16 / 归档盒2 / 激发 / 测厚 / 激光打标 / 废料放置序列的途经姿态。
+        // 起始状态（模拟运动中途停止后下达新指令）：两个远离原点的空爪姿态（右前高位 / 左后低姿），以及取出 A13 / 放回 B16 / 归档盒2 / 激发 / 测厚 / 激光打标 / 废料放置序列的途经姿态。
         // 中途状态按实际处理：取出——夹住后持样且 A13 已空；放回——松开前持样且 B16 为空，松开后空爪且 B16 已放回；其余各序列全程持样。
         var sources = new List<(string Name, double[] Pose, bool Carrying, string? EmptySlot)>
         {
-            ("点位A", RobotPoses.PointA, false, null),
-            ("点位B", RobotPoses.PointB, false, null),
+            ("右前高位姿态", [90, 45, -60, 90, -30, 180], false, null),
+            ("左后低姿姿态", [-60, -40, 50, -135, 60, -90], false, null),
         };
         var pick = RobotGraspPlanner.PlanPick(Scene.Slots["A13"], "A13", "A13", Placement, RobotPoses.Home, Context("A13"), Scene.Slots)!;
         var put = RobotGraspPlanner.PlanReturn(Scene.Slots["B16"], "B16", "B16", Placement, RobotPoses.Home, Context("B16"), Scene.Slots)!;

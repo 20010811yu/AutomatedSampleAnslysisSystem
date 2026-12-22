@@ -112,7 +112,7 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     [ObservableProperty]
     private double[] _jointAngles;
 
-    /// <summary>当前动作文案（待机/前往点位A…）。</summary>
+    /// <summary>当前动作文案（待机/前往…/已到位…）。</summary>
     [ObservableProperty]
     private string _currentActionText = "待机";
 
@@ -201,25 +201,6 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     [RelayCommand]
     private Task FeedB() => GraspSlotAsync(FeedBCode, FeedBLabel);
 
-    /// <summary>可点击的虚拟点位名称（按钮顺序 = 点位A / 点位B / 回原点）。</summary>
-    public ObservableCollection<string> Stations { get; } = ["点位A", "点位B", "回原点"];
-
-    /// <summary>点击点位A：运动到右前高位伸展姿态（六轴协作）。</summary>
-    [RelayCommand]
-    private void MoveToPointA()
-    {
-        ClearMotionQueue();
-        MoveTo(RobotPoses.PointA, "点位A");
-    }
-
-    /// <summary>点击点位B：运动到左后低姿收拢姿态（六轴协作）。</summary>
-    [RelayCommand]
-    private void MoveToPointB()
-    {
-        ClearMotionQueue();
-        MoveTo(RobotPoses.PointB, "点位B");
-    }
-
     /// <summary>回原点：运动到全零位。</summary>
     [RelayCommand]
     private void MoveToHome()
@@ -245,8 +226,6 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     /// </summary>
     public async Task<bool> GraspSlotAsync(string positionCode, string? sampleId)
     {
-        IsLooping = false;
-
         // 立即停止当前运动并丢弃未执行的后续段（重新从停止位置规划）
         lock (_motionLock)
         {
@@ -367,35 +346,10 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
         return segments;
     }
 
-    /// <summary>是否处于 A↔B 往复循环运动（到位后自动反向运动到另一端点，直至手动停止）。</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanStartLoop))]
-    private bool _isLooping;
-
-    /// <summary>是否允许点击「往复循环」（未在循环中即可启动）。</summary>
-    public bool CanStartLoop => !IsLooping;
-
-    /// <summary>启动 A↔B 往复循环：从当前显示角运动到较近的端点，到位后自动往返（速度档沿用当前选择）。</summary>
-    [RelayCommand]
-    private void StartLoop()
-    {
-        if (IsLooping)
-        {
-            return;
-        }
-
-        IsLooping = true;
-
-        // 首段目标：按当前显示角与哪个端点更近决定（J1 权重即可区分 A 右前 / B 左后）
-        var nearerToB = _displayAngles[0] < (RobotPoses.PointA[0] + RobotPoses.PointB[0]) / 2.0;
-        MoveTo(nearerToB ? RobotPoses.PointB : RobotPoses.PointA, nearerToB ? "点位B" : "点位A");
-    }
-
-    /// <summary>停止运行：退出循环并立即停止当前运动（停在当前位置，不再有后续动作）。</summary>
+    /// <summary>停止运行：立即停止当前运动（停在当前位置，不再有后续动作）。</summary>
     [RelayCommand]
     private void StopMotion()
     {
-        IsLooping = false;
         lock (_motionLock)
         {
             _targetName = null;
@@ -520,7 +474,6 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
                 }
 
                 // 插值为纯内存计算，任意线程安全；结果经 IUiDispatcher 切 UI 线程刷新（开发规范第 4 节）
-                var looping = IsLooping;
                 string? arrivalText;
                 SampleAction action;
                 lock (_motionLock)
@@ -535,11 +488,6 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
                     JointAngles = (double[])frame.Clone();
                     if (arrived is not null)
                     {
-                        if (looping && ChainLoopIfNeeded(arrived))
-                        {
-                            return; // 往复循环：到位即自动反向，不显示"已到位"停留态
-                        }
-
                         ApplySampleAction(action, frame);
                         if (ChainQueuedSegment())
                         {
@@ -560,25 +508,6 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
         {
             // 宿主关闭取消定时器，属正常关闭路径
         }
-    }
-
-    /// <summary>往复循环到位衔接：到达端点（点位A/点位B）时自动反向运动到另一端点（UI 线程调用）。
-    /// 返回是否已衔接后续运动（是则不显示"已到位"停留态）。</summary>
-    private bool ChainLoopIfNeeded(string arrivedName)
-    {
-        if (arrivedName == "点位A")
-        {
-            MoveTo(RobotPoses.PointB, "点位B");
-            return true;
-        }
-
-        if (arrivedName == "点位B")
-        {
-            MoveTo(RobotPoses.PointA, "点位A");
-            return true;
-        }
-
-        return false; // 到达其他目标（如手动点"回原点"）：不衔接，正常显示已到位
     }
 
     /// <summary>多段动作衔接：当前段到位且队列中还有后续段时，出队并以其为新的运动目标（UI 线程调用）。

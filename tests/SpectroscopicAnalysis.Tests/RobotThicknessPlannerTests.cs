@@ -109,13 +109,15 @@ public sealed class RobotThicknessPlannerTests
     }
 
     [Fact]
-    public async Task 测厚规划_自点位A出发在真实障碍下取首选悬停高度()
+    public async Task 测厚规划_自右前高位姿态出发在真实障碍下取首选悬停高度()
     {
         var context = new CollisionContext(await RobotSceneAssets.ObstacleMap, []);
         var placement = RobotSceneAssets.Current.Placement;
         Assert.NotNull(placement);
 
-        var sequence = RobotThicknessPlanner.Plan(placement, RobotPoses.PointA, context);
+        // 起始取一个远离原点的右前高位空爪姿态，验证规划不依赖起点在原点
+        double[] rightFrontHigh = [90, 45, -60, 90, -30, 180];
+        var sequence = RobotThicknessPlanner.Plan(placement, rightFrontHigh, context);
 
         Assert.NotNull(sequence);
         var hoverTcp = placement!.ToWorld(RobotKinematics.Forward(sequence!.Steps[TurnIndex(sequence) - 1].Angles).Position);
