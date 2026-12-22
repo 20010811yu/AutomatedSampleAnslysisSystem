@@ -230,20 +230,6 @@
                         </StackPanel>
                     </Grid>
                 </StackPanel>
-                <!-- 标准样/检查样/控样：直径（必填，mm） -->
-                <StackPanel Margin="0,0,0,8" Style="{StaticResource StdRow}">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" SharedSizeGroup="Label" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="直径 (mm)*" Style="{StaticResource Text.Caption}" Width="110" VerticalAlignment="Center" />
-                        <StackPanel Grid.Column="1" Margin="8,0,0,0">
-                            <TextBox Text="{Binding Diameter, UpdateSourceTrigger=PropertyChanged}" />
-                            <TextBlock Text="{Binding DiameterError}" Style="{StaticResource FieldError}" />
-                        </StackPanel>
-                    </Grid>
-                </StackPanel>
                 <!-- 标准样/检查样/控样：初始/最小厚度（双列） -->
                 <StackPanel Margin="0,0,0,8" Style="{StaticResource StdRow}">
                     <Grid>
