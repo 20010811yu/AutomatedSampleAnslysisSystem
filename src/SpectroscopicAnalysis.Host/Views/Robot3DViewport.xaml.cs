@@ -642,7 +642,7 @@ public partial class Robot3DViewport
     /// fenxi02（分析工位 fenxishebei-02-00 聚合分件）→ 浅灰；dabiao（激光打标机，CAD 模块 550-立柱+内罩(1)）→ 道奇蓝；
     /// camera（三维监控相机结构，CAD 模块「视场镜件」）→ 深灰黑；
     /// conveyor_a / conveyor_b（传送带A/B，放置进料生产样）→ 亮绿；conveyor_frame（传送带其余结构）→ 浅灰；
-    /// zujian（光谱仪内放置清理激发态的结构装置）→ 米色；spectrometer_frame（光谱仪整体其余结构）→ 浅灰；
+    /// zujian（光谱仪内放置清理激发态的结构装置）→ 米色；spark_stand（激发台压紧夹具）→ 深橙；spectrometer_frame（光谱仪整体其余结构）→ 浅灰；
     /// scene_static（CAD 场景静态件）→ 场景灰；
     /// gripper（法兰夹爪）→ 深灰；link6/腕部 → 主色蓝；基座/其余 → 机身灰。</summary>
     private static Brush MaterialBrushFor(string file)
@@ -650,6 +650,8 @@ public partial class Robot3DViewport
         var key = file.Contains("dabiao", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Marker"
             : file.Contains("camera", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Camera"
             : file.Contains("zujian", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Zujian"
+            : file.Contains("spark_stand", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.SparkStand"
+            : file.Contains("spark_head", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.LightGray"
             : file.Contains("spectrometer", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.LightGray"
             : file.Contains("conveyor_a", StringComparison.OrdinalIgnoreCase) || file.Contains("conveyor_b", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.Conveyor"
             : file.Contains("conveyor_frame", StringComparison.OrdinalIgnoreCase) ? "Brush.Robot.LightGray"

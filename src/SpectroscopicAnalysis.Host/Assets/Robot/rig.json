@@ -134,8 +134,18 @@
       "joint": null
     },
     {
-      "comment": "光谱仪整体其余结构（= fenxishebei-03-00 容器去掉 zujian + 顶层实体 jifashenbei-00 激发设备主体 + jifashenbei-001 顶板，三者合为一个整体的光谱仪结构；164 实体，79845 面，2.0mm/0.5° 细分；tools/robot-assets/export_spectrometer.py 导出，STL 即场景坐标）。样品激发台 = SOLID009（YUF_D13_L35 下竖直圆柱，X802.5~816.5 / Y-449.3~-435.2 / Z563.4~599.6）正下方所对的平面，即 jifashenbei-001 顶板上表面，中心约 (809.5,-442.2,532.8)。2026-12-21 从 scene_static 拆出，浅灰（Brush.Robot.LightGray）。包围盒 (343.0,-1130.2,-657.9)-(967.3,-295.0,788.0)",
+      "comment": "光谱仪整体其余结构（= fenxishebei-03-00 容器去掉 zujian + 顶层实体 jifashenbei-00 激发设备主体 + jifashenbei-001 顶板，三者合为一个整体的光谱仪结构；164 实体，79845 面，2.0mm/0.5° 细分；tools/robot-assets/export_spectrometer.py 导出，STL 即场景坐标）。样品激发台台面 = jifashenbei-001 顶板上表面（Z532.8）；台面上方的压紧夹具 TCL16x75S(0,DMSG-1)_AllCATPart003 于 2026-12-22 拆出为 scene/spark_stand.stl（tools/robot-assets/remove_spark_stand_from_frame.py 按包围盒剔除其 5264 个三角形，其余几何逐字节保留；79845 → 74581 面）。2026-12-21 从 scene_static 拆出，浅灰（Brush.Robot.LightGray）。包围盒 (343.0,-1130.2,-657.9)-(967.3,-295.0,736.1)",
       "file": "scene/spectrometer_frame.stl",
+      "joint": null
+    },
+    {
+      "comment": "激发台压紧夹具（1218.FCStd 容器 TCL16x75S(0,DMSG-1)_AllCATPart003，fenxishebei-03-00 下，2 实体：夹具体 + 底板/立杆；14926 面，0.5mm/0.35° 细分；tools/robot-assets/export_spectrometer.py 导出，STL 即场景坐标）。竖直装在激发台台面（Z532.8）正上方，轴线 X809.5 / Y-477.2，底面 Z648；样品放在其正下方台面上压紧激发，电极件 SOLID009 在其前方 (809.5,-442.2)。激发点位 = 夹具轴线正下方（RobotSparkPlanner，按钮「激发」，激发信号暂未设置）。2026-12-22 从 spectrometer_frame 拆出单独上色深橙（Brush.Robot.SparkStand #FF8C00）；碰撞模型按悬空设备处理（不记实心柱，逐格记底面高度）。包围盒 (775.4,-492.2,648.0)-(841.5,-462.2,788.0)",
+      "file": "scene/spark_stand.stl",
+      "joint": null
+    },
+    {
+      "comment": "激发台电极头组件（1218.FCStd fenxishebei-03-00 下悬在激发台台面上方的设备：35HSH6403-L1级 同步电机组件[35HS 电机 / CQ0020 / RF0026 / RZ0027 / LM312 / 61901ZZ 轴承 / 6199RS 同步带轮] + YUF-D13-L35 下电极件 SOLID009，合并包围盒 X754.2~821.4 / Y-459.9~-408.6 / Z563.9~736.1；2026-12-22 用 tools/robot-assets/remove_spark_head_from_frame.py 按包围盒从 spectrometer_frame 拆出 14192 个三角形，光谱仪其余几何逐字节保留 74581 → 60389 面）。STL 即场景坐标；颜色仍为浅灰（Brush.Robot.LightGray），仅用于碰撞模型：按悬空设备处理（逐格记底面高度），使其下方 Z533~647 的台面通道可通过——否则机器人持样无法到达激发点位。下方支架 Symmetry of fenxishebei-03-06 仍在 spectrometer_frame 内",
+      "file": "scene/spark_head.stl",
       "joint": null
     },
     {

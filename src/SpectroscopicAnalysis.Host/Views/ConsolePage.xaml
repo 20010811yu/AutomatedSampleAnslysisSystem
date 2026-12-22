@@ -420,6 +420,10 @@
                         <Button Content="测厚" Margin="0,0,8,0" Padding="12,5"
                                 Command="{Binding Robot.MeasureThicknessCommand}"
                                 Style="{StaticResource SecondaryBtn}" />
+                        <!-- 激发：夹着样品到光谱仪激发台压紧夹具（TCL16x75S）正下方的台面上方对中，激发停留后沿工具轴退离（须先持有样品）；激发信号暂未设置，仅按钮触发 -->
+                        <Button Content="激发" Margin="0,0,8,0" Padding="12,5"
+                                Command="{Binding Robot.SparkStandCommand}"
+                                Style="{StaticResource SecondaryBtn}" />
                         <!-- 激光打标：夹着样品到打标头（scanner+lens）正下方对焦对中，打标停留后沿工具轴退离（须先持有样品）；打标信号暂未设置，仅按钮触发 -->
                         <Button Content="激光打标" Margin="0,0,8,0" Padding="12,5"
                                 Command="{Binding Robot.LaserMarkCommand}"

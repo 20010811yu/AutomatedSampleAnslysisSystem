@@ -7,8 +7,11 @@ namespace SpectroscopicAnalysis.Host.RobotMonitor;
 /// 数据取自三维监控的全部静态场景分件（scene_static、光谱仪、打标机、相机、传送带等）；货架区域（任一库位轴心 <see cref="RackClearRadius"/> 内的格）不计入——
 /// 货架框架把库位整个罩住，按实心柱处理会让抓取姿态本身判为碰撞，货架内的避让改由"邻近已占用样品"障碍承担（进料带待夹取位 CA/CB 同理：其下的带面不计为障碍）。
 /// 低于 <see cref="MinObstacleHeight"/> 的地面垫板等忽略。
-/// 悬空设备（文件名含 <see cref="OverheadKeyword"/>，即激光打标机 dabiao：打标头固定在 Z≥990 的空中）不按实心柱处理，
-/// 而是逐格记录其底面高度（<see cref="Ceiling"/>）：其正下方允许通过，只要部件顶部不高于底面——机器人持样到打标头下方打标依赖此规则。
+/// 悬空设备（文件名含 <see cref="OverheadKeyword"/>，即激光打标机 dabiao：打标头固定在 Z≥990 的空中；
+/// 或 <see cref="CameraOverheadKeyword"/> 相机支架、<see cref="SparkStandOverheadKeyword"/> 激发台压紧夹具、
+/// <see cref="SparkHeadOverheadKeyword"/> 电极头组件，同理）不按实心柱处理，
+/// 而是逐格记录其底面高度（<see cref="Ceiling"/>）：其正下方允许通过，只要部件顶部不高于底面——机器人持样到打标头下方打标、
+/// 到激发台夹具正下方放样依赖此规则。
 /// </summary>
 public sealed class ObstacleHeightMap
 {
@@ -26,6 +29,12 @@ public sealed class ObstacleHeightMap
 
     /// <summary>视觉相机支架分件的文件名关键字（camera：FV60 支架悬在 Z≥779 的空中，其下为视觉拍照点位）。</summary>
     public const string CameraOverheadKeyword = "camera";
+
+    /// <summary>激发台压紧夹具分件的文件名关键字（spark_stand：夹具悬在激发台台面正上方 Z≥648，其下方 Z533~648 为放样空间）。</summary>
+    public const string SparkStandOverheadKeyword = "spark_stand";
+
+    /// <summary>激发台电极头组件分件的文件名关键字（spark_head：电机/轴承/电极件悬在激发台台面上方 Z≥564，其下方为台面通道）。</summary>
+    public const string SparkHeadOverheadKeyword = "spark_head";
 
     /// <summary>无悬空障碍处的底面高度（mm）：取足够大，任何部件都不会触及。</summary>
     public const double NoCeiling = double.MaxValue;
@@ -102,7 +111,9 @@ public sealed class ObstacleHeightMap
     {
         var file = Path.GetFileName(path);
         return file.Contains(OverheadKeyword, StringComparison.OrdinalIgnoreCase)
-               || file.Contains(CameraOverheadKeyword, StringComparison.OrdinalIgnoreCase);
+               || file.Contains(CameraOverheadKeyword, StringComparison.OrdinalIgnoreCase)
+               || file.Contains(SparkStandOverheadKeyword, StringComparison.OrdinalIgnoreCase)
+               || file.Contains(SparkHeadOverheadKeyword, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>把一个 STL 的全部三角形记入高度图（保守处理：三角形 XY 包围盒覆盖到的所有格都记入该三角形的最高点；
