@@ -391,8 +391,9 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <!-- 标题行右侧放虚拟点位按钮与动作状态：不随页面滚动，始终可见（运动规则见 docs/ABB IRB1200 运动规则图解） -->
+                    <!-- 标题行右侧放速度档位与动作状态；点位按钮独占下一行并按窗口宽度自动换行：不随页面滚动，始终可见（运动规则见 docs/ABB IRB1200 运动规则图解） -->
                     <DockPanel Grid.Row="0" Margin="0,0,0,8" LastChildFill="False">
                         <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="12,0,0,0"
                                    Foreground="{DynamicResource Brush.Text.Secondary}"
@@ -400,55 +401,74 @@
                         <ComboBox DockPanel.Dock="Right" Width="96" Margin="0,0,12,0" VerticalAlignment="Center"
                                   ItemsSource="{Binding Robot.SpeedOptions}"
                                   SelectedItem="{Binding Robot.SelectedSpeed}" />
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Content="点位A" Margin="0,0,8,0" Padding="12,5"
-                                    Command="{Binding Robot.MoveToPointACommand}"
-                                    Style="{StaticResource SecondaryBtn}" />
-                            <Button Content="点位B" Margin="0,0,8,0" Padding="12,5"
-                                    Command="{Binding Robot.MoveToPointBCommand}"
-                                    Style="{StaticResource SecondaryBtn}" />
-                            <Button Content="回原点" Margin="0,0,8,0" Padding="12,5"
-                                    Command="{Binding Robot.MoveToHomeCommand}"
-                                    Style="{StaticResource SecondaryBtn}" />
-                            <!-- 测厚：水平夹着样品到测厚结构正上方并对中，J6 带动夹爪与样品翻转 180°（被夹取面转到下面），测量等待后回转（须先持有样品） -->
-                            <Button Content="测厚" Margin="0,0,8,0" Padding="12,5"
-                                    Command="{Binding Robot.MeasureThicknessCommand}"
-                                    Style="{StaticResource SecondaryBtn}" />
-                            <!-- 激光打标：夹着样品到打标头（scanner+lens）正下方对焦对中，打标停留后沿工具轴退离（须先持有样品）；打标信号暂未设置，仅按钮触发 -->
-                            <Button Content="激光打标" Margin="0,0,8,0" Padding="12,5"
-                                    Command="{Binding Robot.LaserMarkCommand}"
-                                    Style="{StaticResource SecondaryBtn}" />
-                            <!-- 视觉拍照：夹着样品到相机支架方孔中心正下方（支架之下）对中，样品落在矩形框内，拍照停留后沿工具轴退离（须先持有样品）；触发信号暂未设置，仅按钮触发 -->
-                            <Button Content="视觉拍照" Margin="0,0,8,0" Padding="12,5"
-                                    Command="{Binding Robot.VisionCaptureCommand}"
-                                    Style="{StaticResource SecondaryBtn}" />
-                            <!-- 手动进料：夹爪前往手动进料位取出生产样（已持有该样时再点为放回），流程同点击货架库位 -->
-                            <Button Content="手动进料" Margin="0,0,8,0" Padding="12,5"
-                                    Command="{Binding Robot.ManualFeedCommand}"
-                                    Style="{StaticResource SecondaryBtn}" />
-                            <!-- 进料带A/B 夹取：夹爪前往传送带上生产样的待夹取位取出（已持有该样时再点为放回）；夹取信号暂未设置，仅按钮触发 -->
-                            <Button Content="进料带A夹取" Margin="0,0,8,0" Padding="12,5"
-                                    Command="{Binding Robot.FeedACommand}"
-                                    Style="{StaticResource SecondaryBtn}" />
-                            <Button Content="进料带B夹取" Margin="0,0,8,0" Padding="12,5"
-                                    Command="{Binding Robot.FeedBCommand}"
-                                    Style="{StaticResource SecondaryBtn}" />
-                            <!-- A↔B 往复循环：到位后自动反向运动，直至点击「停止」（循环中置灰防重复启动） -->
-                            <Button Content="A↔B 往复循环" Margin="0,0,8,0" Padding="12,5"
-                                    Command="{Binding Robot.StartLoopCommand}"
-                                    IsEnabled="{Binding Robot.CanStartLoop}"
-                                    Style="{StaticResource PrimaryBtn}" />
-                            <Button Content="停止" Padding="12,5"
-                                    Command="{Binding Robot.StopMotionCommand}"
-                                    Style="{StaticResource SecondaryBtn}" />
-                        </StackPanel>
                         <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,12,0"
                                    Foreground="{DynamicResource Brush.Text.Secondary}"
                                    Text="左键旋转 · 滚轮缩放" />
                         <TextBlock Text="机器人三维监控" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
                     </DockPanel>
+                    <WrapPanel Grid.Row="1" Margin="0,0,0,8">
+                        <Button Content="点位A" Margin="0,0,8,0" Padding="12,5"
+                                Command="{Binding Robot.MoveToPointACommand}"
+                                Style="{StaticResource SecondaryBtn}" />
+                        <Button Content="点位B" Margin="0,0,8,0" Padding="12,5"
+                                Command="{Binding Robot.MoveToPointBCommand}"
+                                Style="{StaticResource SecondaryBtn}" />
+                        <Button Content="回原点" Margin="0,0,8,0" Padding="12,5"
+                                Command="{Binding Robot.MoveToHomeCommand}"
+                                Style="{StaticResource SecondaryBtn}" />
+                        <!-- 测厚：水平夹着样品到测厚结构正上方并对中，J6 带动夹爪与样品翻转 180°（被夹取面转到下面），测量等待后回转（须先持有样品） -->
+                        <Button Content="测厚" Margin="0,0,8,0" Padding="12,5"
+                                Command="{Binding Robot.MeasureThicknessCommand}"
+                                Style="{StaticResource SecondaryBtn}" />
+                        <!-- 激光打标：夹着样品到打标头（scanner+lens）正下方对焦对中，打标停留后沿工具轴退离（须先持有样品）；打标信号暂未设置，仅按钮触发 -->
+                        <Button Content="激光打标" Margin="0,0,8,0" Padding="12,5"
+                                Command="{Binding Robot.LaserMarkCommand}"
+                                Style="{StaticResource SecondaryBtn}" />
+                        <!-- 视觉拍照：夹着样品到相机支架方孔中心正下方（支架之下）对中，样品落在矩形框内，拍照停留后沿工具轴退离（须先持有样品）；触发信号暂未设置，仅按钮触发 -->
+                        <Button Content="视觉拍照" Margin="0,0,8,0" Padding="12,5"
+                                Command="{Binding Robot.VisionCaptureCommand}"
+                                Style="{StaticResource SecondaryBtn}" />
+                        <!-- 手动进料：夹爪前往手动进料位取出生产样（已持有该样时再点为放回），流程同点击货架库位 -->
+                        <Button Content="手动进料" Margin="0,0,8,0" Padding="12,5"
+                                Command="{Binding Robot.ManualFeedCommand}"
+                                Style="{StaticResource SecondaryBtn}" />
+                        <!-- 进料带A/B 夹取：夹爪前往传送带上生产样的待夹取位取出（已持有该样时再点为放回）；夹取信号暂未设置，仅按钮触发 -->
+                        <Button Content="进料带A夹取" Margin="0,0,8,0" Padding="12,5"
+                                Command="{Binding Robot.FeedACommand}"
+                                Style="{StaticResource SecondaryBtn}" />
+                        <Button Content="进料带B夹取" Margin="0,0,8,0" Padding="12,5"
+                                Command="{Binding Robot.FeedBCommand}"
+                                Style="{StaticResource SecondaryBtn}" />
+                        <!-- 归档盒1~6：夹着样品到对应归档盒（CAD guidanghe006 下六个开口托盘）盒口正上方的归档点位，归档停留后竖直提升退离（须先持有样品）；归档信号暂未设置，仅按钮触发 -->
+                        <Button Content="归档盒1" Margin="0,0,8,0" Padding="12,5"
+                                Command="{Binding Robot.Archive1Command}"
+                                Style="{StaticResource SecondaryBtn}" />
+                        <Button Content="归档盒2" Margin="0,0,8,0" Padding="12,5"
+                                Command="{Binding Robot.Archive2Command}"
+                                Style="{StaticResource SecondaryBtn}" />
+                        <Button Content="归档盒3" Margin="0,0,8,0" Padding="12,5"
+                                Command="{Binding Robot.Archive3Command}"
+                                Style="{StaticResource SecondaryBtn}" />
+                        <Button Content="归档盒4" Margin="0,0,8,0" Padding="12,5"
+                                Command="{Binding Robot.Archive4Command}"
+                                Style="{StaticResource SecondaryBtn}" />
+                        <Button Content="归档盒5" Margin="0,0,8,0" Padding="12,5"
+                                Command="{Binding Robot.Archive5Command}"
+                                Style="{StaticResource SecondaryBtn}" />
+                        <Button Content="归档盒6" Margin="0,0,8,0" Padding="12,5"
+                                Command="{Binding Robot.Archive6Command}"
+                                Style="{StaticResource SecondaryBtn}" />
+                        <!-- A↔B 往复循环：到位后自动反向运动，直至点击「停止」（循环中置灰防重复启动） -->
+                        <Button Content="A↔B 往复循环" Margin="0,0,8,0" Padding="12,5"
+                                Command="{Binding Robot.StartLoopCommand}"
+                                IsEnabled="{Binding Robot.CanStartLoop}"
+                                Style="{StaticResource PrimaryBtn}" />
+                        <Button Content="停止" Padding="12,5"
+                                Command="{Binding Robot.StopMotionCommand}"
+                                Style="{StaticResource SecondaryBtn}" />
+                        </WrapPanel>
                     <!-- 3D 视口需显式高度（页面为纵向滚动布局，StackPanel 不约束子项高度） -->
-                    <views:Robot3DViewport Grid.Row="1" DataContext="{Binding Robot}" Height="560" />
+                    <views:Robot3DViewport Grid.Row="2" DataContext="{Binding Robot}" Height="560" />
                 </Grid>
             </Border>
 
