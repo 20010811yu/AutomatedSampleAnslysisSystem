@@ -75,19 +75,10 @@ public sealed partial class RobotAnimationViewModel
         return started;
     }
 
-    /// <summary>启动废料放置序列（UI 线程）：首段立即执行，其余入队。各段均不处置样品（样品始终保持被夹持）。</summary>
+    /// <summary>启动废料放置序列（UI 线程）：按段播放（连续同名的途经点合并为一次连续运动，首段立即执行，其余入队）。各段均不处置样品（样品始终保持被夹持）。</summary>
     private void StartWasteSequence(GraspSequence sequence)
     {
-        lock (_motionLock)
-        {
-            foreach (var step in sequence.Steps.Skip(1))
-            {
-                _motionQueue.Enqueue(new MotionSegment(step.Angles, step.Name, step.ArrivalText, SampleAction.None));
-            }
-        }
-
-        var first = sequence.Steps[0];
-        MoveTo(first.Angles, first.Name, first.ArrivalText, SampleAction.None);
+        Play(sequence.Steps);
     }
 
     /// <summary>点击「废料放置」：夹着样品到废料滑槽上接近传感器正上方的废料点位，废料停留后竖直提升退离。废料信号暂未设置，仅由按钮触发。</summary>

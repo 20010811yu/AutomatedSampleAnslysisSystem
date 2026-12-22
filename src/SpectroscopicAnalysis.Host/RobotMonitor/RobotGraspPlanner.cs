@@ -24,7 +24,7 @@ public sealed record GraspSequence(IReadOnlyList<GraspStep> Steps, Vec3 Approach
 /// 抓取姿态：工具点对准库位中心（样品中心），夹爪水平朝库位进给（工具 +X = 进给方向），两指开合面保持水平、指面朝上（工具 +Z = 世界竖直向上）。
 /// 进给方向正对货架开口：货架A、手动进料位 M01 与进料带待夹取位 CA/CB 取世界 +X，货架B 取世界 −Y；该方向无碰撞/不可达时才尝试其他方向。
 /// 取出序列（货架为层叠式，上下层间隙仅数毫米，不能竖直拔出）：
-///   进场 → 预抓取位（进给反方向 <see cref="StandOffMillimeters"/>）→ 推进到抓取位 → 夹住 → 沿进给反方向抽出货架 → 抬升 <see cref="LiftHeight"/>。
+///   进场 → 预抓取位（进给反方向 <see cref="StandOffMillimeters"/>）→ 推进到抓取位 → 夹住 → 沿进给反方向抽出货架 → 回到待命位。
 /// 放回序列为其逆过程。
 /// 碰撞避让：对每组候选姿态的全部运动段做插值路径碰撞检测，在多组逆解、多个进给方向与多种进场方式之间选出第一条无碰撞序列。
 /// </summary>
@@ -36,16 +36,10 @@ public static class RobotGraspPlanner
     /// <summary>默认退距（mm，即 <see cref="StandOffDistances"/> 的首选值）</summary>
     public const double StandOffMillimeters = 150.0;
 
-    /// <summary>抽出货架后的抬升高度候选（mm，自小到大依次尝试）：贴近机器人基座的库位在最小高度上腕心会落入臂无法折回的区域，改用更高的抬升位。</summary>
-    public static readonly double[] LiftHeights = [150.0, 300.0, 450.0];
-
-    /// <summary>默认抬升高度（mm，即 <see cref="LiftHeights"/> 的首选值）。</summary>
-    public const double LiftHeight = 150.0;
-
     /// <summary>经高位进场时工具点的高度（mm，世界坐标）。</summary>
     public const double TransitHeight = 900.0;
 
-    /// <summary>推进/抽出/抬升等贴近样品的直线运动途经点间距（mm）</summary>
+    /// <summary>推进/抽出等贴近样品的直线运动途经点间距（mm）</summary>
     public const double CartesianStep = 50.0;
 
     /// <summary>竖直下降时途经点间距（mm）：足够密使关节插值贴近空间直线，又不至于把运动切得过碎。</summary>
@@ -126,8 +120,9 @@ public static class RobotGraspPlanner
 
     /// <summary>
     /// <summary>
-    /// 规划取出序列（到待命位 → 进场 → 夹住 → 抽出 → 抬升 → 回到待命位，样品随夹爪运动）；无碰撞序列不可达时返回 null。
-    /// 推进/抽出/抬升均为工具点沿空间直线的运动（细分途经点），避免关节插值的下坠扫到上下层样品。
+    /// 规划取出序列（到待命位 → 进场 → 夹住 → 抽出 → 回到待命位，样品随夹爪运动）；无碰撞序列不可达时返回 null。
+    /// 推进/抽出为工具点沿空间直线的运动（细分途经点），避免关节插值的下坠扫到上下层样品；
+    /// 抽出后夹爪已在货架开口之外，直接回待命位（直达，或经 <see cref="RobotStandby.Path"/> 寻路中转），不再单独抬升。
     /// <paramref name="slots"/>：全部库位中心（货架待命位的方位取整个货架的中心），缺省取 <see cref="RobotSceneAssets.Current"/>。
     /// </summary>
     public static GraspSequence? PlanPick(Vec3 slotWorld, string positionCode, string label, RobotBasePlacement placement,
@@ -143,32 +138,26 @@ public static class RobotGraspPlanner
 
         foreach (var core in Cores(slotWorld, positionCode, placement, current, context, pushCarrying: false))
         {
-            foreach (var liftHeight in LiftHeights)
+            var transit = FindTransit(ready, core.Pre, placement, context, carrying: false);
+            var back = transit is null ? null : standby.Path(core.Pull[^1], ready, placement, context, carrying: true);
+            if (transit is null || back is null)
             {
-                var liftTcp = LiftTcp(slotWorld, core, liftHeight);
-                var lift = Line(core.Pull[^1], liftTcp, core.Orientation, placement, context, carrying: true);
-                var transit = lift is null ? null : FindTransit(ready, core.Pre, placement, context, carrying: false);
-                var back = lift is null || transit is null ? null : standby.Path(lift[^1], ready, placement, context, carrying: true);
-                if (lift is null || transit is null || back is null)
-                {
-                    continue;
-                }
-
-                var steps = new List<GraspStep>();
-                AddStandby(steps, head, standby, action: $"取出 {label}");
-                AddTransit(steps, transit, $"抓取 {label} 进场");
-                AddLine(steps, core.Push, $"抓取 {label} 推进", $"抓取 {label} 抓取位", null, SampleAction.Attach);
-                AddLine(steps, core.Pull, $"取出 {label}", $"取出 {label}", null, SampleAction.None);
-                AddLine(steps, lift, $"取出 {label} 抬升", $"取出 {label} 抬升", null, SampleAction.None);
-                AddStandby(steps, back, standby, $"已取出：{label}");
-                return new GraspSequence(steps, core.Approach);
+                continue;
             }
+
+            var steps = new List<GraspStep>();
+            AddStandby(steps, head, standby, action: $"取出 {label}");
+            AddTransit(steps, transit, $"抓取 {label} 进场");
+            AddLine(steps, core.Push, $"抓取 {label} 推进", $"抓取 {label} 抓取位", null, SampleAction.Attach);
+            AddLine(steps, core.Pull, $"取出 {label}", $"取出 {label}", null, SampleAction.None);
+            AddStandby(steps, back, standby, $"已取出：{label}");
+            return new GraspSequence(steps, core.Approach);
         }
 
         return null;
     }
 
-    /// <summary>规划放回序列（持样到待命位 → 抬升位 → 预放置位 → 推入 → 松开 → 退出 → 抬升 → 回到待命位）；无碰撞序列不可达时返回 null。</summary>
+    /// <summary>规划放回序列（持样到待命位 → 预放置位 → 推入 → 松开 → 退出 → 回到待命位）；无碰撞序列不可达时返回 null。</summary>
     public static GraspSequence? PlanReturn(Vec3 slotWorld, string positionCode, string label, RobotBasePlacement placement,
         IReadOnlyList<double>? current, CollisionContext? context, IReadOnlyDictionary<string, Vec3>? slots = null)
     {
@@ -182,20 +171,15 @@ public static class RobotGraspPlanner
 
         foreach (var core in Cores(slotWorld, positionCode, placement, current, context, pushCarrying: true))
         {
-            foreach (var liftHeight in LiftHeights)
+            var transit = FindTransit(ready, core.Pre, placement, context, carrying: true);
+            // 退出后夹爪已在货架开口之外：直接回待命位（直达，或经寻路中转；停在货架旁低位时寻路会先沿工具轴退开再抬升）
+            var back = transit is null ? null : standby.Path(core.Pull[^1], ready, placement, context, carrying: false);
+            if (transit is null || back is null)
             {
-                // 自预放置位出发求抬升直线，放回时逆向经过（同一组途经点）
-                var up = Line(core.Pre, LiftTcp(slotWorld, core, liftHeight), core.Orientation, placement, context, carrying: true);
-                var transit = up is null ? null : FindTransit(ready, up[^1], placement, context, carrying: true);
-                // 放回后空爪沿取出时的抬升直线升回抬升位（低位直接回待命位会扫到货架结构），再回待命位
-                var back = up is null || transit is null ? null : standby.Path(up[^1], ready, placement, context, carrying: false);
-                if (up is null || transit is null || back is null)
-                {
-                    continue;
-                }
-
-                return BuildReturn(label, head, transit, up, core, standby, back);
+                continue;
             }
+
+            return BuildReturn(label, head, transit, core, standby, back);
         }
 
         return null;
@@ -244,24 +228,15 @@ public static class RobotGraspPlanner
         steps.Add(new GraspStep(line[^1], lastName, arrival, action));
     }
 
-    /// <summary>组装放回序列步骤：到待命位 → 进场 → 沿抬升直线逆向下降 → 推入 → 松开 → 退出 → 沿抬升直线升回抬升位 → 回到待命位。</summary>
-    private static GraspSequence BuildReturn(string label, IReadOnlyList<double[]> head, IReadOnlyList<double[]> transit, List<double[]> up,
+    /// <summary>组装放回序列步骤：到待命位 → 进场（末位即预放置位）→ 推入 → 松开 → 退出 → 回到待命位。</summary>
+    private static GraspSequence BuildReturn(string label, IReadOnlyList<double[]> head, IReadOnlyList<double[]> transit,
         GraspCore core, RobotStandby standby, IReadOnlyList<double[]> back)
     {
         var steps = new List<GraspStep>();
         AddStandby(steps, head, standby, action: $"放回 {label}");
         AddTransit(steps, transit, $"放回 {label} 进场");
-        for (var i = up.Count - 1; i >= 0; i--)
-        {
-            steps.Add(new GraspStep(up[i], $"放回 {label} 下降", null, SampleAction.None));
-        }
-
-        // 抬升直线不含起点：补上末位（预放置位），推入自此开始——否则首段推入自预放置位上方斜向落入，未经碰撞检查
-        steps.Add(new GraspStep(core.Pre, $"放回 {label} 下降", null, SampleAction.None));
-
         AddLine(steps, core.Push, $"放回 {label} 推入", $"放回 {label} 放置位", null, SampleAction.Detach);
         AddLine(steps, core.Pull, $"放回 {label} 退出", $"放回 {label} 退出", null, SampleAction.None);
-        AddLine(steps, up, $"放回 {label} 抬升", $"放回 {label} 抬升", null, SampleAction.None);
         AddStandby(steps, back, standby, $"已放回：{label}");
         return new GraspSequence(steps, core.Approach);
     }
@@ -512,10 +487,6 @@ public static class RobotGraspPlanner
 
     private static Vec3 PreGraspTcp(Vec3 slotWorld, Vec3 approach, RobotBasePlacement placement, double standOff) =>
         placement.ToRobotFrame(slotWorld - approach * standOff);
-
-    /// <summary>抬升位工具点（机器人坐标系）：预抓取位竖直上升 <paramref name="height"/>（竖直即工具 Z 轴，抓取姿态下与世界 +Z 一致）。</summary>
-    private static Vec3 LiftTcp(Vec3 slotWorld, GraspCore core, double height) =>
-        core.PreTcp + core.Orientation * (Up * height);
 
     /// <summary>关节角字典序比较（仅用于候选排序稳定）。</summary>
     private sealed class ArrayComparer : IComparer<double[]>

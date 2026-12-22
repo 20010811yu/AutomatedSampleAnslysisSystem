@@ -79,19 +79,10 @@ public sealed partial class RobotAnimationViewModel
         return started;
     }
 
-    /// <summary>启动激光打标序列（UI 线程）：首段立即执行，其余入队。各段均不处置样品（样品始终保持被夹持）。</summary>
+    /// <summary>启动激光打标序列（UI 线程）：按段播放（连续同名的途经点合并为一次连续运动，首段立即执行，其余入队）。各段均不处置样品（样品始终保持被夹持）。</summary>
     private void StartLaserMarkSequence(GraspSequence sequence)
     {
-        lock (_motionLock)
-        {
-            foreach (var step in sequence.Steps.Skip(1))
-            {
-                _motionQueue.Enqueue(new MotionSegment(step.Angles, step.Name, step.ArrivalText, SampleAction.None));
-            }
-        }
-
-        var first = sequence.Steps[0];
-        MoveTo(first.Angles, first.Name, first.ArrivalText, SampleAction.None);
+        Play(sequence.Steps);
     }
 
     /// <summary>点击「激光打标」：夹着样品到打标头正下方对焦对中，打标停留后沿工具轴退离。打标信号暂未设置，仅由按钮触发。</summary>

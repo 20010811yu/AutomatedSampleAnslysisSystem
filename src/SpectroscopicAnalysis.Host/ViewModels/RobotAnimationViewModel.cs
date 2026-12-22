@@ -59,15 +59,14 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     /// <summary>当前显示关节角（逐帧替换触发视口应用旋转）。</summary>
     private double[] _displayAngles = (double[])RobotPoses.Home.Clone();
 
-    /// <summary>插值起点（每次 MoveTo 时取当前显示角为起点，支持运动中改目标平滑转向）。</summary>
-    private double[] _startAngles = (double[])RobotPoses.Home.Clone();
+    /// <summary>本次连续运动经过的途经姿态（含起点：每次开始新的一段时取当前显示角为起点，支持运动中改目标平滑转向）。</summary>
+    private double[][] _waypoints = [RobotPoses.Home];
 
-    /// <summary>插值目标（默认原点）。</summary>
-    private double[] _targetAngles = (double[])RobotPoses.Home.Clone();
+    /// <summary>本次连续运动各段（途经姿态之间）的累计时长（秒）；末位即总时长。</summary>
+    private double[] _legEnds = [1];
 
-    /// <summary>插值已推进秒数 / 总时长。</summary>
+    /// <summary>插值已推进秒数。</summary>
     private double _elapsed;
-    private double _duration = 1;
 
     /// <summary>目标点名称（完成即置空）。</summary>
     private string? _targetName;
@@ -89,8 +88,11 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
 
     private string _sequenceLabel = string.Empty;
 
-    /// <summary>一段运动：目标关节角 + 目标名 + 可选到位文案 + 到位时对样品的处置。</summary>
-    private sealed record MotionSegment(double[] Angles, string Name, string? ArrivalText, SampleAction Action);
+    /// <summary>
+    /// 一段连续运动：依次经过的途经姿态（两个及以上即为一条直线 / 折线，中间途经点不停顿）+ 目标名 + 可选到位文案 + 到位时对样品的处置。
+    /// 规划器把空间直线按固定间距切成多个途经点（保证夹爪沿直线走），同名的连续途经点在入队时合并为一段（见 <see cref="GroupSteps"/>）。
+    /// </summary>
+    public sealed record MotionSegment(IReadOnlyList<double[]> Waypoints, string Name, string? ArrivalText, SampleAction Action);
 
     public RobotAnimationViewModel(IUiDispatcher ui, ISctSampleRepository samples,
         ISampleDataChangeNotifier sampleDataChanged)
@@ -310,21 +312,59 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
         return started;
     }
 
-    /// <summary>启动抓取序列（UI 线程）：首段立即执行，其余入队；记录库位号与标签供到位时处置样品。</summary>
+    /// <summary>启动抓取序列（UI 线程）：记录库位号与标签供到位时处置样品，再按段播放（首段立即执行，其余入队）。</summary>
     private void StartSequence(GraspSequence sequence, string positionCode, string label)
     {
         _sequenceCode = positionCode;
         _sequenceLabel = label;
+        Play(sequence.Steps);
+    }
+
+    /// <summary>
+    /// 按段播放一个动作序列（UI 线程）：连续同名且不带到位文案 / 样品处置的途经点合并为一段连续运动（整条直线或折线只在首尾缓入缓出，
+    /// 途经点处不停顿）；首段立即执行，其余入队。
+    /// </summary>
+    private void Play(IReadOnlyList<GraspStep> steps)
+    {
+        var segments = GroupSteps(steps);
         lock (_motionLock)
         {
-            foreach (var step in sequence.Steps.Skip(1))
+            foreach (var segment in segments.Skip(1))
             {
-                _motionQueue.Enqueue(new MotionSegment(step.Angles, step.Name, step.ArrivalText, step.Action));
+                _motionQueue.Enqueue(segment);
             }
         }
 
-        var first = sequence.Steps[0];
-        MoveTo(first.Angles, first.Name, first.ArrivalText, first.Action);
+        MoveThrough(segments[0]);
+    }
+
+    /// <summary>
+    /// 把动作序列的运动段合并为连续运动段：从一段起，后续各段若与它同名、且无到位文案与样品处置，则并入同一段（途经姿态依次排列）；
+    /// 到位文案与样品处置取该段最后一个运动段的。停留段（零行程、同名）同样并为一段，时长按途经点数累计。
+    /// </summary>
+    public static IReadOnlyList<MotionSegment> GroupSteps(IReadOnlyList<GraspStep> steps)
+    {
+        var segments = new List<MotionSegment>();
+        foreach (var step in steps)
+        {
+            if (segments.Count > 0
+                && segments[^1].Name == step.Name
+                && segments[^1].ArrivalText is null
+                && segments[^1].Action == SampleAction.None)
+            {
+                segments[^1] = segments[^1] with
+                {
+                    Waypoints = [.. segments[^1].Waypoints, step.Angles],
+                    ArrivalText = step.ArrivalText,
+                    Action = step.Action,
+                };
+                continue;
+            }
+
+            segments.Add(new MotionSegment([step.Angles], step.Name, step.ArrivalText, step.Action));
+        }
+
+        return segments;
     }
 
     /// <summary>是否处于 A↔B 往复循环运动（到位后自动反向运动到另一端点，直至手动停止）。</summary>
@@ -366,33 +406,70 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
         IsMoving = false;
     }
 
-    /// <summary>切换运动目标：以当前显示角为起点重新插值（UI 线程调用；超限目标直接忽略）。</summary>
-    private void MoveTo(double[] target, string name, string? arrivalText = null, SampleAction action = SampleAction.None)
+    /// <summary>运动到单个目标（UI 线程调用；超限目标直接忽略）。</summary>
+    private void MoveTo(double[] target, string name, string? arrivalText = null, SampleAction action = SampleAction.None) =>
+        MoveThrough(new MotionSegment([target], name, arrivalText, action));
+
+    /// <summary>开始一段连续运动（UI 线程调用）：以当前显示角为起点依次经过各途经姿态；任一途经姿态超限则整段忽略。</summary>
+    private void MoveThrough(MotionSegment segment)
     {
-        if (!RobotPoses.IsWithinLimits(target))
+        if (segment.Waypoints.Any(q => !RobotPoses.IsWithinLimits(q)))
         {
             return;
         }
 
         lock (_motionLock)
         {
-            _startAngles = (double[])_displayAngles.Clone();
-            _targetAngles = (double[])target.Clone();
-            var maxDelta = 0.0;
-            for (var i = 0; i < target.Length; i++)
-            {
-                maxDelta = Math.Max(maxDelta, Math.Abs(target[i] - _startAngles[i]));
-            }
-
-            _duration = ComputeDurationSeconds(maxDelta, FactorOf(SelectedSpeed));
+            _waypoints = [_displayAngles, .. segment.Waypoints];
+            _legEnds = ComputeLegEnds(_waypoints, FactorOf(SelectedSpeed));
             _elapsed = 0;
-            _targetName = name;
-            _arrivalText = arrivalText;
-            _segmentAction = action;
+            _targetName = segment.Name;
+            _arrivalText = segment.ArrivalText;
+            _segmentAction = segment.Action;
         }
 
-        CurrentActionText = $"前往{name}…";
+        CurrentActionText = $"前往{segment.Name}…";
         IsMoving = true;
+    }
+
+    /// <summary>
+    /// 连续运动各段的累计时长（秒）：每段按两端途经姿态的最大轴角增量 ÷（基准角速度 90°/s × 百分比系数）折算，上限 <see cref="MaxDurationSeconds"/>；
+    /// 途经点之间的短段不设时长下限（否则切成小段的直线会被拖成一步步爬行）；零行程段（停留）取时长下限 <see cref="MinDurationSeconds"/>。
+    /// </summary>
+    public static double[] ComputeLegEnds(IReadOnlyList<double[]> waypoints, double factor)
+    {
+        var speed = BaseDegreesPerSecond * (factor <= 0 ? 1.0 : factor);
+        var legEnds = new double[waypoints.Count - 1];
+        var total = 0.0;
+        for (var k = 1; k < waypoints.Count; k++)
+        {
+            var maxDelta = MaxDelta(waypoints[k - 1], waypoints[k]);
+            total += maxDelta <= 0 ? MinDurationSeconds : Math.Min(maxDelta / speed, MaxDurationSeconds);
+            legEnds[k - 1] = total;
+        }
+
+        // 整段过短时按比例放慢到时长下限（各段速度一致，且缓入缓出可见）；以末位为总时长
+        if (total < MinDurationSeconds && legEnds.Length > 0)
+        {
+            var scale = MinDurationSeconds / total;
+            for (var k = 0; k < legEnds.Length; k++)
+            {
+                legEnds[k] *= scale;
+            }
+        }
+
+        return legEnds;
+    }
+
+    private static double MaxDelta(IReadOnlyList<double> a, IReadOnlyList<double> b)
+    {
+        var maxDelta = 0.0;
+        for (var i = 0; i < a.Count; i++)
+        {
+            maxDelta = Math.Max(maxDelta, Math.Abs(b[i] - a[i]));
+        }
+
+        return maxDelta;
     }
 
     // ==================== 动画推进循环 ====================
@@ -431,9 +508,9 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
                         continue;
                     }
 
-                    _elapsed = Math.Min(_elapsed + dt, _duration);
-                    frame = Interpolate(_startAngles, _targetAngles, _elapsed / _duration);
-                    if (_elapsed >= _duration)
+                    _elapsed = Math.Min(_elapsed + dt, _legEnds[^1]);
+                    frame = InterpolatePath(_waypoints, _legEnds, _elapsed);
+                    if (_elapsed >= _legEnds[^1])
                     {
                         arrived = _targetName;
                         _targetName = null;
@@ -519,7 +596,7 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
             return false;
         }
 
-        MoveTo(next.Angles, next.Name, next.ArrivalText, next.Action);
+        MoveThrough(next);
         return true;
     }
 
@@ -553,6 +630,36 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
         for (var i = 0; i < start.Length; i++)
         {
             result[i] = start[i] + (target[i] - start[i]) * eased;
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// 连续运动插值（经过多个途经姿态）：整体进度按缓入缓出（smoothstep）推进并折算为沿路径的时间 τ；
+    /// τ 落在第 k 段就在第 k−1、k 两个途经姿态之间**线性**插值——缓动只作用于整条路径，段内不再缓动，途经姿态处才不会停顿。
+    /// 单个途经姿态时与 <see cref="Interpolate"/> 等价。
+    /// </summary>
+    public static double[] InterpolatePath(IReadOnlyList<double[]> waypoints, IReadOnlyList<double> legEnds, double elapsed)
+    {
+        var total = legEnds[^1];
+        var clamped = CompatMath.Clamp(elapsed / total, 0, 1);
+        var tau = clamped * clamped * (3 - 2 * clamped) * total;
+
+        var k = 1;
+        while (k < legEnds.Count && tau > legEnds[k - 1])
+        {
+            k++;
+        }
+
+        var legStart = k > 1 ? legEnds[k - 2] : 0.0;
+        var t = CompatMath.Clamp((tau - legStart) / Math.Max(legEnds[k - 1] - legStart, 1e-9), 0, 1);
+        var start = waypoints[k - 1];
+        var target = waypoints[k];
+        var result = new double[start.Length];
+        for (var i = 0; i < start.Length; i++)
+        {
+            result[i] = start[i] + (target[i] - start[i]) * t;
         }
 
         return result;
