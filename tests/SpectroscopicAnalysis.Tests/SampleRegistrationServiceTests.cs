@@ -5,7 +5,7 @@ using SpectroscopicAnalysis.Host.SctStrategy;
 
 namespace SpectroscopicAnalysis.Tests;
 
-/// <summary>样品注册服务测试：四类样品校验规则 / 编号与架位查重 / 注册成功自动入队映射（与样品档案页注册面板规则一致）。</summary>
+/// <summary>样品注册服务测试：四类样品校验规则 / 编号与架位查重 / 注册入队规则（生产样自动入队、SCT 样仅入库不入队，与样品档案页注册面板规则一致）。</summary>
 public sealed class SampleRegistrationServiceTests
 {
     private readonly FakeSampleRepository _samples = new();
@@ -124,7 +124,7 @@ public sealed class SampleRegistrationServiceTests
     }
 
     [Fact]
-    public async Task 标准样_架位厚度使用次数齐全时入库初始化并入队标准化()
+    public async Task 标准样_架位厚度使用次数齐全时入库初始化为可用且不入队()
     {
         var error = await Create().RegisterAsync(MakeSctForm(SampleType.SettingUp));
 
@@ -135,11 +135,11 @@ public sealed class SampleRegistrationServiceTests
         Assert.Equal(0, sample.UsageCount);
         Assert.Equal(SampleStatus.Normal, sample.Status);
         Assert.True(sample.IsActive);
-        Assert.Equal(SctTaskType.Standardize, _engine.Submitted.Single().TaskType);
+        Assert.Empty(_engine.Submitted);                 // SCT 样注册仅入库即可用，不进入任务队列
     }
 
     [Fact]
-    public async Task 标准样_未填初始厚度注册置需测高厚度未知()
+    public async Task 标准样_未填初始厚度注册置需测高厚度未知且不入队()
     {
         var form = MakeSctForm(SampleType.SettingUp);
         form.InitialThickness = "";                          // 初始厚度留空（非必填）
@@ -152,10 +152,7 @@ public sealed class SampleRegistrationServiceTests
         Assert.Equal(0, sample.InitialThickness);
         Assert.Equal(SampleStatus.NeedMeasure, sample.Status);   // 强制首次使用前测高（编排器前置/人工登记恢复）
         Assert.False(sample.IsActive);
-        // 仅入队测高任务（Reason 带注册测高标记），测高合格后由编排器补入分析任务
-        var submitted = _engine.Submitted.Single();
-        Assert.Equal(SctTaskType.HeightMeasure, submitted.TaskType);
-        Assert.Equal(SctTaskType.ReasonRegistrationMeasure, submitted.Reason);
+        Assert.Empty(_engine.Submitted);                 // 注册不入队测高：仅作兜底候选，由前置测高/人工测高闭环
     }
 
     [Fact]
@@ -171,13 +168,13 @@ public sealed class SampleRegistrationServiceTests
     }
 
     [Fact]
-    public async Task 检查样_入队控制检查()
+    public async Task 检查样_入库不入控制检查队列()
     {
         var error = await Create().RegisterAsync(MakeSctForm(SampleType.Control, "CTL-001", alloy: "纯铝-Al99.70"));
 
         Assert.Null(error);
         Assert.Equal("纯铝-Al99.70", _samples.Store.Single().AlloyType);
-        Assert.Equal(SctTaskType.ControlCheck, _engine.Submitted.Single().TaskType);
+        Assert.Empty(_engine.Submitted);                 // 控制检查由策略引擎按插入策略选样下发，注册不入队
     }
 
     [Fact]
@@ -190,13 +187,13 @@ public sealed class SampleRegistrationServiceTests
     }
 
     [Fact]
-    public async Task 控样_合金必填并映射类型标准化任务()
+    public async Task 控样_合金必填且入库不入类型标准化队列()
     {
         var error = await Create().RegisterAsync(MakeSctForm(SampleType.TypeStd, "TYP-001", alloy: "变形铝-3003"));
 
         Assert.Null(error);
         Assert.Equal("变形铝-3003", _samples.Store.Single().AlloyType);
-        Assert.Equal(SctTaskType.TypeStandardize, _engine.Submitted.Single().TaskType);
+        Assert.Empty(_engine.Submitted);                 // 类型标准化由换牌号/期限/人工触发，注册不入队
     }
 
     [Fact]
@@ -303,10 +300,25 @@ public sealed class SampleRegistrationServiceTests
         Assert.Equal(control.RackPosition, twin.RackPosition);  // 同一物理样品同架位
         Assert.Equal(twin.MaxUsageCount, control.MaxUsageCount);
         Assert.Equal(0, twin.UsageCount);
-        // 仅检查样入控制检查队列，孪生不主动入队（由合金切换/期限/生产前置触发）
-        var submitted = Assert.Single(_engine.Submitted);
-        Assert.Equal(SctTaskType.ControlCheck, submitted.TaskType);
-        Assert.Equal("HC-01", submitted.SampleId);
+        // 注册不入队：检查样本体与孪生档案均仅入库（由合金切换/期限/生产前置等触发选样）
+        Assert.Empty(_engine.Submitted);
+    }
+
+    [Fact]
+    public async Task 检查样兼任_未填初始厚度双档案均需测高且不入队()
+    {
+        var form = MakeSctForm(SampleType.Control, "HC-01", alloy: "变形铝-6063");
+        form.InitialThickness = "";
+        form.RegisterAsTypeStdTwin = true;
+
+        var error = await Create().RegisterAsync(form);
+
+        Assert.Null(error);
+        var control = _samples.Store.Single(s => s.SampleId == "HC-01");
+        var twin = _samples.Store.Single(s => s.SampleId == "HC-01-T");
+        Assert.Equal(SampleStatus.NeedMeasure, control.Status);   // 厚度未知：首次使用前须测高
+        Assert.Equal(SampleStatus.NeedMeasure, twin.Status);      // 孪生随主样
+        Assert.Empty(_engine.Submitted);                          // 双档案均不因注册入队测高
     }
 
     [Fact]

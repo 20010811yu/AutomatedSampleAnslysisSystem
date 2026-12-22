@@ -1009,7 +1009,7 @@ public sealed partial class SamplesViewModel : ObservableObject, IPageLifecycle
     [RelayCommand]
     private void OpenSampleRegister()
     {
-        // 提交委托：表单 → 注册表单数据 → 注册服务（校验/查重/入库/自动入队，与生产日志入口同一服务）
+        // 提交委托：表单 → 注册表单数据 → 注册服务（校验/查重/入库；生产样自动入队、SCT 样仅入库即用，与生产日志入口同一服务）
         var form = new SampleRegisterFormViewModel(async vm =>
         {
             try
@@ -1029,7 +1029,7 @@ public sealed partial class SamplesViewModel : ObservableObject, IPageLifecycle
 
         if (_dialogs.ShowSampleRegister(form))
         {
-            // 注册成功：入库与入队已完成，切回样品台账表并刷新（新注册样品立即可见）
+            // 注册成功：入库已完成（生产样同时入队），切回样品台账表并刷新（新注册样品立即可见）
             ActiveTable = TableSample;
             LoadCommand.Execute(null);
 

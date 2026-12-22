@@ -389,25 +389,6 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
                 {
                     heightBelowMin = true;   // 低于最小厚度 → 置 Disabled，日志按失败留痕（引擎 §8 同语义）
                 }
-                else if (!string.IsNullOrEmpty(task.SampleId)
-                    && task.Reason.StartsWith(SctTaskType.ReasonRegistrationMeasure, StringComparison.Ordinal))
-                {
-                    // 注册测高（新样未填初始厚度）合格：按样品类型补入注册分析任务（自动入队闭环）
-                    var sct = _samples.GetAll().FirstOrDefault(s =>
-                        string.Equals(s.SampleId, task.SampleId, StringComparison.Ordinal));
-                    var followUp = sct?.SampleType switch
-                    {
-                        SampleType.SettingUp => SctTaskType.Standardize,
-                        SampleType.Control => SctTaskType.ControlCheck,
-                        SampleType.TypeStd => SctTaskType.TypeStandardize,
-                        _ => null,
-                    };
-                    if (followUp is not null)
-                    {
-                        _engine.SubmitTask(followUp, task.SampleId, "测高合格，注册分析任务自动入队");
-                        _systemLog.Log(LogCategoryOf(followUp), $"样品 {task.SampleId} 测高合格，注册分析任务已自动入队");
-                    }
-                }
 
                 break;
             case SctTaskType.Standardize:

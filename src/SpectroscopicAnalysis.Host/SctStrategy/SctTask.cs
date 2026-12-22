@@ -28,12 +28,6 @@ public static class SctTaskType
     public const string ReasonProductionGrading = "分析完成待判级";
 
     /// <summary>
-    /// 注册测高触发原因前缀（新样注册未填初始厚度时入队 HeightMeasure 用）。
-    /// 编排器据此在测高合格后按样品类型补入注册分析任务（自动入队闭环）。
-    /// </summary>
-    public const string ReasonRegistrationMeasure = "新样注册未填初始厚度，先测高确认";
-
-    /// <summary>
     /// 人工测高触发原因（SCT 管理页"测高"按钮入队 HeightMeasure 用）。
     /// 编排器据此放行 Normal 样真正执行测高流程（非人工原因的任务对已闭环样仍走跳过兜底）。
     /// </summary>

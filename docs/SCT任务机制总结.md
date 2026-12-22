@@ -1,24 +1,24 @@
 # SCT 任务机制总结
 
-> 生成时间：2026-11-27 · 基于当前代码实现梳理（非规范文档，规范以 `docs/上位机任务清单.md`、`docs/开发规范.md` 为准）
+> 生成时间：2026-11-27 · 基于当前代码实现梳理（非规范文档，规范以 `docs/上位机任务清单.md`、`docs/开发规范.md` 为准）· 2026-12-22 更新：SCT 样注册不再自动入队
 
 ## 一、样品注册（`src/SpectroscopicAnalysis.Host/SampleManager/SampleRegistrationService.cs`）
 
+- **注册不入队（2026-12-22 调整）**：SCT 样（标准样/检查样/控样）注册信息**入库即可用，不进入任务队列**——注册服务入库后不再向策略引擎 `SubmitTask`（原按类型入队 Standardize/ControlCheck/TypeStandardize 的映射已移除）；标准化/控制检查/类型标准化一律由策略引擎按期限届满、换牌号、检查样插入策略、人工触发等机制自行选样下发。**生产样注册不受影响**：仍逐个入队 Production 分析任务（reason "样品注册自动入队"）。
 - **牌号复用（生产样/检查样/控样）**：注册表单（`RegisterSampleDialogWindow.xaml` / `SampleRegisterFormViewModel.cs`）三类样品共用「铝锭类型（纯铝/铸造铝/变形铝）+ 牌号」二级联动下拉（数据源 `CompositionStandards.GradeChoicesFor`），必选并自动合成 `"类别-牌号"` 写入 `AlloyType`；**例外——纯铝（原铝）生产样分析前牌号未知**：`SampleRegisterFormViewModel.IsRawAluminumProduction == true` 时牌号下拉替换为只读提示「原铝未知牌号，分析测得元素含量后对照判定标准表自动定级」，`AlloyType` 自动置裸 `"纯铝"` 免选牌号；服务端 `ValidateForm` 统一校验（纯铝生产样 `requireSpecificRawGrade: false` 放行裸 `"纯铝"`，检查样/控样 `requireSpecificRawGrade: true` 仍必填具体牌号）与铸造铝代号合法性；标准样（`SettingUp`）不关联牌号（数据库触发器 `trg_SCT_Sample_AlloyType_Allowed` / `_Update` 强制拦截，存量升级自动移除旧版 `TypeStdOnly` 触发器）。
 - **样品直径必填（全类型）**：注册表单（`RegisterSampleDialogWindow.xaml` / `SampleRegisterFormViewModel.cs`）与注册服务 `ValidateForm` 对生产样/标准样/检查样/控样统一校验「样品直径 (mm)*」（须为大于 0 的有限数值），分别持久化至 `Production_Sample.Diameter` 与 `SCT_Sample.Diameter`（单位 mm；存量库经 `DbInitializer.EnsureCreated` 自动幂等补列，旧行保留 NULL、展示为 "—"）。
 - **初始厚度非必填**：填了须 >0 且 > 最小厚度；留空合法。SCT 样必填架位、最小厚度、最大使用次数。
-- **已填初始厚度** → `CurrentThickness = InitialThickness`，状态 `Normal`、激活。
-- **未填初始厚度** → 存 **0 哨兵**（展示显示 "—"），状态置 `NeedMeasure`、不激活，并**自动入队 HeightMeasure 测高任务**（reason 用专用前缀 `ReasonRegistrationMeasure`，定义于 `SctStrategy/SctTask.cs:28`）。
+- **已填初始厚度** → `CurrentThickness = InitialThickness`，状态 `Normal`、激活，注册后立即可被选样。
+- **未填初始厚度** → 存 **0 哨兵**（展示显示 "—"），状态置 `NeedMeasure`、不激活；**注册不再入队 HeightMeasure**，仅作兜底候选：被选中承担 SCT 操作时由编排器强制前置测高（见第四节），亦可经 SCT 管理页「测高」按钮（`ReasonManualHeightMeasure`）或人工测高登记恢复；启动自查会对仍需测高的样进报警面板提示。
 - **孪生样品**：检查样兼任控样时同批创建 `-T` 后缀孪生档案（常量 `TwinIdSuffix`），同架位、`PairSampleId` 互指，检查样本体与孪生档案**共同写入选定牌号与样品直径**；孪生复制主样状态（未填厚度同样 NeedMeasure）。
 - **认证标准值录入（检查样/控样）**：注册弹窗（`RegisterSampleDialogWindow.xaml` `CertValueRow` / `SampleRegisterFormViewModel.ElementValueInputs`）针对 `Control`/`TypeStd` 展示 **Al + 9 元素（Si/Fe/Cu/Mg/Zn/Mn/Ti/V/Ga）** 标准值与可选不确定度录入区（可全留空，填了须满足标准值 ∈ (0,100]、不确定度 ≥ 0 且不可只填不确定度）；注册服务 `ValidateAndParseCertifiedValues` 二次校验后，在样品入库后经 `ISctCertifiedValueRepository.ReplaceBySampleId`（`Data/Repositories/SctCertifiedValueRepository.cs`）单事务写入 `SCT_CertifiedValue`。**兼任孪生（`-T`）不重复写行**，与检查样本体共享同一套标准值——样品档案详情面板（`ViewModels/SamplesViewModel.cs` `RefreshDetailAsync`）经 `GetBySampleIdOrPair(sampleId, pairSampleId)` 回退查询并在标题旁提示「（与孪生档案 xxx 共用）」。
 
 ## 二、测高触发（`src/SpectroscopicAnalysis.Host/SctStrategy/SctStrategyEngine.cs`）
 
-三条触发路径均置 NeedMeasure 并入队测高：
+注册未填初始厚度只置 NeedMeasure、**不入队**（见第一节）。以下两条触发路径置 NeedMeasure 并入队测高：
 
-1. **注册未填初始厚度**（注册时）；
-2. **阈值联动**：分析完成后（`CheckUsageThreshold`，:950-977）`Normal` 样 `UsageCount >= MaxUsageCount` → 置 NeedMeasure + 停用 + Warning 日志 + 自动入队测高（同类型同目标去重兜底）；
-3. **孪生联动**：主样达阈值后孪生同步置 NeedMeasure，**各自独立入队**，各自经 `NotifyHeightMeasured` 闭环。
+1. **阈值联动**：分析完成后（`CheckUsageThreshold`，:950-977）`Normal` 样 `UsageCount >= MaxUsageCount` → 置 NeedMeasure + 停用 + Warning 日志 + 自动入队测高（同类型同目标去重兜底）；
+2. **孪生联动**：主样达阈值后孪生同步置 NeedMeasure，**各自独立入队**，各自经 `NotifyHeightMeasured` 闭环。
 
 选样时 NeedMeasure 样仅作兜底候选（Normal 优先），执行前由编排器强制前置测高。
 
@@ -38,7 +38,7 @@
 
 - **固定优先级**（`SctStrategyEngine.cs`）：Standardize(1) > ControlCheck(2) > TypeStandardize(3) > **HeightMeasure(4)** > Production(5) > **Grading(6，判级)** > Archive(7)，同档 FIFO + 手动置顶（MoveToTop）；同时仅一个任务 Running，失败不自动重试。
 - **判级任务**（生产样专用，独立可调度）：生产样分析归档后，纯铝样（`CompositionStandards.IsRawAluminumAlloy`：裸 `"纯铝"` 或 `"纯铝-*"`）且元素浓度就绪时自动入队 Grading 任务（浓度随任务上下文 `SctTask.ElementConcentrations` 内存传递）；编排器 `RunGradingAsync` 调 Correction 判定模块按 GB/T 1196-2023 自动定级：**定级成功（如 `Al99.70`）经 `ProductionSampleRepository.UpdateLatestResultGrading(sampleId, true, "纯铝-Al99.70")` 单事务同表回写 `Analysis_Result.IsPass/GradedAlloy` 与 `Production_Sample.AlloyType`**（`Analysis_Result.GradedAlloy` 列由 `DbInitializer` 对存量库幂等加列迁移）；**全不达标**回写 `IsPass=false` 并保留裸 `"纯铝"`，超标明细按最宽松档 `Al99.00`（`CompositionStandards.GetWidestRawAluminumGrade()`，修复原实现误取列表末位 E 系牌号的问题）核查展示。铸造铝合金（GB/T 1173 表3/表4）：AlloyType 约定"铸造铝-牌号"（如"铸造铝-ZL101-S"，支持 ZL101A 别名），主元素按区间判定，ZL101/ZL104 拆分 -S（砂型）/-J（金属型）档别后缀、按所选档别单档 Fe 上限判定，旧无后缀牌号不再识别（判级跳过）；其他类别（变形铝/未知）判级跳过并记日志。
-- **测高→分析闭环**：注册测高合格后，编排器（WorkflowOrchestrator.cs:360-378）按样品类型补入后续分析任务：SettingUp→Standardize、Control→ControlCheck、TypeStd→TypeStandardize（reason "测高合格，注册分析任务自动入队"）。
+- **测高闭环（注册不入队）**：SCT 样注册不向任务队列提交任何任务（含未填厚度的测高任务），原「注册测高合格后按样品类型补入注册分析任务」闭环（`ReasonRegistrationMeasure` 常量与编排器对应分支）已于 2026-12-22 移除；注册未填厚度的 NeedMeasure 样由上述内联前置测高兜底闭环，或经 SCT 管理页「测高」/人工测高登记恢复。
 
 ## 六、状态枚举
 
@@ -60,8 +60,8 @@ MeasuringHeight 仅测高链经过，UpdatingCoeff 仅标准化链；主任务�
 ## 八、测试覆盖（`tests/SpectroscopicAnalysis.Tests/`）
 
 - `SctStrategyEngineTests.cs`：NeedMeasure 兜底选样、阈值联动入队、首测回填初始厚度、恢复 Normal、过薄 Disabled、孪生联动。
-- `WorkflowOrchestratorTests.cs`：测高回填、注册测高补分析任务、前置测高合格继续、不合格换样、无替代样失败。
-- `SampleRegistrationServiceTests.cs`：NeedMeasure 注册+测高入队、孪生档案、检查样/控样认证标准值校验写入与孪生共享。
+- `WorkflowOrchestratorTests.cs`：测高回填、前置测高合格继续、不合格换样、无替代样失败。
+- `SampleRegistrationServiceTests.cs`：SCT 样注册不入队（已填厚度 Normal 可用 / 未填厚度 NeedMeasure，均不 SubmitTask）、生产样注册自动入队、孪生档案、检查样/控样认证标准值校验写入与孪生共享。
 - `SctCertifiedValueRepositoryTests.cs`：SQLite 集成测试（`ReplaceBySampleId` 事务覆盖、`GetBySampleIdOrPair` 孪生回退）、注册表单 VM 标准值校验与映射、样品档案详情孪生共享提示。
 - 另有 `SctManualTriggerTests`、`SctPageTests`、`SctSampleRepositoryTests` 等。
 
@@ -125,4 +125,4 @@ UI 入口：顶栏模式按钮（`MainViewModel.SetModeCommand`，启动默认�
 
 ## 总结
 
-SCT 机制已完整落地：0 哨兵 + NeedMeasure 注册链路、阈值/孪生联动自动入队测高、内联前置测高 + 任务内换样兜底、首测回填初始厚度、过薄禁用状态机、注册测高→按类型补分析任务的编排闭环均有实现与单测覆盖，与任务清单 §三描述一致。
+SCT 机制已完整落地：0 哨兵 + NeedMeasure 注册链路（注册只入库不入队）、阈值/孪生联动自动入队测高、内联前置测高 + 任务内换样兜底、首测回填初始厚度、过薄禁用状态机均有实现与单测覆盖，与任务清单 §三描述一致。

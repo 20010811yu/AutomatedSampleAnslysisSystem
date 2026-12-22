@@ -154,7 +154,7 @@ public partial class App
                 services.AddSingleton<LoggingAlarm.ISystemLogCollector, LoggingAlarm.SystemLogCollector>();
                 services.AddSingleton<IErrorCollector, ErrorCollector>();
                 services.AddSingleton<Ui.IDialogService, Ui.DialogService>();
-                // 样品注册服务（样品档案页与主控台共用：校验/查重/入库/自动入队）
+                // 样品注册服务（样品档案页与主控台共用：校验/查重/入库；生产样自动入队、SCT 样仅入库即用）
                 services.AddSingleton<SampleManager.ISampleRegistrationService, SampleManager.SampleRegistrationService>();
                 services.AddSingleton<SampleManager.ISampleDataChangeNotifier, SampleManager.SampleDataChangeNotifier>();
                 // 校正计算引擎（纯计算：线性模型 + IEC 干扰迭代；干扰系数由调用方提供）

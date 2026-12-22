@@ -162,34 +162,13 @@ public sealed class SampleRegistrationService : ISampleRegistrationService
             return $"入库失败：{ex.Message}";
         }
 
-        // 注册完成自动加入任务队列：任务类型按样品类型映射（引擎同目标同类型自动去重）。
-        // 未填初始厚度的样（NeedMeasure）先入测高任务确认厚度，测高合格后由编排器按样品类型补入分析任务
-        string taskType;
-        string reason;
-        if (sample is not null && sample.Status == SampleStatus.NeedMeasure)
-        {
-            taskType = SctTaskType.HeightMeasure;
-            reason = SctTaskType.ReasonRegistrationMeasure;
-        }
-        else
-        {
-            taskType = productionSamples.Count > 0
-                ? SctTaskType.Production
-                : type switch
-                {
-                    SampleType.SettingUp => SctTaskType.Standardize,
-                    SampleType.Control => SctTaskType.ControlCheck,
-                    SampleType.TypeStd => SctTaskType.TypeStandardize,
-                    _ => SctTaskType.Production,
-                };
-            reason = "样品注册自动入队";
-        }
-        // 生产样编号为自动生成：逐个入队；日志一条记录（数量 >1 时含编号范围）。其余类型取表单编号
+        // 生产样注册：编号自动生成，逐个加入任务队列执行生产样分析（引擎同目标同类型自动去重）；
+        // 日志一条记录（数量 >1 时含编号范围）
         if (productionSamples.Count > 0)
         {
             foreach (var productionSample in productionSamples)
             {
-                _engine.SubmitTask(taskType, productionSample.SampleId, reason);
+                _engine.SubmitTask(SctTaskType.Production, productionSample.SampleId, "样品注册自动入队");
             }
             var firstId = productionSamples[0].SampleId;
             var summary = productionSamples.Count == 1
@@ -198,8 +177,12 @@ public sealed class SampleRegistrationService : ISampleRegistrationService
             _systemLog.Log("UI操作", $"样品注册：{summary}（{form.SampleType}）");
             return null;
         }
+
+        // SCT 样（标准样/检查样/控样）注册：信息入库即可用，不进入任务队列执行 SCT 操作——
+        // 标准化/控制检查/类型标准化由策略引擎按期限/换牌号/人工触发等机制自行选样下发。
+        // 未填初始厚度的样保持 NeedMeasure：仅作兜底候选，执行前由编排器强制前置测高，
+        // 亦可经 SCT 管理页「测高」或人工测高登记恢复可用
         var registeredId = form.SampleId.Trim();
-        _engine.SubmitTask(taskType, registeredId, reason);
         _systemLog.Log("UI操作", twinSample is null
             ? $"样品注册：{registeredId}（{form.SampleType}）"
             : $"样品注册：{registeredId}（{form.SampleType}，兼任控样，孪生档案 {twinSample.SampleId}）");
