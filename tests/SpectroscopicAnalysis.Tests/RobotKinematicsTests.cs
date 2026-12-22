@@ -194,14 +194,18 @@ public sealed class RobotKinematicsTests
         Assert.True(arrived, $"取出未在时限内完成：{vm.CurrentActionText}");
         Assert.Equal("已取出：A12（TS-AL9985），已回到待命位（货架A），等待指令", vm.CurrentActionText);
 
-        // 携带状态：夹住时的关节角对应的工具点 = 库位中心；当前已抬升到库位上方之外
+        // 携带状态：夹住时的关节角对应的工具点 = 库位中心；当前已离开库位、停在货架A 的待命位
         Assert.Equal("A12", vm.CarriedSampleCode);
         var graspTcp = scene.Placement!.ToWorld(RobotKinematics.Forward(vm.CarriedSampleAngles!).Position);
         Assert.Equal(slot.X, graspTcp.X, 3);
         Assert.Equal(slot.Y, graspTcp.Y, 3);
         Assert.Equal(slot.Z, graspTcp.Z, 3);
         var nowTcp = scene.Placement!.ToWorld(RobotKinematics.Forward(vm.JointAngles).Position);
-        Assert.True(nowTcp.Z > slot.Z + 100, "取出后应抬升到库位上方");
+        var standbyTcp = RobotStandby.Of(RobotStandbyGroup.RackA, scene.Placement, scene.Slots).ToolWorld(scene.Placement);
+        Assert.Equal(standbyTcp.X, nowTcp.X, 3);
+        Assert.Equal(standbyTcp.Y, nowTcp.Y, 3);
+        Assert.Equal(standbyTcp.Z, nowTcp.Z, 3);
+        Assert.True((nowTcp - slot).Length > 100, $"取出后应离开库位回到待命位，距库位 {(nowTcp - slot).Length:F0}mm");
 
         // 持样时点别的库位：拒绝
         Assert.False(await vm.GraspSlotAsync("A13", "TS-X"));

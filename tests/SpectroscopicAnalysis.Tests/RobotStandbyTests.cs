@@ -115,19 +115,34 @@ public sealed class RobotStandbyTests
     }
 
     [Fact]
-    public void 待命位_任意两组之间双向直达无碰撞()
+    public void 待命位_任意两组之间双向可达且全程无碰撞()
     {
+        // 待命位设在各组点位近旁（货架前、台面上方等较低较远的位置），两个待命位之间的关节插值直线可能穿过设备；
+        // 要求的是可达且全程无碰撞：直达，或经 RobotStandby.Path 的中转（高位 / 原点 / 其余待命位 / 正上方下降），持样与空爪皆可。
         var context = Context();
         var poses = Groups.ToDictionary(g => g, g => RobotStandby.Of(g, Placement, Scene.Slots).Pose(RobotPoses.Home, Placement, context, carrying: true)!);
         foreach (var a in Groups)
         {
             foreach (var b in Groups.Where(g => g != a))
             {
-                var from = RobotStandby.Of(a, Placement, Scene.Slots).Pose(poses[b], Placement, context, carrying: true)!;
-                Assert.False(RobotCollision.PathCollides(from, poses[b], Placement, context, carrying: true),
-                    $"{RobotStandby.NameOf(a)} → {RobotStandby.NameOf(b)} 持样直达与障碍相交");
-                Assert.False(RobotCollision.PathCollides(from, poses[b], Placement, context, carrying: false),
-                    $"{RobotStandby.NameOf(a)} → {RobotStandby.NameOf(b)} 空爪直达与障碍相交");
+                foreach (var carrying in new[] { true, false })
+                {
+                    var from = RobotStandby.Of(a, Placement, Scene.Slots).Pose(poses[b], Placement, context, carrying)!;
+                    var to = RobotStandby.Of(b, Placement, Scene.Slots).Pose(from, Placement, context, carrying)!;
+                    var path = RobotStandby.Of(b, Placement, Scene.Slots).Path(from, to, Placement, context, carrying);
+                    Assert.True(path is not null, $"{RobotStandby.NameOf(a)} → {RobotStandby.NameOf(b)}{(carrying ? "持样" : "空爪")}无可达的无碰撞路径");
+
+                    var start = from;
+                    foreach (var q in path!)
+                    {
+                        Assert.True(RobotPoses.IsWithinLimits(q), $"{RobotStandby.NameOf(a)} → {RobotStandby.NameOf(b)}：途经姿态超轴限幅");
+                        Assert.False(RobotCollision.PathCollides(start, q, Placement, context, carrying),
+                            $"{RobotStandby.NameOf(a)} → {RobotStandby.NameOf(b)}{(carrying ? "持样" : "空爪")}路径与障碍相交");
+                        start = q;
+                    }
+
+                    AssertStandby(start, RobotKinematics.Forward(to).Position, $"{RobotStandby.NameOf(a)} → {RobotStandby.NameOf(b)}");
+                }
             }
         }
     }
@@ -149,7 +164,7 @@ public sealed class RobotStandbyTests
             {
                 var sequence = command.Plan(from);
                 Assert.True(sequence is not null, $"自「{source}」出发执行「{command.Name}」无可达的无碰撞路径");
-                AssertSegmentsClear(sequence!, command, $"自「{source}」执行「{command.Name}」");
+                AssertSegmentsClear(sequence!, command, $"自「{source}」执行「{command.Name}」", from);
             }
         }
     }
@@ -176,6 +191,7 @@ public sealed class RobotStandbyTests
         };
         var pickAttach = pick.Steps.ToList().FindIndex(s => s.Action == SampleAction.Attach);
         var putDetach = put.Steps.ToList().FindIndex(s => s.Action == SampleAction.Detach);
+        var putExited = put.Steps.ToList().FindLastIndex(s => s.Name.Contains("退出", StringComparison.Ordinal));
         for (var i = 2; i < pick.Steps.Count - 1; i += 3)
         {
             var carried = i >= pickAttach;
@@ -184,8 +200,9 @@ public sealed class RobotStandbyTests
 
         for (var i = 2; i < put.Steps.Count - 1; i += 3)
         {
-            var detached = i >= putDetach;
-            sources.Add(($"放回 B16 第{i}段", put.Steps[i].Angles, !detached, detached ? null : "B16"));
+            // 松开后夹爪仍张着卡在样品所在位置、尚未退出货架口：该库位按空位计（否则夹爪与刚放好的样品在碰撞模型里重叠）
+            var cleared = i > putExited;
+            sources.Add(($"放回 B16 第{i}段", put.Steps[i].Angles, i < putDetach, cleared ? null : "B16"));
         }
 
         foreach (var (name, sequence) in holding)
@@ -269,21 +286,70 @@ public sealed class RobotStandbyTests
             Assert.True(sequence is not null, $"「{name}」无可达的无碰撞路径");
             var steps = sequence!.Steps;
 
-            var expected = RobotKinematics.Forward(standby.Pose(null, Placement, null, carrying: true)!);
-            var first = RobotKinematics.Forward(steps[0].Angles);
-            var last = RobotKinematics.Forward(steps[^1].Angles);
-            Assert.Equal(expected.Position.X, first.Position.X, 3);
-            Assert.Equal(expected.Position.Y, first.Position.Y, 3);
-            Assert.Equal(expected.Position.Z, first.Position.Z, 3);
-            Assert.Equal(expected.Position.X, last.Position.X, 3);
-            Assert.Equal(expected.Position.Y, last.Position.Y, 3);
-            Assert.Equal(expected.Position.Z, last.Position.Z, 3);
-
+            var expected = RobotKinematics.Forward(standby.Pose(null, Placement, null, carrying: true)!).Position;
             var name0 = $"待命位（{standby.Name}）";
-            Assert.EndsWith(name0, steps[0].Name);
+
+            // 进场段：自起始姿态去待命位的一个或几个运动段，同名（带动作名），末位即待命位
+            var headName = steps[0].Name;
+            Assert.EndsWith($"：{name0}", headName);
+            var headEnd = steps.ToList().FindLastIndex(s => s.Name == headName);
+            Assert.True(headEnd >= 0 && headEnd < steps.Count - 1, $"「{name}」进场段之后应有动作段");
+            AssertStandby(steps[headEnd].Angles, expected, $"「{name}」进场段末位");
+
+            // 收尾段：回到待命位，末位即待命位，到位文案为完成前缀 + 等待指令
             Assert.StartsWith(name0, steps[^1].Name);
+            AssertStandby(steps[^1].Angles, expected, $"「{name}」末段");
             Assert.Equal($"{prefix}，已回到待命位（{standby.Name}），等待指令", steps[^1].ArrivalText);
         }
+    }
+
+    [Fact]
+    public void 待命位_设在本组点位近旁()
+    {
+        // 各组待命位到本组全部点位工具点的平均距离上限（mm）= 标定值 + 50 余量（标定值见 RobotStandby.Definitions 注释）
+        var limits = new Dictionary<RobotStandbyGroup, double>
+        {
+            [RobotStandbyGroup.RackA] = 270,
+            [RobotStandbyGroup.Feed] = 220,
+            [RobotStandbyGroup.Archive] = 345,
+            [RobotStandbyGroup.Camera] = 100,
+            [RobotStandbyGroup.RackB] = 290,
+            [RobotStandbyGroup.Thickness] = 295,
+            [RobotStandbyGroup.Mark] = 120,
+            [RobotStandbyGroup.Spark] = 140,
+            [RobotStandbyGroup.Waste] = 235,
+        };
+
+        foreach (var (group, limit) in limits)
+        {
+            var standby = RobotStandby.Of(group, Placement, Scene.Slots);
+            var tool = standby.ToolWorld(Placement);
+            var distances = TargetPoints(group).Select(t => (tool - t).Length).ToList();
+            var mean = distances.Average();
+            Assert.True(mean <= limit, $"{standby.Name} 待命位 {tool} 离本组点位平均 {mean:F0}mm，超过上限 {limit}mm（最远 {distances.Max():F0}mm）");
+        }
+    }
+
+    /// <summary>本组全部点位的工具点（世界坐标）：货架 / 进料带取库位中心，归档与废料取点位工具点高度，其余工位取动作时的工具点。</summary>
+    private static Vec3[] TargetPoints(RobotStandbyGroup group) => group switch
+    {
+        RobotStandbyGroup.RackA => Scene.Slots.Where(kv => kv.Key.StartsWith("A", StringComparison.Ordinal)).Select(kv => kv.Value).ToArray(),
+        RobotStandbyGroup.RackB => Scene.Slots.Where(kv => kv.Key.StartsWith("B", StringComparison.Ordinal)).Select(kv => kv.Value).ToArray(),
+        RobotStandbyGroup.Feed => [Scene.Slots["CA"], Scene.Slots["CB"], Scene.Slots["M01"]],
+        RobotStandbyGroup.Archive => RobotArchivePlanner.Boxes.Select(RobotArchivePlanner.ToolCenterWorld).ToArray(),
+        RobotStandbyGroup.Camera => [new Vec3(RobotVisionPlanner.CenterWorld.X, RobotVisionPlanner.CenterWorld.Y, 740)],
+        RobotStandbyGroup.Thickness => [new Vec3(RobotThicknessPlanner.CenterWorld.X, RobotThicknessPlanner.CenterWorld.Y, RobotThicknessPlanner.TopSurfaceZ + RobotThicknessPlanner.HoverHeight)],
+        RobotStandbyGroup.Mark => [new Vec3(RobotMarkPlanner.CenterWorld.X, RobotMarkPlanner.CenterWorld.Y, RobotMarkPlanner.MarkSurfaceZ - RobotMarkPlanner.ProductionSampleThickness / 2)],
+        RobotStandbyGroup.Spark => [new Vec3(RobotSparkPlanner.CenterWorld.X, RobotSparkPlanner.CenterWorld.Y, RobotSparkPlanner.SparkToolZ)],
+        RobotStandbyGroup.Waste => [RobotWastePlanner.ToolCenterWorld],
+        _ => [],
+    };
+
+    private static void AssertStandby(double[] angles, Vec3 expected, string what)
+    {
+        var actual = RobotKinematics.Forward(angles).Position;
+        Assert.True(RobotPoses.IsWithinLimits(angles), $"{what}：待命位关节角超轴限幅");
+        Assert.True((actual - expected).Length < 1, $"{what}：应在待命位 {expected}，实际 {actual}");
     }
 
     /// <summary>逐段复核：全部运动段均在限幅内且无碰撞（夹住之后持样、松开之后空爪）。</summary>
