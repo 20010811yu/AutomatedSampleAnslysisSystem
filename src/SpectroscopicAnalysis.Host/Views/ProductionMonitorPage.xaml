@@ -150,8 +150,10 @@
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <StackPanel Orientation="Horizontal">
+                                            <!-- CommandParameter 传整行（引用类型）而非 TaskId：DataGrid 单元格内命令挂接早于行参数绑定解析，
+                                                 RelayCommand&lt;int&gt;.CanExecute(null) 为 false 会把按钮永久禁用（MVVM Toolkit 8.x 不再自动重新查询） -->
                                             <Button Content="置顶" Command="{Binding DataContext.MoveTaskTopCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
-                                                    CommandParameter="{Binding TaskId}" Cursor="Hand">
+                                                    CommandParameter="{Binding}" Cursor="Hand">
                                                 <Button.Style>
                                                     <Style TargetType="Button" BasedOn="{StaticResource ModeBtn}">
                                                         <Setter Property="Visibility" Value="Visible" />
@@ -165,7 +167,7 @@
                                             </Button>
                                             <!-- 删除：排队中任务均可；仅从队列移除（置已取消留痕），不删样品档案与数据 -->
                                             <Button Content="删除" Command="{Binding DataContext.RemoveQueuedTaskCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
-                                                    CommandParameter="{Binding TaskId}" Cursor="Hand" Margin="8,0,0,0">
+                                                    CommandParameter="{Binding}" Cursor="Hand" Margin="8,0,0,0">
                                                 <Button.Style>
                                                     <Style TargetType="Button" BasedOn="{StaticResource ModeBtn}">
                                                         <Setter Property="Visibility" Value="Visible" />

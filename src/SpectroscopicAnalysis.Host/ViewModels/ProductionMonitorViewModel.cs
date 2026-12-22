@@ -397,11 +397,13 @@ public sealed partial class ProductionMonitorViewModel : ObservableObject, IPage
         QueuePage = CompatMath.Clamp(page, 1, QueueTotalPages);
     }
 
-    /// <summary>手动调整任务优先级：把等待中的生产任务在队列内置顶（引擎同档生效，留痕全流程日志），成功后即时刷新队列。</summary>
+    /// <summary>手动调整任务优先级：把等待中的生产任务在队列内置顶（引擎同档生效，留痕全流程日志），成功后即时刷新队列。
+    /// 参数为行对象而非 TaskId（int）：DataGrid 单元格内命令挂接早于行参数绑定解析，RelayCommand&lt;int&gt;.CanExecute(null)
+    /// 为 false 会把按钮永久禁用（MVVM Toolkit 8.x 不再自动重新查询）；行对象为引用类型，挂接时参数为空亦可执行。</summary>
     [RelayCommand]
-    private void MoveTaskTop(int taskId)
+    private void MoveTaskTop(QueueTaskItem? row)
     {
-        if (!_engine.MoveToTop(taskId))
+        if (row is null || !_engine.MoveToTop(row.TaskId))
         {
             return; // 非排队中任务（已执行/已终结）：引擎拒绝，界面刷新后按钮随 CanMoveTop 隐藏
         }
@@ -409,18 +411,22 @@ public sealed partial class ProductionMonitorViewModel : ObservableObject, IPage
         RefreshQueue();
     }
 
-    /// <summary>删除排队任务：二次确认后仅从队列移除（置已取消留痕，不删除样品档案与数据），成功后即时刷新队列。</summary>
+    /// <summary>删除排队任务：二次确认后仅从队列移除（置已取消留痕，不删除样品档案与数据），成功后即时刷新队列（参数为行对象，原因见 MoveTaskTop）。</summary>
     [RelayCommand]
-    private void RemoveQueuedTask(int taskId)
+    private void RemoveQueuedTask(QueueTaskItem? row)
     {
-        var row = _allQueueItems.FirstOrDefault(i => i.TaskId == taskId);
-        if (!_dialogs.Confirm("删除排队任务",
-                $"确认将任务 {row?.TaskIdText ?? $"#{taskId}"}（样品 {row?.SampleIdText ?? "—"}）从队列移除？\n仅移除排队任务，不删除样品档案与数据。"))
+        if (row is null)
         {
             return;
         }
 
-        if (!_engine.RemoveQueuedTask(taskId))
+        if (!_dialogs.Confirm("删除排队任务",
+                $"确认将任务 {row.TaskIdText}（样品 {row.SampleIdText}）从队列移除？\n仅移除排队任务，不删除样品档案与数据。"))
+        {
+            return;
+        }
+
+        if (!_engine.RemoveQueuedTask(row.TaskId))
         {
             return; // 非排队中任务（已执行/已终结）：引擎拒绝，刷新后按钮随 CanRemove 隐藏
         }
