@@ -12,11 +12,11 @@ namespace SpectroscopicAnalysis.Host.DeviceInterface;
 public sealed class StubDeviceGateway :
     ISendTask, IGetTaskStatus, IGetSafetyStatus, ISpectrometer, IHeartbeat, INotifyTaskEnd
 {
-    /// <summary>逻辑寄存器地址（单一来源见 <see cref="PlcAddressTable"/>；Modbus 真实现后在其常量处替换为真实寄存器地址）。</summary>
-    private const string AddrCommand = PlcAddressTable.AddrCommand;
-    private const string AddrStatus = PlcAddressTable.AddrStatus;
-    private const string AddrSafety = PlcAddressTable.AddrSafety;
-    private const string AddrHeartbeat = PlcAddressTable.AddrHeartbeat;
+    /// <summary>逻辑寄存器地址（单一来源见 <see cref="PlcAddressTable"/>，取当前生效地址：plc-addresses.json 可覆盖）。</summary>
+    private static string AddrCommand => PlcAddressTable.AddrCommand;
+    private static string AddrStatus => PlcAddressTable.AddrStatus;
+    private static string AddrSafety => PlcAddressTable.AddrSafety;
+    private static string AddrHeartbeat => PlcAddressTable.AddrHeartbeat;
 
     // TODO(Modbus 真实现): 网关与实际 PLC 连接成功的回调中调用
     // PlcAddressTable.WriteCsv(Path.Combine(AppContext.BaseDirectory, "logs", "plc"))

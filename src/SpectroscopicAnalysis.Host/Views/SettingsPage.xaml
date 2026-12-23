@@ -59,7 +59,7 @@
                             <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding PlcReconnectIntervalMs, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center" Margin="0,4,0,4" />
                             <!-- 相机灯控制行（第 7 行）：写入地址说明，与下方按钮行区分 -->
                             <TextBlock Grid.Row="6" Grid.Column="0" Text="相机灯地址" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,4,8,4" />
-                            <TextBlock Grid.Row="6" Grid.Column="1" Text="MB3001（INT，1=亮 / 0=灭）" Style="{StaticResource Text.Body}" VerticalAlignment="Center" />
+                            <TextBlock Grid.Row="6" Grid.Column="1" Text="{Binding CameraLightAddressInfo}" Style="{StaticResource Text.Body}" VerticalAlignment="Center" />
                         </Grid>
 
                         <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,0">
@@ -68,36 +68,36 @@
                             <TextBlock Text="{Binding PlcTestStatus}" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap" />
                         </StackPanel>
 
-                        <!-- 相机灯手动控制：向 PLC MB3001 写 INT（1=亮 / 0=灭），独立一行避免与测试/保存按钮重叠 -->
+                        <!-- 相机灯手动控制：向 PLC 相机灯地址写 INT16（地址与开/关值均来自 plc-addresses.json），独立一行避免与测试/保存按钮重叠 -->
                         <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,12,0,0">
-                            <Button Content="相机灯开（MB3001=1）" Command="{Binding CameraLightOnCommand}"
+                            <Button Content="{Binding CameraLightOnCaption}" Command="{Binding CameraLightOnCommand}"
                                     Style="{StaticResource PrimaryBtn}" IsEnabled="{Binding IsNotBusy}" />
-                            <Button Content="相机灯关（MB3001=0）" Command="{Binding CameraLightOffCommand}"
+                            <Button Content="{Binding CameraLightOffCaption}" Command="{Binding CameraLightOffCommand}"
                                     Style="{StaticResource SecondaryBtn}" Margin="8,0,0,0" IsEnabled="{Binding IsNotBusy}" />
                             <TextBlock Text="{Binding CameraLightStatus}" Style="{StaticResource Text.Caption}"
                                        VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap" MaxWidth="220" />
                         </StackPanel>
 
-                        <!-- 机器人夹爪手动控制：向输入框填写的 MB 地址写 INT（开=4 / 闭=5），默认 MB3003 -->
+                        <!-- 机器人夹爪手动控制：向输入框填写的 MB 地址写 INT16（开/闭值来自 plc-addresses.json，地址默认值同源） -->
                         <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="0,12,0,0">
                             <TextBlock Text="夹爪地址" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,8,0" />
                             <TextBox Text="{Binding GripperAddress, UpdateSourceTrigger=PropertyChanged}" Width="110"
-                                     VerticalAlignment="Center" ToolTip="PLC 寄存器 MB 字节地址，默认 MB3003（INT 类型：开写 4 / 闭写 5）" />
-                            <Button Content="夹爪开（=4）" Command="{Binding GripperOpenCommand}"
+                                     VerticalAlignment="Center" ToolTip="{Binding GripperAddressToolTip}" />
+                            <Button Content="{Binding GripperOpenCaption}" Command="{Binding GripperOpenCommand}"
                                     Style="{StaticResource PrimaryBtn}" Margin="8,0,0,0" IsEnabled="{Binding IsNotBusy}" />
-                            <Button Content="夹爪闭（=5）" Command="{Binding GripperCloseCommand}"
+                            <Button Content="{Binding GripperCloseCaption}" Command="{Binding GripperCloseCommand}"
                                     Style="{StaticResource SecondaryBtn}" Margin="8,0,0,0" IsEnabled="{Binding IsNotBusy}" />
                             <TextBlock Text="{Binding GripperStatus}" Style="{StaticResource Text.Caption}"
                                        VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap" MaxWidth="220" />
                         </StackPanel>
 
-                        <!-- 夹爪反馈：只读显示从 MB3004 读到的 INT；读到 2 为夹爪到位，读到 4 为夹爪故障并在报警面板提示（点击夹爪开/闭后开始监听） -->
+                        <!-- 夹爪反馈：只读显示从夹爪反馈地址（plc-addresses.json）读到的 INT；读到 2 为夹爪到位，读到 4 为夹爪故障并在报警面板提示（点击夹爪开/闭后开始监听） -->
                         <StackPanel Grid.Row="5" Orientation="Horizontal" Margin="0,8,0,0">
                             <TextBlock Text="夹爪反馈" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,8,0" />
                             <TextBox Text="{Binding GripperFeedback}" Width="110" IsReadOnly="True" IsTabStop="False"
                                      VerticalAlignment="Center" Background="Transparent"
-                                     ToolTip="从 MB3004 读取的 INT 值；读到 2 表示夹爪到位，读到 4 表示夹爪故障" />
-                            <TextBlock Text="MB3004（INT）：2 表示到位，4 表示夹爪故障（报警）" Style="{StaticResource Text.Caption}"
+                                     ToolTip="{Binding GripperFeedbackToolTip}" />
+                            <TextBlock Text="{Binding GripperFeedbackAddressInfo}" Style="{StaticResource Text.Caption}"
                                        VerticalAlignment="Center" Margin="12,0,0,0" />
                         </StackPanel>
                     </Grid>

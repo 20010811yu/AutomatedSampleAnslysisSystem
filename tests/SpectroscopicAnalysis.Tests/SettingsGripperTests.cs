@@ -6,7 +6,7 @@ using SpectroscopicAnalysis.Host.ViewModels;
 namespace SpectroscopicAnalysis.Tests;
 
 /// <summary>
-/// 设置页机器人夹爪手动控制单元测试：MB 地址默认 MB3003（可改），「开」写 INT 4、「闭」写 INT 5，
+/// 设置页机器人夹爪手动控制单元测试：MB 地址与「开」「闭」写入值均取 PlcAddressTable（plc-addresses.json，默认地址 MB3003 / 开 4 / 闭 5），
 /// 地址为空时不发起写入，写入失败时状态栏展示原因且不中断后续操作。
 /// </summary>
 public sealed class SettingsGripperTests
@@ -37,7 +37,7 @@ public sealed class SettingsGripperTests
 
         var write = Assert.Single(writer.Writes);
         Assert.Equal(GripperAddress, write.Address);
-        Assert.Equal((short)4, write.Value);
+        Assert.Equal(PlcAddressTable.GripperOpenValue, write.Value);
         Assert.Contains("已开", vm.GripperStatus);
         Assert.False(vm.IsBusy);
     }
@@ -51,7 +51,7 @@ public sealed class SettingsGripperTests
 
         var write = Assert.Single(writer.Writes);
         Assert.Equal(GripperAddress, write.Address);
-        Assert.Equal((short)5, write.Value);
+        Assert.Equal(PlcAddressTable.GripperCloseValue, write.Value);
         Assert.Contains("已闭", vm.GripperStatus);
         Assert.False(vm.IsBusy);
     }
@@ -66,7 +66,7 @@ public sealed class SettingsGripperTests
         var write = Assert.Single(writer.Writes);
         Assert.Equal(PlcAddressTable.AddrGripperCommand, write.Address);
         Assert.Equal("MB3003", write.Address);
-        Assert.Equal((short)4, write.Value);
+        Assert.Equal(PlcAddressTable.GripperOpenValue, write.Value);
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public sealed class SettingsGripperTests
 
         Assert.Equal(2, writer.Writes.Count);
         Assert.All(writer.Writes, w => Assert.Equal(GripperAddress, w.Address));
-        Assert.Equal(new[] { (short)4, (short)5 }, writer.Writes.Select(w => w.Value).ToArray());
+        Assert.Equal(new[] { PlcAddressTable.GripperOpenValue, PlcAddressTable.GripperCloseValue }, writer.Writes.Select(w => w.Value).ToArray());
     }
 
     [Fact]
@@ -121,13 +121,13 @@ public sealed class SettingsGripperTests
 }
 
 /// <summary>
-/// 设置页夹爪反馈监听单元测试：点击夹爪开/闭后开始轮询 MB3004（INT）。
+/// 设置页夹爪反馈监听单元测试：点击夹爪开/闭后开始轮询 MB3012（INT）。
 /// 读到 2 为夹爪到位、读到 4 为夹爪故障（报警 4008 上报警面板），两者均停止轮询；其它值持续监听。
 /// 全程只读，不向 PLC 写入任何数据。
 /// </summary>
 public sealed class SettingsGripperFeedbackTests
 {
-    private const string Feedback = PlcAddressTable.AddrGripperFeedback; // MB3004
+    private static string Feedback => PlcAddressTable.AddrGripperFeedback; // plc-addresses.json 默认 MB3012
     private const string GripperAddress = "MB3010";
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(10);
 
@@ -178,9 +178,9 @@ public sealed class SettingsGripperFeedbackTests
 
         // 全程只有夹爪指令这一笔写入
         var write = Assert.Single(ctx.Writer.Writes);
-        Assert.Equal((GripperAddress, (short)4), write);
+        Assert.Equal((GripperAddress, PlcAddressTable.GripperOpenValue), write);
 
-        // 已停止监听：MB3004 改成 4（故障值）后界面与报警均不再变化
+        // 已停止监听：MB3012 改成 4（故障值）后界面与报警均不再变化
         ctx.Writer.ReadValues[Feedback] = 4;
         await Task.Delay(100);
         Assert.Equal("2", ctx.Vm.GripperFeedback);
@@ -209,9 +209,9 @@ public sealed class SettingsGripperFeedbackTests
 
         // 全程只有夹爪指令这一笔写入
         var write = Assert.Single(ctx.Writer.Writes);
-        Assert.Equal((GripperAddress, (short)5), write);
+        Assert.Equal((GripperAddress, PlcAddressTable.GripperCloseValue), write);
 
-        // 已停止监听：MB3004 改值后不再产生新报警
+        // 已停止监听：MB3012 改值后不再产生新报警
         ctx.Writer.ReadValues[Feedback] = 4;
         await Task.Delay(100);
         Assert.Single(ctx.Errors.Collected);
@@ -260,7 +260,7 @@ public sealed class SettingsGripperFeedbackTests
 
         // 仍然只有夹爪指令这一笔写入
         var write = Assert.Single(ctx.Writer.Writes);
-        Assert.Equal((GripperAddress, (short)5), write);
+        Assert.Equal((GripperAddress, PlcAddressTable.GripperCloseValue), write);
     }
 
     [Fact]
@@ -313,7 +313,7 @@ public sealed class SettingsGripperFeedbackTests
 
         await ctx.Vm.GripperCloseCommand.ExecuteAsync(null);
 
-        await WaitForAsync(() => ctx.Vm.GripperStatus.Contains("读取 MB3004 失败"));
+        await WaitForAsync(() => ctx.Vm.GripperStatus.Contains("读取 MB3012 失败"));
         Assert.Equal("读取失败", ctx.Vm.GripperFeedback);
 
         // 故障排除后继续轮询并正常处理到位值
@@ -339,6 +339,6 @@ public sealed class SettingsGripperFeedbackTests
         await WaitForAsync(() => ctx.Vm.GripperFeedback == "1");
         Assert.Contains("正在监听", ctx.Vm.GripperStatus);
 
-        Assert.Equal(new[] { (short)4, (short)5 }, ctx.Writer.Writes.Select(w => w.Value).ToArray());
+        Assert.Equal(new[] { PlcAddressTable.GripperOpenValue, PlcAddressTable.GripperCloseValue }, ctx.Writer.Writes.Select(w => w.Value).ToArray());
     }
 }

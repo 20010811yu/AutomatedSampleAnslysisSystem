@@ -47,6 +47,8 @@
 
   <ItemGroup>
     <Content Include="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- PLC 交互地址集中配置（现场改地址只改本文件，重启生效；PreserveNewest 不覆盖现场已改文件） -->
+    <Content Include="plc-addresses.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- 机器人三维模型资产（tools/robot-assets 管线产出；开发规范第 1 节已登记） -->
     <Content Include="Assets\Robot\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

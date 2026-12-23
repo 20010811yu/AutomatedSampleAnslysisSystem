@@ -212,13 +212,22 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
-    // ===== 相机灯手动控制（MB3001：INT 写 1=亮 / 0=灭，经 IPlcMbInt16Access 下发）=====
+    // ===== 相机灯手动控制（地址与开/关写入值均取 PlcAddressTable（plc-addresses.json 可改）：INT16，经 IPlcMbInt16Access 下发）=====
 
     /// <summary>相机灯控制结果提示（写入成功含目标值与时间，失败含原因）。</summary>
     [ObservableProperty]
     private string _cameraLightStatus = string.Empty;
 
-    /// <summary>相机灯开：向 MB3001 写 INT 1。</summary>
+    /// <summary>相机灯地址说明（当前生效地址与开/关写入值，来自 plc-addresses.json；设置页只读展示，改文件后重启）。</summary>
+    public string CameraLightAddressInfo => $"{PlcAddressTable.AddrCameraLight}（INT，{PlcAddressTable.CameraLightOnValue}=亮 / {PlcAddressTable.CameraLightOffValue}=灭）";
+
+    /// <summary>相机灯开按钮文字（含当前生效写入值）。</summary>
+    public string CameraLightOnCaption => $"相机灯开（={PlcAddressTable.CameraLightOnValue}）";
+
+    /// <summary>相机灯关按钮文字（含当前生效写入值）。</summary>
+    public string CameraLightOffCaption => $"相机灯关（={PlcAddressTable.CameraLightOffValue}）";
+
+    /// <summary>相机灯开：向相机灯地址写 CameraLightOnValue（INT16，来自 plc-addresses.json）。</summary>
     [RelayCommand]
     private async Task CameraLightOnAsync()
     {
@@ -231,8 +240,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         CameraLightStatus = "正在发送开灯指令…";
         try
         {
-            await _mbInt16.WriteInt16Async(PlcAddressTable.AddrCameraLight, 1);
-            CameraLightStatus = $"相机灯已开（{PlcAddressTable.AddrCameraLight}=1，{DateTime.Now:HH:mm:ss}）";
+            await _mbInt16.WriteInt16Async(PlcAddressTable.AddrCameraLight, PlcAddressTable.CameraLightOnValue);
+            CameraLightStatus = $"相机灯已开（{PlcAddressTable.AddrCameraLight}={PlcAddressTable.CameraLightOnValue}，{DateTime.Now:HH:mm:ss}）";
         }
         catch (Exception ex)
         {
@@ -244,7 +253,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
-    /// <summary>相机灯关：向 MB3001 写 INT 0。</summary>
+    /// <summary>相机灯关：向相机灯地址写 CameraLightOffValue（INT16，来自 plc-addresses.json）。</summary>
     [RelayCommand]
     private async Task CameraLightOffAsync()
     {
@@ -257,8 +266,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         CameraLightStatus = "正在发送关灯指令…";
         try
         {
-            await _mbInt16.WriteInt16Async(PlcAddressTable.AddrCameraLight, 0);
-            CameraLightStatus = $"相机灯已关（{PlcAddressTable.AddrCameraLight}=0，{DateTime.Now:HH:mm:ss}）";
+            await _mbInt16.WriteInt16Async(PlcAddressTable.AddrCameraLight, PlcAddressTable.CameraLightOffValue);
+            CameraLightStatus = $"相机灯已关（{PlcAddressTable.AddrCameraLight}={PlcAddressTable.CameraLightOffValue}，{DateTime.Now:HH:mm:ss}）";
         }
         catch (Exception ex)
         {
@@ -270,8 +279,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
-    // ===== 机器人夹爪手动控制（MB 地址由用户填写，经 IPlcMbInt16Access 下发 INT：开 4 / 闭 5）=====
-    // 点击开/闭后开始轮询夹爪反馈 MB3004（INT）：读到 2 为夹爪到位，读到 4 为夹爪故障（报警面板提示）；两者均停止轮询（只读）。
+    // ===== 机器人夹爪手动控制（MB 地址由用户填写，经 IPlcMbInt16Access 下发 INT16：开/闭写入值取 plc-addresses.json）=====
+    // 点击开/闭后开始轮询夹爪反馈 AddrGripperFeedback（INT）：读到 2 为夹爪到位，读到 4 为夹爪故障（报警面板提示）；两者均停止轮询（只读）。
 
     /// <summary>夹爪反馈轮询间隔（与 PLC 既有轮询节奏同量级，避免占用 IO 串行化锁）。</summary>
     private static readonly TimeSpan GripperFeedbackPollInterval = TimeSpan.FromMilliseconds(200);
@@ -280,27 +289,42 @@ public sealed partial class SettingsViewModel : ObservableObject
     private CancellationTokenSource? _gripperListenCts;
     private Task _gripperListenTask = Task.CompletedTask;
 
-    /// <summary>夹爪控制的 PLC 寄存器地址（MB 字节地址；开写 4 / 闭写 5）。默认为现场地址 MB3003，可在界面修改。</summary>
+    /// <summary>夹爪控制的 PLC 寄存器地址（MB 字节地址；开/闭写入值取 plc-addresses.json）。默认取 AddrGripperCommand，可在界面修改。</summary>
     [ObservableProperty]
     private string _gripperAddress = PlcAddressTable.AddrGripperCommand;
 
-    /// <summary>夹爪反馈显示：从 MB3004 读到的 INT 值（监听中尚未读到时为提示文字）。</summary>
+    /// <summary>夹爪地址输入框提示（含当前默认地址与开/闭写入值，来自 plc-addresses.json）。</summary>
+    public string GripperAddressToolTip => $"PLC 寄存器 MB 字节地址，默认 {PlcAddressTable.AddrGripperCommand}（INT 类型：开写 {PlcAddressTable.GripperOpenValue} / 闭写 {PlcAddressTable.GripperCloseValue}）";
+
+    /// <summary>夹爪反馈显示：从夹爪反馈地址读到的 INT 值（监听中尚未读到时为提示文字）。</summary>
     [ObservableProperty]
     private string _gripperFeedback = string.Empty;
+
+    /// <summary>夹爪反馈地址说明（当前生效地址，来自 plc-addresses.json）。</summary>
+    public string GripperFeedbackAddressInfo => $"{PlcAddressTable.AddrGripperFeedback}（INT）：2 表示到位，4 表示夹爪故障（报警）";
+
+    /// <summary>夹爪反馈输入框提示（含当前生效反馈地址，来自 plc-addresses.json）。</summary>
+    public string GripperFeedbackToolTip => $"从 {PlcAddressTable.AddrGripperFeedback} 读取的 INT 值；读到 2 表示夹爪到位，读到 4 表示夹爪故障";
 
     /// <summary>夹爪控制结果提示（写入成功含地址、目标值与时间，失败含原因；监听结果亦在此展示）。</summary>
     [ObservableProperty]
     private string _gripperStatus = string.Empty;
 
-    /// <summary>夹爪开：向 GripperAddress 写 INT 4。</summary>
-    [RelayCommand]
-    private Task GripperOpenAsync() => WriteGripperAsync(4, "开");
+    /// <summary>夹爪开按钮文字（含当前生效写入值）。</summary>
+    public string GripperOpenCaption => $"夹爪开（={PlcAddressTable.GripperOpenValue}）";
 
-    /// <summary>夹爪闭：向 GripperAddress 写 INT 5。</summary>
-    [RelayCommand]
-    private Task GripperCloseAsync() => WriteGripperAsync(5, "闭");
+    /// <summary>夹爪闭按钮文字（含当前生效写入值）。</summary>
+    public string GripperCloseCaption => $"夹爪闭（={PlcAddressTable.GripperCloseValue}）";
 
-    /// <summary>夹爪开/闭共用下发逻辑：地址未填写时就地提示，不发起 PLC 通讯；点击后开始监听 MB3004。</summary>
+    /// <summary>夹爪开：向 GripperAddress 写 GripperOpenValue（INT16，来自 plc-addresses.json）。</summary>
+    [RelayCommand]
+    private Task GripperOpenAsync() => WriteGripperAsync(PlcAddressTable.GripperOpenValue, "开");
+
+    /// <summary>夹爪闭：向 GripperAddress 写 GripperCloseValue（INT16，来自 plc-addresses.json）。</summary>
+    [RelayCommand]
+    private Task GripperCloseAsync() => WriteGripperAsync(PlcAddressTable.GripperCloseValue, "闭");
+
+    /// <summary>夹爪开/闭共用下发逻辑：地址未填写时就地提示，不发起 PLC 通讯；点击后开始监听夹爪反馈地址。</summary>
     private async Task WriteGripperAsync(short value, string actionName)
     {
         if (IsBusy)
@@ -311,7 +335,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         var address = GripperAddress.Trim();
         if (address.Length == 0)
         {
-            GripperStatus = "请先填写夹爪地址（如 MB3003）";
+            GripperStatus = $"请先填写夹爪地址（如 {PlcAddressTable.AddrGripperCommand}）";
             return;
         }
 
@@ -345,7 +369,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _gripperListenTask = ListenGripperFeedbackAsync(_gripperListenCts.Token);
     }
 
-    /// <summary>轮询 MB3004：读到 2 视为夹爪到位，读到 4 视为夹爪故障（上报报警面板）——两者均结束监听，
+    /// <summary>轮询夹爪反馈地址：读到 2 视为夹爪到位，读到 4 视为夹爪故障（上报报警面板）——两者均结束监听，
     /// 每次点击最多产生一条报警；读失败仅更新提示并继续轮询。</summary>
     private async Task ListenGripperFeedbackAsync(CancellationToken token)
     {
