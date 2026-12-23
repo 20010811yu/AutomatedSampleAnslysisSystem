@@ -19,6 +19,13 @@ public interface ILaserMarkingService
     Task<string?> SwitchMarkingModeAsync(string mode, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// 下发打印指令（工作流打标步骤挂点）。打印指令下发流程（触达 EzCad2 触发打印）实现前为占位：
+    /// 留痕后返回跳过原因，不写打标内容文件、不伪造打印完成日志。
+    /// 返回 null 表示已执行；否则为跳过/失败原因描述。
+    /// </summary>
+    Task<string?> PrintAsync(string content, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// 记录打印开始（全流程日志「激光打标」类目，格式：时间 + 打印内容 + 打印方式 + 打印开始）。
     /// 打标指令下发流程（工作流触达 EzCad2 打印）实现后调用。
     /// </summary>

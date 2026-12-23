@@ -102,6 +102,18 @@ public class LaserMarkingService : ILaserMarkingService
         return await _ezCad2Controller.SwitchEzdFileAsync(ezdPath, cancellationToken);
     }
 
+    /// <inheritdoc/>
+    public Task<string?> PrintAsync(string content, CancellationToken cancellationToken = default)
+    {
+        // 打印指令下发流程（触达 EzCad2 触发打印）尚未接入：占位留痕即返回跳过——
+        // 不写内容文件（内容仍由打标面板维护）、不调用 LogPrintStarted/Finished 伪造打印完成
+        var reason = _ezCad2Controller.IsOnline
+            ? "打印指令暂未接入（占位），未执行打印"
+            : "EzCad2 离线且打印指令暂未接入（占位），未执行打印";
+        _systemLog.Log("激光打标", $"打标步骤占位：{reason}（样品 {content}）");
+        return Task.FromResult<string?>(reason);
+    }
+
     /// <inheritdoc />
     public void LogPrintStarted(string content, string mode) =>
         _systemLog.Log("激光打标", $"{content}（{mode}）打印开始");

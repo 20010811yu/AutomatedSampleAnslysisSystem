@@ -9,6 +9,12 @@ internal sealed class FakeLaserMarkingService : ILaserMarkingService
 
     public string? SwitchError { get; set; }
 
+    /// <summary>PrintAsync 的预设返回（null = 已执行；非空 = 跳过/失败原因）。</summary>
+    public string? PrintResult { get; set; }
+
+    /// <summary>PrintAsync 收到的打标内容（测试断言用）。</summary>
+    public List<string> PrintedContents { get; } = new();
+
     public string ReadMarkingContent() => Content;
 
     public bool WriteMarkingContent(string content)
@@ -19,6 +25,12 @@ internal sealed class FakeLaserMarkingService : ILaserMarkingService
 
     public Task<string?> SwitchMarkingModeAsync(string mode, CancellationToken cancellationToken = default) =>
         Task.FromResult(SwitchError);
+
+    public Task<string?> PrintAsync(string content, CancellationToken cancellationToken = default)
+    {
+        PrintedContents.Add(content);
+        return Task.FromResult(PrintResult);
+    }
 
     public void LogPrintStarted(string content, string mode) { }
 
