@@ -1,6 +1,6 @@
 # SCT 任务机制总结
 
-> 生成时间：2026-11-27 · 基于当前代码实现梳理（非规范文档，规范以 `docs/上位机任务清单.md`、`docs/开发规范.md` 为准）· 2026-12-22 更新：SCT 样注册不再自动入队；归档 / 废料放置后的档案处置（第十节）
+> 生成时间：2026-11-27 · 基于当前代码实现梳理（非规范文档，规范以 `docs/上位机任务清单.md`、`docs/开发规范.md` 为准）· 2026-12-22 更新：SCT 样注册不再自动入队；归档 / 废料放置后的档案处置（第十节）· 2026-12-23 更新：主控台分析流程设置与按流程编排（第十一节）
 
 ## 一、样品注册（`src/SpectroscopicAnalysis.Host/SampleManager/SampleRegistrationService.cs`）
 
@@ -135,6 +135,20 @@ UI 入口：顶栏模式按钮（`MainViewModel.SetModeCommand`，启动默认�
 - **界面刷新**：`SampleDataChanged` → 主控台货架示意图 `ConsoleViewModel.RefreshRack`（对应库位变空位、占用数减一）与三维货架 `RobotAnimationViewModel.RefreshSlotStates`（`Robot3DViewport.ApplySlotStates` 摘除该库位分件），样品档案 / SCT 管理页同时重载。
 - **与编排器 Archive 任务的关系**：任务队列的 `SctTaskType.Archive`（优先级 7）仍为空壳，当前归档指令由三维监控按钮触发、不经任务队列。
 
+## 十一、主控台分析流程设置与按流程编排（2026-12-23）
+
+完整分析流程为 **测高 → 铣削 → 视觉选点 → 激发 → 打标 → 归档**；视觉选点与激发必选，测高/铣削/打标/归档由主控台勾选，任务开始分析前读取当时的勾选，保存后对下一个任务生效。
+
+- **设置入口与持久化**：主控台机器人监控卡工具栏（`Views/ConsolePage.xaml`）——生产样 / SCT 样两组复选框 + 合格料归档盒与废料去向下拉 + 「保存流程」按钮；状态与保存在 `ViewModels/ConsoleViewModel.cs`（勾选改动提示「有未保存的修改」，保存写全流程日志留痕；新开启 SCT 归档 / 更换废料归档盒二次确认）。持久化 `config/flow_settings.json`（`Workflow/FlowSettings.cs` `JsonFlowSettingsStore`，独立于 sct_policy.json 防 SCT 页保存覆盖）；损坏回默认值，`Normalize` 收敛越界序号并保证废料盒 ≠ 合格料盒。
+- **快照语义**：`Workflow/WorkflowOrchestrator.cs` `ExecuteTaskAsync` 任务开始时 `IFlowSettingsStore.Load()` 取快照（生产任务读 `ProductionSteps`，SCT 任务读 `SctSteps`），执行期间不受中途修改影响；「任务开始」系统日志附流程摘要（`Workflow/SampleFlow.cs` `Describe`）。
+- **测高（SCT 任务）**：与第二节强制前置测高并存——`ExecuteTaskAsync` 前置测高循环触发条件由「`NeedMeasure`」扩为「`NeedMeasure` 或 SCT 组勾选测高」，任务内已测样品去重（同一任务只测一次，`measuredInTask`）；勾选触发的留痕文案为「执行前测高（流程勾选）」。生产样勾选测高在 `RunProductionAsync` Preparing 阶段执行（`MeasureHeightCoreAsync`），厚度并入完成日志行。
+- **铣削 / 视觉 / 打标**：铣削经 `DeviceInterface/IMillingMachine.cs`（`StubMillingMachine` 未接入返回跳过，不失败；真实铣床接入后仅换 DI 注册）；视觉选点 `RunVisionSelectionAsync`（`IVisionService`，未检测到样品报 1002 走默认位继续，异常 4020 / 超时 4021 任务失败）；打标经 `Vision/ILaserMarkingService.cs` `PrintAsync`（打印指令未接入前占位留痕跳过）。超时上限取 `WorkflowOptions.StepTimeoutMs`。
+- **归档去向（生产样）**：`RunProductionAsync` 激发成功且勾选归档时按最新 `Analysis_Result.IsPass` 分流——合格 → `FlowSettings.QualifiedTarget`（合格料归档盒），不合格 → `WasteTarget`（废料位或废料归档盒）；判级数据未接入（浓度 null）按合格处理。勾选归档且判级就绪时在放置前就地判级（`TryRunGrading`，不再另入 Grading 任务）；放置后 `IProductionSampleRepository.UpdateLatestResultArchivePosition` 回写去向。
+- **过薄不合格 SCT 样废弃**：`RunHeightMeasureAsync` 回喂引擎（置 Disabled + 5104 报警）之后、Returning 之前，若厚度低于最小厚度且 SCT 组勾选归档 → `DisposeThinSampleAsync` 按 `WasteTarget` 废弃（占位放置 + `ISctSampleArchiveService.ArchivePlacedAsync` 级联删除档案，同第十节语义）；未勾选归档保持原行为（禁用+报警+任务内换样）。回喂先于删除——引擎厚度流转依赖档案存在。
+- **状态机**：`Workflow/WorkflowStates.cs` 转移表新增 `Preparing→Placing`、`Analyzing→Completed`（未勾选对应可选流程时跨过），必选流程状态不可跨越；`WorkflowStatesTests` 同步。
+- **任务队列展示**：生产监控页任务队列新增「流程」列（`ViewModels/ProductionMonitorViewModel.cs` `QueueTaskItem.FlowText`：生产任务读生产组、SCT 任务读 SCT 组、测高任务固定「测高」、判级/归档任务「—」）。
+- **测试**：`SampleFlowTests` / `FlowSettingsTests` / `SampleFlowOrchestrationTests`（快照、跨状态、归档去向、过薄废弃、视觉失败分支），`WorkflowStatesTests` / `ConsoleViewModelTests` / `ProductionMonitorViewModelTests` / `ProductionSampleRepositoryIntegrationTests` 同步更新。
+
 ## 总结
 
-SCT 机制已完整落地：0 哨兵 + NeedMeasure 注册链路（注册只入库不入队）、阈值/孪生联动自动入队测高、内联前置测高 + 任务内换样兜底、首测回填初始厚度、过薄禁用状态机、归档 / 废料放置后的档案级联处置均有实现与单测覆盖，与任务清单 §三、§四描述一致。
+SCT 机制已完整落地：0 哨兵 + NeedMeasure 注册链路（注册只入库不入队）、阈值/孪生联动自动入队测高、内联前置测高 + 任务内换样兜底、首测回填初始厚度、过薄禁用状态机、归档 / 废料放置后的档案级联处置、主控台流程设置驱动的按任务编排（第十一节）均有实现与单测覆盖，与任务清单 §三、§四描述一致。
