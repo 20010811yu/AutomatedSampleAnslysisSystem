@@ -48,7 +48,7 @@ UI → Workflow（本文） → SctStrategy 引擎 / SampleManager / Correction 
 - **SCT 子状态**：`Selecting → Retrieving → MeasuringHeight → Milling → Analyzing → UpdatingCoeff → Returning`
 
 转移规则：仅允许沿箭头顺序转移；任何状态可转入 `Failed`（带错误码）；`Emergency` 模式下 Running 任务全部终止。转移表以常量字典硬编码，启动时自检（测试穷举校验无非法转移入口）。
-**可选流程跨过（2026-12-23 主控台流程设置）**：测高/铣削/打标/归档为按任务可选，未勾选时对应状态可跨过——`Preparing→Placing`（跳铣削）、`Analyzing→Completed`（跳打标/归档）；必选流程（抓取/放置/激发）对应状态不可跨越。
+**可选流程跨过（2026-12-23 主控台流程设置）**：测高/铣削/视觉选点/激发/打标/归档六步均为按任务可选（视觉选点与激发默认勾选），未勾选时对应状态可跨过——`Preparing→Placing`（跳铣削）、`Placing→Completed`（跳激发）、`Analyzing→Completed`（跳打标/归档）；抓取/放置对应状态不可跨越。
 
 ## 5. 生产流程九步编排（任务清单 63–73 行）
 
@@ -66,7 +66,7 @@ UI → Workflow（本文） → SctStrategy 引擎 / SampleManager / Correction 
 
 驱动方式：async 步骤链 + 状态机守卫；每步完成后持久化当前状态（进程重启可判断断点，人工恢复）。
 
-**主控台分析流程设置（2026-12-23）**：完整流程为 测高 → 铣削 → 视觉选点 → 激发 → 打标 → 归档；视觉选点与激发必选，测高/铣削/打标/归档由主控台（机器人监控卡工具栏）勾选，生产样与 SCT 样各一组，持久化于 `config/flow_settings.json`（`Workflow/FlowSettings.cs`）。任务开始分析前由编排器读取快照（`WorkflowOrchestrator.ExecuteTaskAsync`），执行期间不受中途修改影响；保存后对下一个开始分析的任务生效。归档去向：合格生产样 → 合格料归档盒（可选），不合格 → 废料位（废料滑槽，默认）或指定废料归档盒，两者互斥（同一归档盒不可同时承接合格料与废料）；SCT 样合格判定只看厚度——过薄样按废料去向废弃并删除档案，合格样回原架位。铣床未接入（`IMillingMachine` + `StubMillingMachine`，勾选后按预留流程跳过）；打标经 `ILaserMarkingService.PrintAsync` 占位（打印指令接入前留痕跳过）。
+**主控台分析流程设置（2026-12-23）**：完整流程为 测高 → 铣削 → 视觉选点 → 激发 → 打标 → 归档；六步均由主控台（机器人监控卡工具栏）勾选——生产样与 SCT 样各一组，**视觉选点与激发默认勾选、可取消**（取消激发：生产样不分析保持待分析、SCT 任务跳过激发与系数/次数更新且不回喂引擎），全不勾选合法（任务仅抓取/放置）。持久化于 `config/flow_settings.json`（`Workflow/FlowSettings.cs`，版本化：旧文件加载时自动补上视觉/激发勾选）。任务开始分析前由编排器读取快照（`WorkflowOrchestrator.ExecuteTaskAsync`），执行期间不受中途修改影响；保存后对下一个开始分析的任务生效。归档去向三处分开设置且互不相同：合格生产样 → 合格料归档盒（可选），不合格生产样 → 生产废料去向，SCT 过薄不合格样 → SCT 废料去向（废料位=废料滑槽 或 各自的废料归档盒；选废料位不占盒）。SCT 样合格判定只看厚度——过薄样按 SCT 废料去向废弃并删除档案，合格样回原架位。铣床未接入（`IMillingMachine` + `StubMillingMachine`，勾选后按预留流程跳过）；打标经 `ILaserMarkingService.PrintAsync` 占位（打印指令接入前留痕跳过）。
 
 ## 6. SCT 任务执行编排
 
