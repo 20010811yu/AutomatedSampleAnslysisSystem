@@ -360,14 +360,9 @@ public sealed class RobotKinematicsTests
         var scene = RobotSceneAssets.Current;
         var placement = scene.Placement!;
 
-        // B30（货架B 最底层、紧邻机器人基座的一列 X=120；CAD 编号 D55X8-B30，第 8 层第 2 列）：
-        // 水平夹持时腕心落在基座立柱轮廓内（离 J1 竖轴约 140–210mm、高度低于立柱顶），
-        // 按真实几何不可达——规划应返回 null，而不是给出一条穿过机器人本体的路径
-        var blocked = RobotGraspPlanner.PlanPick(scene.Slots["B30"], "B30", "B30", placement, RobotPoses.Home,
-            new CollisionContext(Map.Value, scene.Slots.Where(s => s.Key != "B30").Select(s => s.Value).ToList()));
-        Assert.Null(blocked);
-
-        foreach (var (code, slotWorld) in scene.Slots.OrderBy(s => s.Key, StringComparer.Ordinal).Where(s => s.Key != "B30"))
+        // 2026-12-23 前货架B 样品整体前移约 49mm，B30（X=120 最底层）水平夹持时腕心落入基座立柱轮廓而不可达；
+        // 样品贴紧金属片修正后 B30 后移出该区域，全部库位（含 B30）均应有取出序列，不再有不可达特例
+        foreach (var (code, slotWorld) in scene.Slots.OrderBy(s => s.Key, StringComparer.Ordinal))
         {
             var others = scene.Slots.Where(s => s.Key != code).Select(s => s.Value).ToList();
             var sequence = RobotGraspPlanner.PlanPick(slotWorld, code, code, placement, RobotPoses.Home, new CollisionContext(Map.Value, others));

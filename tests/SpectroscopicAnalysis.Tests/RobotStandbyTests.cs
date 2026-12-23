@@ -11,9 +11,6 @@ namespace SpectroscopicAnalysis.Tests;
 /// </summary>
 public sealed class RobotStandbyTests
 {
-    /// <summary>按真实几何不可达的库位（腕心落入基座立柱，见 RobotKinematicsTests），不计入。</summary>
-    private const string UnreachableSlot = "B30";
-
     private static readonly Lazy<ObstacleHeightMap> Map = new(() => ObstacleHeightMap.FromStl(
         RobotSceneAssets.Current.StaticSceneFiles
             .Select(f => Path.Combine(AppContext.BaseDirectory, "Assets", "Robot", f.Replace('/', Path.DirectorySeparatorChar)))
@@ -35,13 +32,9 @@ public sealed class RobotStandbyTests
 
     private static IEnumerable<Command> Commands()
     {
+        // 2026-12-23 货架B 样品贴紧金属片修正后 B30 后移出基座立柱死区，全部库位均计入（原 B30 不可达特例已移除）
         foreach (var code in Scene.Slots.Keys.OrderBy(k => k, StringComparer.Ordinal))
         {
-            if (code == UnreachableSlot)
-            {
-                continue;
-            }
-
             var slot = Scene.Slots[code];
             var context = Context(code);
             yield return new Command($"取出 {code}", false, context, from => RobotGraspPlanner.PlanPick(slot, code, code, Placement, from, context, Scene.Slots));
