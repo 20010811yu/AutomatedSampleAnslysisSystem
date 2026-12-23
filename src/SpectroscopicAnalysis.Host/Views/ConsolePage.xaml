@@ -451,35 +451,47 @@
                         <Button Content="废料放置" Margin="0,0,8,0" Padding="12,5"
                                 Command="{Binding Robot.WastePlaceCommand}"
                                 Style="{StaticResource SecondaryBtn}" />
-                        <!-- 分析流程设置（主控台勾选，保存后对下一个开始分析的任务生效；视觉选点与激发必选不在勾选内；
-                             生产样/SCT 样分组——SCT 归档仅对过薄不合格样废弃，合格样回原架位；合格料与废料的归档盒互斥） -->
+                        <!-- 分析流程设置（主控台勾选，保存后对下一个开始分析的任务生效；六个步骤按勾选执行——视觉选点与激发默认勾选；
+                             生产样/SCT 样分组——SCT 归档仅对过薄不合格样废弃，合格样回原架位；合格料/生产废料/SCT 废料三个归档盒互不相同） -->
                         <Border Width="1" Margin="8,2" Background="{DynamicResource Brush.Border.Default}" />
                         <TextBlock Text="生产样流程" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,4,0" />
                         <CheckBox Content="测高" IsChecked="{Binding ProductionFlowHeight}" Margin="0,0,8,0" VerticalAlignment="Center"
                                   ToolTip="任务执行前先测一次样品厚度" />
                         <CheckBox Content="铣削" IsChecked="{Binding ProductionFlowMilling}" Margin="0,0,8,0" VerticalAlignment="Center"
                                   ToolTip="铣床暂未接入：勾选后该步骤按预留流程跳过，接入后自动执行" />
+                        <CheckBox Content="视觉选点" IsChecked="{Binding ProductionFlowVision}" Margin="0,0,8,0" VerticalAlignment="Center"
+                                  ToolTip="默认勾选；取消后任务跳过视觉选点，直接使用默认激发位" />
+                        <CheckBox Content="激发" IsChecked="{Binding ProductionFlowSpark}" Margin="0,0,8,0" VerticalAlignment="Center"
+                                  ToolTip="默认勾选；取消后不激发不分析，样品保持待分析" />
                         <CheckBox Content="打标" IsChecked="{Binding ProductionFlowMarking}" Margin="0,0,8,0" VerticalAlignment="Center"
                                   ToolTip="打标打印指令暂未接入：勾选后该步骤占位留痕，接入后自动执行" />
                         <CheckBox Content="归档" IsChecked="{Binding ProductionFlowArchive}" Margin="0,0,12,0" VerticalAlignment="Center"
-                                  ToolTip="分析完成后放置到合格料/废料去向（按判定结果分流，判级数据接入前按合格处理）" />
+                                  ToolTip="分析完成后放置到合格料/生产废料去向（按判定结果分流，判级数据接入前按合格处理）" />
+                        <TextBlock Text="合格料归档" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,4,0" />
+                        <ComboBox Width="88" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  ItemsSource="{Binding QualifiedBoxOptions}"
+                                  SelectedItem="{Binding SelectedQualifiedBox}" />
+                        <TextBlock Text="生产废料" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,4,0" />
+                        <ComboBox Width="96" VerticalAlignment="Center" Margin="0,0,12,0"
+                                  ItemsSource="{Binding ProductionWasteOptions}"
+                                  SelectedItem="{Binding SelectedProductionWasteOption}" />
                         <TextBlock Text="SCT样流程" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,4,0" />
                         <CheckBox Content="测高" IsChecked="{Binding SctFlowHeight}" Margin="0,0,8,0" VerticalAlignment="Center"
                                   ToolTip="任务执行前先测一次厚度（与需测高强制前置并存，同一任务只测一次）" />
                         <CheckBox Content="铣削" IsChecked="{Binding SctFlowMilling}" Margin="0,0,8,0" VerticalAlignment="Center"
                                   ToolTip="铣床暂未接入：勾选后该步骤按预留流程跳过，接入后自动执行" />
+                        <CheckBox Content="视觉选点" IsChecked="{Binding SctFlowVision}" Margin="0,0,8,0" VerticalAlignment="Center"
+                                  ToolTip="默认勾选；取消后任务跳过视觉选点，直接使用默认激发位" />
+                        <CheckBox Content="激发" IsChecked="{Binding SctFlowSpark}" Margin="0,0,8,0" VerticalAlignment="Center"
+                                  ToolTip="默认勾选；取消后跳过激发与系数/次数更新" />
                         <CheckBox Content="打标" IsChecked="{Binding SctFlowMarking}" Margin="0,0,8,0" VerticalAlignment="Center"
                                   ToolTip="打标打印指令暂未接入：勾选后该步骤占位留痕，接入后自动执行" />
                         <CheckBox Content="归档" IsChecked="{Binding SctFlowArchive}" Margin="0,0,12,0" VerticalAlignment="Center"
-                                  ToolTip="仅对厚度低于最小厚度的不合格样生效：自动放入废料去向并删除样品档案；合格样完成流程后回原架位" />
-                        <TextBlock Text="合格料归档" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,4,0" />
-                        <ComboBox Width="88" VerticalAlignment="Center" Margin="0,0,8,0"
-                                  ItemsSource="{Binding QualifiedBoxOptions}"
-                                  SelectedItem="{Binding SelectedQualifiedBox}" />
-                        <TextBlock Text="废料去向" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                  ToolTip="仅对厚度低于最小厚度的不合格样生效：自动放入 SCT 废料去向并删除样品档案；合格样完成流程后回原架位" />
+                        <TextBlock Text="SCT废料" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,4,0" />
                         <ComboBox Width="96" VerticalAlignment="Center" Margin="0,0,8,0"
-                                  ItemsSource="{Binding WasteOptions}"
-                                  SelectedItem="{Binding SelectedWasteOption}" />
+                                  ItemsSource="{Binding SctWasteOptions}"
+                                  SelectedItem="{Binding SelectedSctWasteOption}" />
                         <Button Content="保存流程" Padding="12,5" Margin="0,0,8,0"
                                 Command="{Binding SaveFlowSettingsCommand}"
                                 Style="{StaticResource PrimaryBtn}" />

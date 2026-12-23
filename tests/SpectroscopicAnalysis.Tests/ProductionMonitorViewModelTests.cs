@@ -159,8 +159,8 @@ public sealed class ProductionMonitorViewModelTests
 
         vm.OnNavigatedTo();
 
-        Assert.Equal("测高→铣削→视觉选点→激发", vm.QueueItems.Single(q => q.TaskIdText == "#1").FlowText);   // 生产任务读生产样组
-        Assert.Equal("视觉选点→激发", vm.QueueItems.Single(q => q.TaskIdText == "#2").FlowText);                // SCT 任务读 SCT 组（未勾选）
+        Assert.Equal("测高→铣削", vm.QueueItems.Single(q => q.TaskIdText == "#1").FlowText);   // 生产任务读生产样组（未勾视觉/激发则不含）
+        Assert.Equal("视觉选点→激发", vm.QueueItems.Single(q => q.TaskIdText == "#2").FlowText);   // SCT 任务读 SCT 组（默认勾选视觉/激发）
         Assert.Equal("测高", vm.QueueItems.Single(q => q.TaskIdText == "#3").FlowText);                          // 测高任务本身即测高
         Assert.Equal("—", vm.QueueItems.Single(q => q.TaskIdText == "#4").FlowText);                             // 判级任务无流程
     }

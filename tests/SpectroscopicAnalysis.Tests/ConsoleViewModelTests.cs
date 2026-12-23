@@ -32,29 +32,40 @@ public sealed class ConsoleViewModelTests
     // ==================== 分析流程设置（主控台勾选） ====================
 
     [Fact]
-    public void 流程设置_加载回填并排除废料盒()
+    public void 流程设置_加载回填六项勾选与三下拉互斥()
     {
         var flow = new FakeFlowSettingsStore
         {
             Current = new FlowSettings
             {
-                ProductionSteps = SampleFlowStep.Milling | SampleFlowStep.Marking,
-                SctSteps = SampleFlowStep.HeightMeasure,
+                ProductionSteps = SampleFlowStep.Milling | SampleFlowStep.Spark,
+                SctSteps = SampleFlowStep.HeightMeasure | SampleFlowStep.VisionSelect | SampleFlowStep.Spark,
                 QualifiedArchiveBox = 2,
-                WastePlacement = 3,
+                ProductionWastePlacement = 3,
+                SctWastePlacement = 4,
             },
         };
         var vm = CreateVm(flow: flow);
 
         Assert.True(vm.ProductionFlowMilling);
-        Assert.True(vm.ProductionFlowMarking);
+        Assert.False(vm.ProductionFlowVision);        // 生产样取消视觉
+        Assert.True(vm.ProductionFlowSpark);
+        Assert.False(vm.ProductionFlowMarking);
         Assert.False(vm.ProductionFlowArchive);
         Assert.True(vm.SctFlowHeight);
-        Assert.False(vm.SctFlowArchive);
+        Assert.True(vm.SctFlowVision);
+        Assert.True(vm.SctFlowSpark);
         Assert.Equal("归档盒2", vm.SelectedQualifiedBox);
-        Assert.Equal("归档盒3", vm.SelectedWasteOption);
-        Assert.DoesNotContain("归档盒3", vm.QualifiedBoxOptions);   // 废料盒不可再选为合格料盒
-        Assert.Equal("None", vm.FlowSettingsHintKind);             // 加载回填不触发脏提示
+        Assert.Equal("归档盒3", vm.SelectedProductionWasteOption);
+        Assert.Equal("归档盒4", vm.SelectedSctWasteOption);
+        // 三盒互斥：各下拉排除另两个去向占用的盒
+        Assert.DoesNotContain("归档盒3", vm.QualifiedBoxOptions);
+        Assert.DoesNotContain("归档盒4", vm.QualifiedBoxOptions);
+        Assert.DoesNotContain("归档盒2", vm.ProductionWasteOptions);
+        Assert.DoesNotContain("归档盒4", vm.ProductionWasteOptions);
+        Assert.DoesNotContain("归档盒2", vm.SctWasteOptions);
+        Assert.DoesNotContain("归档盒3", vm.SctWasteOptions);
+        Assert.Equal("None", vm.FlowSettingsHintKind);   // 加载回填不触发脏提示
     }
 
     [Fact]
@@ -65,29 +76,51 @@ public sealed class ConsoleViewModelTests
 
         vm.ProductionFlowArchive = true;
         vm.SctFlowMarking = true;
+        vm.ProductionFlowSpark = false;   // 取消生产样激发
         Assert.Equal("Dirty", vm.FlowSettingsHintKind);
 
         vm.SaveFlowSettingsCommand.Execute(null);
-        Assert.Equal(SampleFlowStep.Archive, flow.Current.ProductionSteps);
-        Assert.Equal(SampleFlowStep.Marking, flow.Current.SctSteps);
+        Assert.Equal(
+            SampleFlowStep.Archive | SampleFlowStep.VisionSelect,
+            flow.Current.ProductionSteps);
+        Assert.Equal(
+            SampleFlowStep.Marking | SampleFlowStep.VisionSelect | SampleFlowStep.Spark,
+            flow.Current.SctSteps);
         Assert.Equal("Saved", vm.FlowSettingsHintKind);
     }
 
     [Fact]
-    public void 流程设置_废料盒切到合格料盒_合格料自动调整并提示()
+    public void 流程设置_选中被占用盒_先冲突先归位并提示()
     {
         var flow = new FakeFlowSettingsStore
         {
-            Current = new FlowSettings { QualifiedArchiveBox = 2, WastePlacement = 0 },
+            Current = new FlowSettings { QualifiedArchiveBox = 2, ProductionWastePlacement = 3, SctWastePlacement = 4 },
         };
         var vm = CreateVm(flow: flow);
 
-        vm.SelectedWasteOption = "归档盒2";   // 占用原合格料盒
+        // 合格料选中 SCT 废料盒（下拉已排除该选项，此处走防御路径）：合格料自动调到其他盒
+        vm.SelectedQualifiedBox = "归档盒4";
+        Assert.NotEqual("归档盒4", vm.SelectedQualifiedBox);
+        Assert.Equal("归档盒4", vm.SelectedSctWasteOption);   // SCT 废料去向不受影响
+        Assert.Contains("合格料归档盒已自动调整", vm.FlowSettingsHint);
 
-        Assert.DoesNotContain("归档盒2", vm.QualifiedBoxOptions);
-        Assert.NotEqual("归档盒2", vm.SelectedQualifiedBox);
-        Assert.Equal("Dirty", vm.FlowSettingsHintKind);
-        Assert.Contains("已被废料去向占用", vm.FlowSettingsHint);
+        // SCT 废料选中合格料盒（同防御路径）：先冲突的合格料被调开，SCT 废料保持所选
+        vm.SelectedSctWasteOption = "归档盒1";   // 当前合格料盒（上一步归位结果）
+        Assert.Equal("归档盒1", vm.SelectedSctWasteOption);
+        Assert.NotEqual("归档盒1", vm.SelectedQualifiedBox);
+        Assert.Contains("合格料归档盒已自动调整", vm.FlowSettingsHint);
+    }
+
+    [Fact]
+    public void 流程设置_废料盒互选被排除_生产与SCT废料盒不相同()
+    {
+        var flow = new FakeFlowSettingsStore();
+        var vm = CreateVm(flow: flow);
+
+        vm.SelectedProductionWasteOption = "归档盒3";
+        Assert.DoesNotContain("归档盒3", vm.SctWasteOptions);   // SCT 废料下拉排除生产废料盒
+        Assert.DoesNotContain("归档盒3", vm.QualifiedBoxOptions);
+        Assert.Contains("废料位", vm.SctWasteOptions);          // 废料位恒可选
     }
 
     [Fact]
@@ -102,7 +135,9 @@ public sealed class ConsoleViewModelTests
 
         Assert.Single(dialogs.Messages);                          // 弹二次确认（说明后果）
         Assert.Contains("SCT 样归档", dialogs.Messages[0]);
-        Assert.Equal(SampleFlowStep.None, flow.Current.SctSteps); // 取消：未保存
+        Assert.Equal(
+            SampleFlowStep.VisionSelect | SampleFlowStep.Spark,
+            flow.Current.SctSteps);                               // 取消：未保存（默认仅视觉+激发）
         Assert.NotEqual("Saved", vm.FlowSettingsHintKind);
     }
 
@@ -111,17 +146,17 @@ public sealed class ConsoleViewModelTests
     {
         var flow = new FakeFlowSettingsStore
         {
-            Current = new FlowSettings { QualifiedArchiveBox = 1, WastePlacement = 2 },
+            Current = new FlowSettings { QualifiedArchiveBox = 1, ProductionWastePlacement = 2, SctWastePlacement = 0 },
         };
         var dialogs = new FakeDialogService { Result = true };
         var vm = CreateVm(flow: flow, flowDialogs: dialogs);
 
-        vm.SelectedWasteOption = "归档盒3";
+        vm.SelectedProductionWasteOption = "归档盒3";
         vm.SaveFlowSettingsCommand.Execute(null);
 
         Assert.Single(dialogs.Messages);                          // 原废料盒恢复可选的清空确认
-        Assert.Contains("归档盒2", dialogs.Messages[0]);
-        Assert.Equal(3, flow.Current.WastePlacement);
+        Assert.Contains("生产废料去向原归档盒2", dialogs.Messages[0]);
+        Assert.Equal(3, flow.Current.ProductionWastePlacement);
         Assert.Equal("Saved", vm.FlowSettingsHintKind);
     }
 

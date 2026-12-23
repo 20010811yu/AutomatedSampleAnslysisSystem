@@ -310,15 +310,19 @@ public sealed partial class ProductionMonitorViewModel : ObservableObject, IPage
         };
 
         // 任务将执行的流程摘要：分析类任务按主控台当时的勾选（生产任务读生产样组，SCT 任务读 SCT 组）；
-        // 测高任务本身即测高；判级/归档等非流程任务显示 —
-        string FlowTextOf(string taskType, Workflow.FlowSettings flow) => taskType switch
+        // 全不勾选显示 —；测高任务本身即测高；判级/归档等非流程任务显示 —
+        string FlowTextOf(string taskType, Workflow.FlowSettings flow)
         {
-            SctTaskType.Production => Workflow.SampleFlow.Describe(flow.ProductionSteps),
-            SctTaskType.Standardize or SctTaskType.ControlCheck or SctTaskType.TypeStandardize
-                => Workflow.SampleFlow.Describe(flow.SctSteps),
-            SctTaskType.HeightMeasure => "测高",
-            _ => "—",
-        };
+            var text = taskType switch
+            {
+                SctTaskType.Production => Workflow.SampleFlow.Describe(flow.ProductionSteps),
+                SctTaskType.Standardize or SctTaskType.ControlCheck or SctTaskType.TypeStandardize
+                    => Workflow.SampleFlow.Describe(flow.SctSteps),
+                SctTaskType.HeightMeasure => "测高",
+                _ => "—",
+            };
+            return text.Length == 0 ? "—" : text;
+        }
 
         // SampleID → 合金类型映射（生产样必填合金；SCT 样仅控样有值；队列行展示用）
         var alloyMap = new Dictionary<string, string?>();

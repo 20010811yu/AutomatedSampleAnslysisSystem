@@ -98,6 +98,14 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
     [ObservableProperty]
     private bool _productionFlowMilling;
 
+    /// <summary>生产样流程勾选：视觉选点（默认勾选；取消后跳过视觉直接用默认激发位）。</summary>
+    [ObservableProperty]
+    private bool _productionFlowVision = true;
+
+    /// <summary>生产样流程勾选：激发（默认勾选；取消后不分析，样品保持待分析）。</summary>
+    [ObservableProperty]
+    private bool _productionFlowSpark = true;
+
     /// <summary>生产样流程勾选：激光打标（打印指令未接入时占位留痕）。</summary>
     [ObservableProperty]
     private bool _productionFlowMarking;
@@ -114,6 +122,14 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
     [ObservableProperty]
     private bool _sctFlowMilling;
 
+    /// <summary>SCT 样流程勾选：视觉选点（默认勾选；取消后跳过视觉直接用默认激发位）。</summary>
+    [ObservableProperty]
+    private bool _sctFlowVision = true;
+
+    /// <summary>SCT 样流程勾选：激发（默认勾选；取消后跳过激发与系数/次数更新）。</summary>
+    [ObservableProperty]
+    private bool _sctFlowSpark = true;
+
     /// <summary>SCT 样流程勾选：激光打标。</summary>
     [ObservableProperty]
     private bool _sctFlowMarking;
@@ -122,23 +138,26 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
     [ObservableProperty]
     private bool _sctFlowArchive;
 
-    /// <summary>合格料归档盒选项（排除当前废料归档盒——归档盒不可同时承接合格料与废料）。</summary>
+    /// <summary>合格料归档盒选项（排除两个废料去向占用的归档盒）。</summary>
     public IReadOnlyList<string> QualifiedBoxOptions { get; private set; } = Array.Empty<string>();
 
     /// <summary>合格料归档盒选中项（「归档盒N」）。</summary>
     [ObservableProperty]
     private string _selectedQualifiedBox = string.Empty;
 
-    /// <summary>废料去向选项（废料位 + 归档盒1~N；默认废料位）。</summary>
-    public IReadOnlyList<string> WasteOptions { get; } =
-        new[] { WasteChuteOption }
-            .Concat(Enumerable.Range(1, Workflow.FlowSettings.ArchiveBoxCount)
-                .Select(i => $"{BoxOptionPrefix}{i}"))
-            .ToList();
+    /// <summary>生产样废料去向选项（废料位 + 归档盒，排除合格料盒与 SCT 废料盒）。</summary>
+    public IReadOnlyList<string> ProductionWasteOptions { get; private set; } = Array.Empty<string>();
 
-    /// <summary>废料去向选中项（「废料位」或「归档盒N」）。</summary>
+    /// <summary>生产样废料去向选中项（「废料位」或「归档盒N」）。</summary>
     [ObservableProperty]
-    private string _selectedWasteOption = WasteChuteOption;
+    private string _selectedProductionWasteOption = WasteChuteOption;
+
+    /// <summary>SCT 样废料去向选项（废料位 + 归档盒，排除合格料盒与生产废料盒）。</summary>
+    public IReadOnlyList<string> SctWasteOptions { get; private set; } = Array.Empty<string>();
+
+    /// <summary>SCT 样废料去向选中项（「废料位」或「归档盒N」）。</summary>
+    [ObservableProperty]
+    private string _selectedSctWasteOption = WasteChuteOption;
 
     /// <summary>流程设置提示（未保存/已保存/错误，就地展示）。</summary>
     [ObservableProperty]
@@ -160,21 +179,30 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
         {
             ProductionFlowHeight = settings.ProductionSteps.HasFlag(SampleFlowStep.HeightMeasure);
             ProductionFlowMilling = settings.ProductionSteps.HasFlag(SampleFlowStep.Milling);
+            ProductionFlowVision = settings.ProductionSteps.HasFlag(SampleFlowStep.VisionSelect);
+            ProductionFlowSpark = settings.ProductionSteps.HasFlag(SampleFlowStep.Spark);
             ProductionFlowMarking = settings.ProductionSteps.HasFlag(SampleFlowStep.Marking);
             ProductionFlowArchive = settings.ProductionSteps.HasFlag(SampleFlowStep.Archive);
             SctFlowHeight = settings.SctSteps.HasFlag(SampleFlowStep.HeightMeasure);
             SctFlowMilling = settings.SctSteps.HasFlag(SampleFlowStep.Milling);
+            SctFlowVision = settings.SctSteps.HasFlag(SampleFlowStep.VisionSelect);
+            SctFlowSpark = settings.SctSteps.HasFlag(SampleFlowStep.Spark);
             SctFlowMarking = settings.SctSteps.HasFlag(SampleFlowStep.Marking);
             SctFlowArchive = settings.SctSteps.HasFlag(SampleFlowStep.Archive);
-            SelectedWasteOption = settings.WastePlacement == 0
+            SelectedProductionWasteOption = settings.ProductionWastePlacement == 0
                 ? WasteChuteOption
-                : $"{BoxOptionPrefix}{settings.WastePlacement}";
-            RebuildQualifiedBoxOptions();
-            // Normalize 已保证合格料盒不与废料盒相同；防御兜底：仍被排除时调到首个可选盒
-            var wanted = $"{BoxOptionPrefix}{settings.QualifiedArchiveBox}";
-            SelectedQualifiedBox = QualifiedBoxOptions.Contains(wanted)
-                ? wanted
-                : QualifiedBoxOptions[0];
+                : $"{BoxOptionPrefix}{settings.ProductionWastePlacement}";
+            SelectedSctWasteOption = settings.SctWastePlacement == 0
+                ? WasteChuteOption
+                : $"{BoxOptionPrefix}{settings.SctWastePlacement}";
+            // 三个下拉全部回填后再重建选项（加载期间处理器跳过，须手动重建；合格料先回填防止按空串排除）
+            SelectedQualifiedBox = $"{BoxOptionPrefix}{settings.QualifiedArchiveBox}";
+            RebuildPlacementOptions();
+            // Normalize 已保证三盒互不相同；防御兜底：仍被排除时调到首个可选盒
+            if (!QualifiedBoxOptions.Contains(SelectedQualifiedBox))
+            {
+                SelectedQualifiedBox = QualifiedBoxOptions[0];
+            }
         }
         finally
         {
@@ -182,16 +210,34 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
         }
     }
 
-    /// <summary>重建合格料归档盒选项（排除当前废料去向占用的归档盒）；手动通知（非源生成属性）。</summary>
-    private void RebuildQualifiedBoxOptions()
+    /// <summary>重建三个去向下拉选项：合格料盒排除两个废料盒、各废料去向排除合格料盒与另一废料盒
+    /// （三者互不相同；选废料位不占盒、无冲突）。手动通知（非源生成属性）。</summary>
+    private void RebuildPlacementOptions()
     {
-        var wasteBox = ParseBoxNumber(SelectedWasteOption);
-        QualifiedBoxOptions = Enumerable.Range(1, Workflow.FlowSettings.ArchiveBoxCount)
-            .Where(n => n != wasteBox)
+        var qualified = ParseBoxNumber(SelectedQualifiedBox);
+        var productionWaste = ParseBoxNumber(SelectedProductionWasteOption);
+        var sctWaste = ParseBoxNumber(SelectedSctWasteOption);
+        QualifiedBoxOptions = BoxOptionsExcept(productionWaste, sctWaste);
+        ProductionWasteOptions = WasteOptionsExcept(qualified, sctWaste);
+        SctWasteOptions = WasteOptionsExcept(qualified, productionWaste);
+        OnPropertyChanged(nameof(QualifiedBoxOptions));
+        OnPropertyChanged(nameof(ProductionWasteOptions));
+        OnPropertyChanged(nameof(SctWasteOptions));
+    }
+
+    /// <summary>归档盒选项（排除占用盒；occupied 中 0=废料位不占盒）。</summary>
+    private static IReadOnlyList<string> BoxOptionsExcept(params int[] occupiedBoxes)
+    {
+        var used = occupiedBoxes.Where(n => n != 0).ToHashSet();
+        return Enumerable.Range(1, Workflow.FlowSettings.ArchiveBoxCount)
+            .Where(n => !used.Contains(n))
             .Select(n => $"{BoxOptionPrefix}{n}")
             .ToList();
-        OnPropertyChanged(nameof(QualifiedBoxOptions));
     }
+
+    /// <summary>废料去向选项（废料位 + 排除占用盒后的归档盒）。</summary>
+    private static IReadOnlyList<string> WasteOptionsExcept(params int[] occupiedBoxes) =>
+        new[] { WasteChuteOption }.Concat(BoxOptionsExcept(occupiedBoxes)).ToList();
 
     /// <summary>下拉选项 → 归档盒序号（「归档盒N」→N；其他（含废料位）→0）。</summary>
     private static int ParseBoxNumber(string? option) =>
@@ -210,32 +256,51 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
 
     partial void OnProductionFlowHeightChanged(bool value) => MarkFlowDirty();
     partial void OnProductionFlowMillingChanged(bool value) => MarkFlowDirty();
+    partial void OnProductionFlowVisionChanged(bool value) => MarkFlowDirty();
+    partial void OnProductionFlowSparkChanged(bool value) => MarkFlowDirty();
     partial void OnProductionFlowMarkingChanged(bool value) => MarkFlowDirty();
     partial void OnProductionFlowArchiveChanged(bool value) => MarkFlowDirty();
     partial void OnSctFlowHeightChanged(bool value) => MarkFlowDirty();
     partial void OnSctFlowMillingChanged(bool value) => MarkFlowDirty();
+    partial void OnSctFlowVisionChanged(bool value) => MarkFlowDirty();
+    partial void OnSctFlowSparkChanged(bool value) => MarkFlowDirty();
     partial void OnSctFlowMarkingChanged(bool value) => MarkFlowDirty();
     partial void OnSctFlowArchiveChanged(bool value) => MarkFlowDirty();
-    partial void OnSelectedQualifiedBoxChanged(string value) => MarkFlowDirty();
 
-    partial void OnSelectedWasteOptionChanged(string value)
+    partial void OnSelectedQualifiedBoxChanged(string value) => OnPlacementSelectionChanged();
+    partial void OnSelectedProductionWasteOptionChanged(string value) => OnPlacementSelectionChanged();
+    partial void OnSelectedSctWasteOptionChanged(string value) => OnPlacementSelectionChanged();
+
+    /// <summary>去向下拉变化：重建三组选项并归位被排除的当前选中（三盒互斥联动）。
+    /// 嵌套触发（归位赋值再进本方法）时已无冲突，收敛后由外层落最终提示。</summary>
+    private void OnPlacementSelectionChanged()
     {
         if (_loadingFlowSettings)
         {
             return;
         }
 
-        // 废料盒与合格料盒互斥：切换废料去向后合格料下拉同步排除；原选中被排除时自动调到其他盒
-        var previous = SelectedQualifiedBox;
-        RebuildQualifiedBoxOptions();
-        if (!QualifiedBoxOptions.Contains(previous))
+        RebuildPlacementOptions();
+        var adjusted = new List<string>();
+        if (!QualifiedBoxOptions.Contains(SelectedQualifiedBox))
         {
             SelectedQualifiedBox = QualifiedBoxOptions[0];
-            SetFlowHint("Dirty", $"合格料归档盒已自动调整（{previous} 已被废料去向占用）");
-            return;
+            adjusted.Add("合格料归档盒已自动调整（原选中被废料去向占用）");
         }
 
-        MarkFlowDirty();
+        if (!ProductionWasteOptions.Contains(SelectedProductionWasteOption))
+        {
+            SelectedProductionWasteOption = WasteChuteOption;
+            adjusted.Add("生产废料去向已调整为废料位（原归档盒被占用）");
+        }
+
+        if (!SctWasteOptions.Contains(SelectedSctWasteOption))
+        {
+            SelectedSctWasteOption = WasteChuteOption;
+            adjusted.Add("SCT 废料去向已调整为废料位（原归档盒被占用）");
+        }
+
+        SetFlowHint("Dirty", adjusted.Count > 0 ? string.Join("；", adjusted) : "有未保存的修改");
     }
 
     /// <summary>保存分析流程设置（勾选改动不立即生效——保存后对下一个开始分析的任务生效）。</summary>
@@ -248,7 +313,8 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
             return;
         }
 
-        var wasteBox = ParseBoxNumber(SelectedWasteOption);
+        var productionWaste = ParseBoxNumber(SelectedProductionWasteOption);
+        var sctWaste = ParseBoxNumber(SelectedSctWasteOption);
         if (!SelectedQualifiedBox.StartsWith(BoxOptionPrefix, StringComparison.Ordinal)
             || !int.TryParse(SelectedQualifiedBox[BoxOptionPrefix.Length..], out var qualifiedBox)
             || qualifiedBox < 1 || qualifiedBox > Workflow.FlowSettings.ArchiveBoxCount)
@@ -257,19 +323,23 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
             return;
         }
 
-        if (wasteBox == qualifiedBox)
+        // 三盒互斥兜底（下拉联动已排除，此处防异常态）：任两非零盒相同即拦截
+        if ((productionWaste != 0 && productionWaste == qualifiedBox)
+            || (sctWaste != 0 && sctWaste == qualifiedBox)
+            || (productionWaste != 0 && productionWaste == sctWaste))
         {
-            SetFlowHint("Error", "合格料与废料不能使用同一个归档盒");
+            SetFlowHint("Error", "合格料、生产废料、SCT 废料的归档盒不能相同");
             return;
         }
 
         var old = _flowSettings.Load();
         var updated = new Workflow.FlowSettings
         {
-            ProductionSteps = BuildSteps(ProductionFlowHeight, ProductionFlowMilling, ProductionFlowMarking, ProductionFlowArchive),
-            SctSteps = BuildSteps(SctFlowHeight, SctFlowMilling, SctFlowMarking, SctFlowArchive),
+            ProductionSteps = BuildSteps(ProductionFlowHeight, ProductionFlowMilling, ProductionFlowVision, ProductionFlowSpark, ProductionFlowMarking, ProductionFlowArchive),
+            SctSteps = BuildSteps(SctFlowHeight, SctFlowMilling, SctFlowVision, SctFlowSpark, SctFlowMarking, SctFlowArchive),
             QualifiedArchiveBox = qualifiedBox,
-            WastePlacement = wasteBox,
+            ProductionWastePlacement = productionWaste,
+            SctWastePlacement = sctWaste,
         };
 
         // 危险变更二次确认（界面规范 §11：确认框文案说明后果）
@@ -277,16 +347,23 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
         {
             if (!old.SctSteps.HasFlag(SampleFlowStep.Archive) && updated.SctSteps.HasFlag(SampleFlowStep.Archive)
                 && !_flowDialogs.Confirm("开启 SCT 样归档",
-                    "勾选后：厚度低于最小厚度的 SCT 样将被自动放入废料去向（废料位或废料归档盒）并删除样品档案（含级联的标准值/控制限，操作日志保留）。确认开启？"))
+                    "勾选后：厚度低于最小厚度的 SCT 样将被自动放入 SCT 废料去向（废料位或废料归档盒）并删除样品档案（含级联的标准值/控制限，操作日志保留）。确认开启？"))
             {
                 return;
             }
 
-            if (old.WastePlacement > 0 && old.WastePlacement != wasteBox
-                && !_flowDialogs.Confirm("更换废料归档盒",
-                    $"原废料归档盒{old.WastePlacement} 将恢复可选，请确认该盒已清空。确认更换？"))
+            foreach (var (name, oldBox, newBox) in new[]
             {
-                return;
+                ("生产废料去向", old.ProductionWastePlacement, productionWaste),
+                ("SCT 废料去向", old.SctWastePlacement, sctWaste),
+            })
+            {
+                if (oldBox > 0 && oldBox != newBox
+                    && !_flowDialogs.Confirm("更换废料归档盒",
+                        $"{name}原归档盒{oldBox} 将恢复可选，请确认该盒已清空。确认更换？"))
+                {
+                    return;
+                }
             }
         }
 
@@ -311,8 +388,8 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
         ScheduleFlowHintHide();
     }
 
-    /// <summary>勾选状态 → 步骤位标志。</summary>
-    private static SampleFlowStep BuildSteps(bool height, bool milling, bool marking, bool archive)
+    /// <summary>勾选状态 → 步骤位标志（六个步骤按勾选置位）。</summary>
+    private static SampleFlowStep BuildSteps(bool height, bool milling, bool vision, bool spark, bool marking, bool archive)
     {
         var steps = SampleFlowStep.None;
         if (height)
@@ -323,6 +400,16 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
         if (milling)
         {
             steps |= SampleFlowStep.Milling;
+        }
+
+        if (vision)
+        {
+            steps |= SampleFlowStep.VisionSelect;
+        }
+
+        if (spark)
+        {
+            steps |= SampleFlowStep.Spark;
         }
 
         if (marking)
@@ -344,12 +431,12 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
         var changes = new List<string>();
         if (oldSettings.ProductionSteps != newSettings.ProductionSteps)
         {
-            changes.Add($"生产样流程 {SampleFlow.Describe(oldSettings.ProductionSteps)} → {SampleFlow.Describe(newSettings.ProductionSteps)}");
+            changes.Add($"生产样流程 {DescribeOrEmpty(oldSettings.ProductionSteps)} → {DescribeOrEmpty(newSettings.ProductionSteps)}");
         }
 
         if (oldSettings.SctSteps != newSettings.SctSteps)
         {
-            changes.Add($"SCT样流程 {SampleFlow.Describe(oldSettings.SctSteps)} → {SampleFlow.Describe(newSettings.SctSteps)}");
+            changes.Add($"SCT样流程 {DescribeOrEmpty(oldSettings.SctSteps)} → {DescribeOrEmpty(newSettings.SctSteps)}");
         }
 
         if (oldSettings.QualifiedArchiveBox != newSettings.QualifiedArchiveBox)
@@ -357,12 +444,24 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
             changes.Add($"合格料盒 {oldSettings.QualifiedArchiveBox} → {newSettings.QualifiedArchiveBox}");
         }
 
-        if (oldSettings.WastePlacement != newSettings.WastePlacement)
+        if (oldSettings.ProductionWastePlacement != newSettings.ProductionWastePlacement)
         {
-            changes.Add($"废料去向 {oldSettings.WasteTarget} → {newSettings.WasteTarget}");
+            changes.Add($"生产废料去向 {oldSettings.ProductionWasteTarget} → {newSettings.ProductionWasteTarget}");
+        }
+
+        if (oldSettings.SctWastePlacement != newSettings.SctWastePlacement)
+        {
+            changes.Add($"SCT废料去向 {oldSettings.SctWasteTarget} → {newSettings.SctWasteTarget}");
         }
 
         return changes.Count > 0 ? string.Join("；", changes) : "内容无变化";
+
+        // 全不勾选的流程描述显示为「无」（避免变更留痕出现空段）
+        static string DescribeOrEmpty(SampleFlowStep steps)
+        {
+            var text = SampleFlow.Describe(steps);
+            return text.Length == 0 ? "无" : text;
+        }
     }
 
     /// <summary>设置提示（类别 + 文本；视图按类别配色）。</summary>
