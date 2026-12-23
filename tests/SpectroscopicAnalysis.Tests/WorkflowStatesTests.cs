@@ -24,6 +24,9 @@ public sealed class WorkflowStatesTests
         (TaskState.Placing, TaskState.Analyzing),
         (TaskState.Analyzing, TaskState.Archiving),
         (TaskState.Archiving, TaskState.Completed),
+        // 可选流程跨过转移：未勾选铣削跳过 Milling、未勾选打标/归档跳过 Archiving
+        (TaskState.Preparing, TaskState.Placing),
+        (TaskState.Analyzing, TaskState.Completed),
     ];
 
     [Fact]
@@ -80,6 +83,19 @@ public sealed class WorkflowStatesTests
     {
         // 转移表定义错误时抛 InvalidOperationException（编排设计文档 §4）
         TaskState.ValidateTransitions();
+    }
+
+    [Fact]
+    public void 可选流程跨过转移合法_必选流程跨越仍拒绝()
+    {
+        // 未勾选铣削/归档的跨过转移合法（见 LegalChain 追加对）
+        Assert.True(TaskState.CanTransition(TaskState.Preparing, TaskState.Placing));
+        Assert.True(TaskState.CanTransition(TaskState.Analyzing, TaskState.Completed));
+        // 必选流程对应状态不可跨越：越级跳跃仍然拒绝
+        Assert.False(TaskState.CanTransition(TaskState.Preparing, TaskState.Analyzing));
+        Assert.False(TaskState.CanTransition(TaskState.Registered, TaskState.Placing));
+        Assert.False(TaskState.CanTransition(TaskState.Placing, TaskState.Completed));
+        Assert.False(TaskState.CanTransition(TaskState.Milling, TaskState.Analyzing));
     }
 
     [Fact]

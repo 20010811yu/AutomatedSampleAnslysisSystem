@@ -3,7 +3,9 @@ namespace SpectroscopicAnalysis.Host.Workflow;
 /// <summary>
 /// 任务状态机（任务清单第 7 节 P6，命名不得自创——AGENTS 规则 4）：
 /// Idle → Registered → Preparing → Milling → Placing → Analyzing → Archiving → Completed / Failed。
-/// 转移表硬编码，仅允许顺序转移；任何状态可转 Failed（开发规范 11.3：不允许跳跃转移）。
+/// 转移表硬编码，按链序转移；任何状态可转 Failed（开发规范 11.3）。
+/// 仅可选流程对应状态（Milling/Archiving）可跨过——未勾选时 Preparing→Placing（跳铣削）、
+/// Analyzing→Completed（跳归档）；必选流程对应状态不可跨越。
 /// </summary>
 public static class TaskState
 {
@@ -22,10 +24,10 @@ public static class TaskState
     {
         [Idle] = [Registered, Failed],
         [Registered] = [Preparing, Failed],
-        [Preparing] = [Milling, Failed],
+        [Preparing] = [Milling, Placing, Failed],        // 未勾选铣削时跨过 Milling
         [Milling] = [Placing, Failed],
         [Placing] = [Analyzing, Failed],
-        [Analyzing] = [Archiving, Failed],
+        [Analyzing] = [Archiving, Completed, Failed],    // 未勾选打标/归档时跨过 Archiving
         [Archiving] = [Completed, Failed],
         [Completed] = [],
         [Failed] = [],
