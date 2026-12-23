@@ -154,7 +154,7 @@ public static class RobotArchivePlanner
 
         steps.Add(new GraspStep(transit[^1], $"{name} 提升 {RetreatMillimeters:0}mm", null, SampleAction.None));
         RobotGraspPlanner.AddStandby(steps, back, standby, $"归档完成：样品已放入{name}，夹爪已空");
-        return new GraspSequence(steps, Mat3.Rz(placement.RotZDeg) * (orientation * new Vec3(1, 0, 0)));
+        return new GraspSequence(steps, Mat3.Rz(placement.RotZDeg) * (orientation * new Vec3(1, 0, 0)), ToolCenterWorld(box));
     }
 
     /// <summary>水平夹持的工具姿态候选：X = 进给方向（绕点位的四个水平方向），Z = 竖直向上（同货架抓持姿态）。

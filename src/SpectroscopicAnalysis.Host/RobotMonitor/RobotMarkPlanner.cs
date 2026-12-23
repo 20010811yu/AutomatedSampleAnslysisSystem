@@ -104,7 +104,7 @@ public static class RobotMarkPlanner
         steps.Add(new GraspStep(retreat, $"激光打标 退离 {RetreatMillimeters:0}mm", null, SampleAction.None));
         RobotGraspPlanner.AddStandby(steps, back, standby, "打标完成：已退离打标位，样品仍在夹爪中");
         var toolDirection = Mat3.Rz(placement.RotZDeg) * (RobotKinematics.Forward(hover).Orientation * new Vec3(1, 0, 0));
-        return new GraspSequence(steps, toolDirection);
+        return new GraspSequence(steps, toolDirection, placement.ToWorld(RobotKinematics.Forward(hover).Position));
     }
 
     /// <summary>打标位工具点（机器人坐标系）：样品中心在水平方向对准打标点位中心，高度 = 打标面（样品上表面）− 厚度/2。</summary>

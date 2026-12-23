@@ -100,15 +100,20 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
 
     private readonly ISctSampleArchiveService? _archive;
 
+    private readonly Workflow.IArchiveCounterStore? _counter;
+
     /// <param name="archive">归档处置服务（货架A/B 的 SCT 样放置到归档位 / 废料位后级联删除档案，操作日志保留）；
     /// null = 不处置档案（纯三维演示，放置只改三维状态）。</param>
+    /// <param name="counter">归档/废料放置计数存储（放入归档盒/废料滑槽时对应目标 +1）；null = 不计数。</param>
     public RobotAnimationViewModel(IUiDispatcher ui, ISctSampleRepository samples,
-        ISampleDataChangeNotifier sampleDataChanged, ISctSampleArchiveService? archive = null)
+        ISampleDataChangeNotifier sampleDataChanged, ISctSampleArchiveService? archive = null,
+        Workflow.IArchiveCounterStore? counter = null)
     {
         _ui = ui;
         _samples = samples;
         _sampleDataChanged = sampleDataChanged;
         _archive = archive;
+        _counter = counter;
         JointAngles = (double[])RobotPoses.Home.Clone();
         StartTickTimer();
         RefreshSlotStates();
@@ -148,6 +153,19 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     /// <summary>携带中样品被夹住时的关节角（度）：视口据此把该库位的世界坐标模型换算到 J6 节点下，随腕部一起运动。</summary>
     [ObservableProperty]
     private double[]? _carriedSampleAngles;
+
+    /// <summary>当前指令的活动工位（null = 无）：视口据此把该工位的遮挡分件临时半透明（rig.json display.ghost），
+    /// 让机器人在设备内部的动作看得见。指令启动序列时置位，整条序列完成/停止/新指令进入时清空。</summary>
+    [ObservableProperty]
+    private RobotStandbyGroup? _activeStation;
+
+    /// <summary>当前指令的规划轨迹（世界坐标工具点序列，含起点当前位）：视口画细线；停止时清空、新指令替换、到位后保留供查看。</summary>
+    [ObservableProperty]
+    private Vec3[] _plannedToolPath = [];
+
+    /// <summary>当前指令的作业点（世界坐标；null = 无目标标记，如回原点）。视口画目标环与球。</summary>
+    [ObservableProperty]
+    private Vec3? _targetToolPoint;
 
     /// <summary>刷新货架库位占用状态（档案查询在后台线程；结果整体替换触发视口重渲染）。
     /// 手动进料位 <see cref="ManualFeedCode"/> 与进料带待夹取位 <see cref="FeedACode"/> / <see cref="FeedBCode"/> 不绑定样品档案，
@@ -211,11 +229,12 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     [RelayCommand]
     private Task FeedB() => GraspSlotAsync(FeedBCode, FeedBLabel);
 
-    /// <summary>回原点：运动到全零位。</summary>
+    /// <summary>回原点：运动到全零位。轨迹线画到原点位，无目标标记。</summary>
     [RelayCommand]
     private void MoveToHome()
     {
         ClearMotionQueue();
+        SetMotionVisuals(null, [RobotPoses.Home], null);
         MoveTo(RobotPoses.Home, "原点");
     }
 
@@ -228,6 +247,22 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
         }
     }
 
+    /// <summary>各指令入口共用：立即停止当前运动并丢弃未执行的后续段（新指令自停止位置重新规划），
+    /// 同时清空活动工位与规划轨迹/目标标记（新指令规划成功后再置位）。</summary>
+    private void CancelCurrentMotion()
+    {
+        lock (_motionLock)
+        {
+            _targetName = null;
+            _motionQueue.Clear();
+        }
+
+        IsMoving = false;
+        ActiveStation = null;
+        PlannedToolPath = [];
+        TargetToolPoint = null;
+    }
+
     /// <summary>
     /// 夹爪对指定货架库位执行取出或放回（点击货架示意图库位触发），全程做碰撞避让：
     /// 未持样时为取出——进场 → 预抓取位 → 推进到抓取位夹住 → 沿进给反方向抽出货架 → 抬升，此后样品随夹爪运动（货架A 正对 +X 进给、货架B 正对 −Y 进给）；
@@ -236,14 +271,7 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     /// </summary>
     public async Task<bool> GraspSlotAsync(string positionCode, string? sampleId)
     {
-        // 立即停止当前运动并丢弃未执行的后续段（重新从停止位置规划）
-        lock (_motionLock)
-        {
-            _targetName = null;
-            _motionQueue.Clear();
-        }
-
-        IsMoving = false;
+        CancelCurrentMotion();
 
         var scene = RobotSceneAssets.Current;
         if (scene.Placement is null || !scene.Slots.TryGetValue(positionCode, out var slotWorld))
@@ -306,7 +334,48 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     {
         _sequenceCode = positionCode;
         _sequenceLabel = label;
+        PlaySequence(sequence, RobotStandby.ForSlot(positionCode));
+    }
+
+    /// <summary>启动一条指令序列（UI 线程）：先更新运动可视状态（活动工位 + 规划轨迹 + 目标点），再按段播放。</summary>
+    private void PlaySequence(GraspSequence sequence, RobotStandbyGroup? station)
+    {
+        SetMotionVisuals(station, sequence.Steps.Select(s => s.Angles).ToList(), sequence.TargetWorld);
         Play(sequence.Steps);
+    }
+
+    /// <summary>
+    /// 更新运动可视状态（UI 线程）：记录活动工位（视口把该工位的遮挡分件半透明），并由途经姿态正解出规划轨迹
+    /// （起点为当前显示位，终点为序列末位；世界坐标工具点序列）与目标点（视口画轨迹线与目标标记）。
+    /// 摆放位姿缺失时只清空轨迹与目标（不阻断运动）。
+    /// </summary>
+    private void SetMotionVisuals(RobotStandbyGroup? station, IReadOnlyList<double[]> poses, Vec3? target)
+    {
+        ActiveStation = station;
+        var placement = RobotSceneAssets.Current.Placement;
+        if (placement is null)
+        {
+            PlannedToolPath = [];
+            TargetToolPoint = null;
+            return;
+        }
+
+        // 途经姿态可能大量重复（停留段/合并段）：跳过与上一点相同的角度，轨迹线不叠线段
+        var points = new List<Vec3> { placement.ToWorld(RobotKinematics.Forward(_displayAngles).Position) };
+        double[]? previous = null;
+        foreach (var pose in poses)
+        {
+            if (previous is not null && MaxDelta(previous, pose) < 1e-9)
+            {
+                continue;
+            }
+
+            points.Add(placement.ToWorld(RobotKinematics.Forward(pose).Position));
+            previous = pose;
+        }
+
+        PlannedToolPath = points.ToArray();
+        TargetToolPoint = target;
     }
 
     /// <summary>
@@ -356,7 +425,8 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
         return segments;
     }
 
-    /// <summary>停止运行：立即停止当前运动（停在当前位置，不再有后续动作）。</summary>
+    /// <summary>停止运行：立即停止当前运动（停在当前位置，不再有后续动作）。清空活动工位与规划轨迹/目标标记，
+    /// 已走轨迹由视口保留至下一条指令。</summary>
     [RelayCommand]
     private void StopMotion()
     {
@@ -368,6 +438,9 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
 
         CurrentActionText = "已停止";
         IsMoving = false;
+        ActiveStation = null;
+        PlannedToolPath = [];
+        TargetToolPoint = null;
     }
 
     /// <summary>运动到单个目标（UI 线程调用；超限目标直接忽略）。</summary>
@@ -492,26 +565,27 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
                     action = _segmentAction;
                 }
 
-                _ui.Invoke(() =>
-                {
-                    _displayAngles = frame;
-                    JointAngles = (double[])frame.Clone();
-                    if (arrived is not null)
+                    _ui.Invoke(() =>
                     {
-                        ApplySampleAction(action, frame);
-                        if (ChainQueuedSegment())
+                        _displayAngles = frame;
+                        JointAngles = (double[])frame.Clone();
+                        if (arrived is not null)
                         {
-                            return; // 多段动作（抓取序列）：到位即推进下一段
-                        }
+                            ApplySampleAction(action, frame);
+                            if (ChainQueuedSegment())
+                            {
+                                return; // 多段动作（抓取序列）：到位即推进下一段
+                            }
 
-                        CurrentActionText = arrivalText ?? $"已到位：{arrived}";
-                        IsMoving = false;
-                    }
-                    else if (moving)
-                    {
-                        IsMoving = true;
-                    }
-                });
+                            CurrentActionText = arrivalText ?? $"已到位：{arrived}";
+                            IsMoving = false;
+                            ActiveStation = null;   // 整条序列完成：活动工位半透明复原（规划轨迹与目标保留供查看）
+                        }
+                        else if (moving)
+                        {
+                            IsMoving = true;
+                        }
+                    });
             }
         }
         catch (OperationCanceledException)
@@ -574,6 +648,7 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     /// 顺序颠倒会让已放入归档位的样品在原库位闪现；随后在后台线程经归档处置服务删除该 SCT 样档案（含级联的标准值/控制限，
     /// 操作日志保留），处置完成发布的样品数据变更会让货架示意图与本三维货架按档案现状再刷一轮。
     /// 手动进料位 / 进料带待夹取位的生产样不绑定档案：只清除携带状态，仍记为常驻（下一件样品到位即可再次夹取）。
+    /// 最后按 <see cref="_placementTarget"/> 经计数存储 +1（各归档盒/废料滑槽当前盒内数，生产监控面板展示）。
     /// </summary>
     private void ReleaseCarriedSample()
     {
@@ -596,6 +671,12 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
         if (placed && _archive is not null)
         {
             _ = _archive.ArchivePlacedAsync(code, _placementTarget);   // 服务内部后台执行并自行上报失败，不等待
+        }
+
+        // 放置计数（三维演示路径）：目标键与工作流一致（「归档盒N」/「废料滑槽」）；进料位生产样放入同样计数
+        if (!string.IsNullOrEmpty(_placementTarget))
+        {
+            _counter?.RecordPlacement(_placementTarget);
         }
     }
 

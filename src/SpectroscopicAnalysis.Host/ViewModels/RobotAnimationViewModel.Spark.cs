@@ -16,14 +16,7 @@ public sealed partial class RobotAnimationViewModel
     /// </summary>
     public async Task<bool> SparkStandAsync()
     {
-        // 立即停止当前运动并丢弃未执行的后续段（重新从停止位置规划）
-        lock (_motionLock)
-        {
-            _targetName = null;
-            _motionQueue.Clear();
-        }
-
-        IsMoving = false;
+        CancelCurrentMotion();
 
         if (CarriedSampleCode is null)
         {
@@ -74,10 +67,10 @@ public sealed partial class RobotAnimationViewModel
         return started;
     }
 
-    /// <summary>启动激发台序列（UI 线程）：按段播放（连续同名的途经点合并为一次连续运动，首段立即执行，其余入队）。各段均不处置样品（样品始终保持被夹持）。</summary>
+    /// <summary>启动激发台序列（UI 线程）：活动工位记为激发（光谱仪结构半透明），按段播放（连续同名的途经点合并为一次连续运动）。各段均不处置样品（样品始终保持被夹持）。</summary>
     private void StartSparkSequence(GraspSequence sequence)
     {
-        Play(sequence.Steps);
+        PlaySequence(sequence, RobotStandbyGroup.Spark);
     }
 
     /// <summary>点击「激发」：夹着样品到激发台压紧夹具正下方的台面上方对中，激发停留 15 秒（激发完成信号暂未接入的固定等待）后沿工具轴退离。仅由按钮触发。</summary>

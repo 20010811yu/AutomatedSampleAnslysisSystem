@@ -180,6 +180,118 @@ public sealed class RobotDisplayLayoutTests
         Assert.Equal(partScale * 27.5, (movedRim - movedCenter).Length, Tolerance);
     }
 
+    [Fact]
+    public void 相机配置_无camera节点返回null_有节点解析各字段_非法项回退并告警()
+    {
+        using var none = JsonDocument.Parse("""{"joints":[],"parts":[]}""");
+        Assert.Null(RobotCameraOptions.Parse(none.RootElement));
+
+        using var doc = JsonDocument.Parse("""
+        {
+          "camera": {
+            "lookDirection": [3200.0, -3000.0, -1600.0],
+            "up": [0.0, 0.0, 1.0],
+            "fieldOfView": 42,
+            "autoFit": true,
+            "focus": { "min": [-112.5, -770.5, 0.0], "max": [2080.0, 335.0, 1121.5] },
+            "margin": 0.06
+          }
+        }
+        """);
+        var camera = RobotCameraOptions.Parse(doc.RootElement, _ => { });
+        Assert.NotNull(camera);
+        Assert.Equal(new Vector3D(3200, -3000, -1600), camera!.LookDirection);
+        Assert.Equal(new Vector3D(0, 0, 1), camera.UpDirection);
+        Assert.Equal(42, camera.FieldOfViewDegrees);
+        Assert.True(camera.AutoFit);
+        AssertPoint(new Vec3(-112.5, -770.5, 0), camera.FocusMin);
+        AssertPoint(new Vec3(2080, 335, 1121.5), camera.FocusMax);
+        Assert.Equal(0.06, camera.MarginFraction, 6);
+
+        // 非法项：零向量视线 / 越界视场角与余量 → 告警后按默认值
+        using var bad = JsonDocument.Parse("""{"camera":{"lookDirection":[0,0,0],"fieldOfView":120,"margin":0.9}}""");
+        var warnings = new List<string>();
+        var fallback = RobotCameraOptions.Parse(bad.RootElement, warnings.Add);
+        Assert.Equal(new Vector3D(3200, 3000, -1600), fallback!.LookDirection);
+        Assert.Equal(42, fallback.FieldOfViewDegrees);
+        Assert.Equal(0.05, fallback.MarginFraction, 6);
+        Assert.Equal(3, warnings.Count);
+    }
+
+    [Fact]
+    public void 半透明配置_分件ghost令牌与ghostOpacity解析_非法透明度回退默认()
+    {
+        using var doc = JsonDocument.Parse("""
+        {
+          "display": { "ghostOpacity": 0.4 },
+          "parts": [
+            { "file": "scene/conveyor_frame.stl", "joint": null, "display": { "ghost": ["RackA", "Feed"] } },
+            { "file": "scene/zujian.stl", "joint": null },
+            { "file": "scene/bad.stl", "joint": null, "display": { "ghost": [1, null, "Spark"] } }
+          ]
+        }
+        """);
+        var options = RobotDisplayOptions.Parse(doc.RootElement);
+
+        Assert.Equal(0.4, options.GhostOpacity, 6);
+        Assert.True(options.IsGhosted("scene/conveyor_frame.stl", "RackA"));
+        Assert.True(options.IsGhosted(@"SCENE\CONVEYOR_FRAME.STL", "Feed"));
+        Assert.False(options.IsGhosted("scene/conveyor_frame.stl", "RackB"));
+        Assert.False(options.IsGhosted("scene/conveyor_frame.stl", null));
+        Assert.False(options.IsGhosted("scene/zujian.stl", "RackA"));
+        // 非字符串项跳过，字符串令牌仍生效
+        Assert.True(options.IsGhosted("scene/bad.stl", "Spark"));
+
+        // ghostOpacity ≥1 或 ≤0（ReadScale 要求正数）→ 回退 0.25 并告警
+        using var bad = JsonDocument.Parse("""{"display":{"ghostOpacity":1.5}}""");
+        var warnings = new List<string>();
+        var fallback = RobotDisplayOptions.Parse(bad.RootElement, warnings.Add);
+        Assert.Equal(0.25, fallback.GhostOpacity, 6);
+        Assert.Single(warnings);
+    }
+
+    [Fact]
+    public void 现用资产_相机与半透明配置齐备_取景包围盒覆盖全场景_ghost令牌全部合法()
+    {
+        var options = LoadRigOptions();
+        var path = Path.Combine(AppContext.BaseDirectory, "Assets", "Robot", "rig.json");
+        using var doc = JsonDocument.Parse(File.ReadAllText(path));
+        var camera = RobotCameraOptions.Parse(doc.RootElement);
+
+        Assert.NotNull(camera);
+        Assert.True(camera!.AutoFit, "设计视角须开启自动取景");
+        Assert.NotNull(camera.FocusMin);
+        Assert.NotNull(camera.FocusMax);
+
+        // 取景包围盒 = 场景总包络（rig.json 各分件注释的包围盒并集；X −112.5..2080 / Y −770.5..335 / Z 0..1121.5）
+        AssertPoint(new Vec3(-112.5, -770.5, 0), camera.FocusMin);
+        AssertPoint(new Vec3(2080, 335, 1121.5), camera.FocusMax);
+
+        // ghost 令牌必须是 RobotStandbyGroup 枚举名（拼错即静默失效，这里挡住）
+        var tokens = Enum.GetNames(typeof(RobotStandbyGroup)).ToHashSet(StringComparer.Ordinal);
+        foreach (var part in options.Parts.Values)
+        {
+            foreach (var token in part.Ghost)
+            {
+                Assert.True(tokens.Contains(token), $"display.ghost 含未知工位令牌「{token}」（应为 {string.Join("/", tokens)} 之一）");
+            }
+        }
+
+        // 半透明清单覆盖主要遮挡源（闸门细则由 RobotVisibilityTests 按测量锁定）
+        Assert.True(options.IsGhosted("scene/conveyor_frame.stl", nameof(RobotStandbyGroup.RackA)));
+        Assert.True(options.IsGhosted("scene/conveyor_frame.stl", nameof(RobotStandbyGroup.Feed)));
+        Assert.True(options.IsGhosted("scene/fenxi02.stl", nameof(RobotStandbyGroup.RackA)));
+        Assert.True(options.IsGhosted("scene/fenxi02.stl", nameof(RobotStandbyGroup.RackB)));
+        Assert.True(options.IsGhosted("scene/spectrometer_frame.stl", nameof(RobotStandbyGroup.Spark)));
+        Assert.True(options.IsGhosted("scene/spark_stand.stl", nameof(RobotStandbyGroup.Spark)));
+        Assert.True(options.IsGhosted("scene/spark_head.stl", nameof(RobotStandbyGroup.Spark)));
+        Assert.True(options.IsGhosted("scene/camera.stl", nameof(RobotStandbyGroup.Camera)));
+        Assert.True(options.IsGhosted("scene/dabiao.stl", nameof(RobotStandbyGroup.Mark)));
+        Assert.True(options.IsGhosted("scene/scene_static.stl", nameof(RobotStandbyGroup.Archive)));
+        Assert.True(options.IsGhosted("scene/scene_static.stl", nameof(RobotStandbyGroup.Waste)));
+        Assert.True(options.IsGhosted("scene/scene_static.stl", nameof(RobotStandbyGroup.Feed)));
+    }
+
     private static RobotDisplayOptions LoadRigOptions()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Assets", "Robot", "rig.json");

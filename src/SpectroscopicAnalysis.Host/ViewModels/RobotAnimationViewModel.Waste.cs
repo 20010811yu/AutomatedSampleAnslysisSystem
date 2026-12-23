@@ -17,14 +17,7 @@ public sealed partial class RobotAnimationViewModel
     /// </summary>
     public async Task<bool> WastePlaceAsync()
     {
-        // 立即停止当前运动并丢弃未执行的后续段（重新从停止位置规划）
-        lock (_motionLock)
-        {
-            _targetName = null;
-            _motionQueue.Clear();
-        }
-
-        IsMoving = false;
+        CancelCurrentMotion();
 
         if (CarriedSampleCode is null)
         {
@@ -75,12 +68,12 @@ public sealed partial class RobotAnimationViewModel
         return started;
     }
 
-    /// <summary>启动废料放置序列（UI 线程）：记录放置目标（松开样品时写入归档留痕），按段播放（连续同名的途经点合并为一次连续运动，首段立即执行，其余入队）。
+    /// <summary>启动废料放置序列（UI 线程）：记录放置目标（松开样品时写入归档留痕），活动工位记为废料，按段播放（连续同名的途经点合并为一次连续运动，首段立即执行，其余入队）。
     /// 停留末位松开夹爪（<see cref="SampleAction.Release"/>），其后各段夹爪为空。</summary>
     private void StartWasteSequence(GraspSequence sequence)
     {
         _placementTarget = WasteTarget;
-        Play(sequence.Steps);
+        PlaySequence(sequence, RobotStandbyGroup.Waste);
     }
 
     /// <summary>废料放置的目标描述（归档留痕用）。</summary>

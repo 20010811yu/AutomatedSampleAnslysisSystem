@@ -16,14 +16,7 @@ public sealed partial class RobotAnimationViewModel
     /// </summary>
     public async Task<bool> MeasureThicknessAsync()
     {
-        // 立即停止当前运动并丢弃未执行的后续段（重新从停止位置规划）
-        lock (_motionLock)
-        {
-            _targetName = null;
-            _motionQueue.Clear();
-        }
-
-        IsMoving = false;
+        CancelCurrentMotion();
 
         if (CarriedSampleCode is null)
         {
@@ -74,10 +67,10 @@ public sealed partial class RobotAnimationViewModel
         return started;
     }
 
-    /// <summary>启动测厚序列（UI 线程）：按段播放（连续同名的途经点合并为一次连续运动，首段立即执行，其余入队）。各段均不处置样品（样品始终保持被夹持）。</summary>
+    /// <summary>启动测厚序列（UI 线程）：活动工位记为测厚，按段播放（连续同名的途经点合并为一次连续运动）。各段均不处置样品（样品始终保持被夹持）。</summary>
     private void StartThicknessSequence(GraspSequence sequence)
     {
-        Play(sequence.Steps);
+        PlaySequence(sequence, RobotStandbyGroup.Thickness);
     }
 
     /// <summary>点击「测厚」：水平夹着样品到测厚结构正上方并对中，J6 翻转 180°，测量等待后回转。</summary>

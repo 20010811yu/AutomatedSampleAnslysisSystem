@@ -16,14 +16,7 @@ public sealed partial class RobotAnimationViewModel
     /// </summary>
     public async Task<bool> LaserMarkAsync()
     {
-        // 立即停止当前运动并丢弃未执行的后续段（重新从停止位置规划）
-        lock (_motionLock)
-        {
-            _targetName = null;
-            _motionQueue.Clear();
-        }
-
-        IsMoving = false;
+        CancelCurrentMotion();
 
         if (CarriedSampleCode is null)
         {
@@ -77,10 +70,10 @@ public sealed partial class RobotAnimationViewModel
         return started;
     }
 
-    /// <summary>启动激光打标序列（UI 线程）：按段播放（连续同名的途经点合并为一次连续运动，首段立即执行，其余入队）。各段均不处置样品（样品始终保持被夹持）。</summary>
+    /// <summary>启动激光打标序列（UI 线程）：活动工位记为激光打标，按段播放（连续同名的途经点合并为一次连续运动）。各段均不处置样品（样品始终保持被夹持）。</summary>
     private void StartLaserMarkSequence(GraspSequence sequence)
     {
-        Play(sequence.Steps);
+        PlaySequence(sequence, RobotStandbyGroup.Mark);
     }
 
     /// <summary>点击「激光打标」：夹着样品到打标头正下方对焦对中，打标停留后沿工具轴退离。打标信号暂未设置，仅由按钮触发。</summary>

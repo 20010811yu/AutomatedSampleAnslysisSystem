@@ -11,10 +11,39 @@
     ],
     "rotZDeg": 330.0
   },
+  "camera": {
+    "comment": "设计视角（2026-12-23；固定三维监控的初始/复位视角，用户鼠标旋转后切回页面会恢复本视角）。lookDirection 指向被看物体：原内置相机 (3200,3000,-1600) 关于 XZ 面镜像——传送带在画面左侧、光谱仪在机器人后方（应用户 2026-12-23 要求以该视角为准）。autoFit + focus：按取景包围盒（排除光谱仪地下部分与台面以下盒体）与窗口宽高比自动求相机距离，任意窗口尺寸/UI 缩放档位下全部结构入画（WPF FieldOfView 为水平视场角，垂直半角随宽高比折算）。margin 为画面安全余量比例。缺 camera 节时回退代码内置相机",
+    "lookDirection": [
+      3200.0,
+      -3000.0,
+      -1600.0
+    ],
+    "up": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "fieldOfView": 42,
+    "autoFit": true,
+    "focus": {
+      "min": [
+        -112.5,
+        -770.5,
+        0.0
+      ],
+      "max": [
+        2080.0,
+        335.0,
+        1121.5
+      ]
+    },
+    "margin": 0.06
+  },
   "display": {
-    "comment": "三维视口显示缩放（2026-12-22；仅影响 Robot3DViewport 的显示，不改变任何关节轴心、库位/工位点、规划与碰撞数据）。partScale：每个部件绕自身锚点等比放大——锚点即该部件必须保持不动的点位（关节部件=所属关节 pivot；gripper=工具中心点 TCP；库位样品=slots.json 的 center；带作业点的场景设备=分件 display.anchor；其余=网格包围盒中心）。spacingScale：整个场景（机器人+设备+样品）绕相机注视点等比放大，即所有点位之间的间距同比放大——点位不动的前提下结构间距只能这样整体放大（单独推远某台设备必然移动其作业点）。屏幕上部件尺寸×(partScale·spacingScale)、结构间距×spacingScale。两值缺省 1.0=与加入前显示完全一致；非正数按 1.0 处理。分件可加 display.scale 覆盖 partScale、display.anchor 覆盖默认锚点（分件自身坐标：机器人件为机器人坐标系、scene/ 件为世界坐标，mm）。带多个点位的整体件（scene_static / fenxi02 / conveyor_frame）等比缩放必然移动其上的点位，固定 scale=1.0 不随 partScale 放大。注意 partScale>1 时相邻连杆在关节处的重叠会增加（连杆在轴心处本就贴合）；固定相机按原包络取景，放大后边缘可能裁切，可滚轮缩放",
+    "comment": "三维视口显示缩放（2026-12-22；仅影响 Robot3DViewport 的显示，不改变任何关节轴心、库位/工位点、规划与碰撞数据）。partScale：每个部件绕自身锚点等比放大——锚点即该部件必须保持不动的点位（关节部件=所属关节 pivot；gripper=工具中心点 TCP；库位样品=slots.json 的 center；带作业点的场景设备=分件 display.anchor；其余=网格包围盒中心）。spacingScale：整个场景（机器人+设备+样品）绕相机注视点等比放大，即所有点位之间的间距同比放大——点位不动的前提下结构间距只能这样整体放大（单独推远某台设备必然移动其作业点）。屏幕上部件尺寸×(partScale·spacingScale)、结构间距×spacingScale。两值缺省 1.0=与加入前显示完全一致；非正数按 1.0 处理。分件可加 display.scale 覆盖 partScale、display.anchor 覆盖默认锚点（分件自身坐标：机器人件为机器人坐标系、scene/ 件为世界坐标，mm）。带多个点位的整体件（scene_static / fenxi02 / conveyor_frame）等比缩放必然移动其上的点位，固定 scale=1.0 不随 partScale 放大。注意 partScale>1 时相邻连杆在关节处的重叠会增加（连杆在轴心处本就贴合）；固定相机按原包络取景，放大后边缘可能裁切，可滚轮缩放。ghostOpacity / 分件 display.ghost（2026-12-23）：执行某工位指令时把遮挡该工位的分件临时降为半透明（只改 Opacity，材质与颜色键不动，AGENTS.md 规则 13）——工位令牌=RobotStandbyGroup 枚举名（RackA/RackB/Feed/Archive/Camera/Thickness/Mark/Spark/Waste），清单由 RobotVisibilityTests 遮挡基线测量锁定",
     "partScale": 1.0,
-    "spacingScale": 1.0
+    "spacingScale": 1.0,
+    "ghostOpacity": 0.25
   },
   "joints": [
     {
@@ -108,8 +137,9 @@
       "file": "scene/scene_static.stl",
       "joint": null,
       "display": {
-        "comment": "多点位整体件（归档盒、废料滑槽、手动进料平板等都在其内）：等比缩放必然移动其上的点位，固定 1.0 不随 partScale 放大",
-        "scale": 1.0
+        "comment": "多点位整体件（归档盒、废料滑槽、手动进料平板等都在其内）：等比缩放必然移动其上的点位，固定 1.0 不随 partScale 放大。归档/废料放置时半透明：盒口与滑槽埋在台面之下，放下动作须透台面可见；进料组（M01/CA/CB）取放时半透明：手动进料平板与台架立柱遮挡臂身（RobotVisibilityTests 基线测量 2/55 采样点）",
+        "scale": 1.0,
+        "ghost": ["Archive", "Waste", "Feed"]
       }
     },
     {
@@ -117,8 +147,9 @@
       "file": "scene/fenxi02.stl",
       "joint": null,
       "display": {
-        "comment": "多点位整体件（货架A/B 共 57 个库位 + 测厚装置）：等比缩放必然移动库位中心，样品与夹爪会与货架错位，固定 1.0 不随 partScale 放大",
-        "scale": 1.0
+        "comment": "多点位整体件（货架A/B 共 57 个库位 + 测厚装置）：等比缩放必然移动库位中心，样品与夹爪会与货架错位，固定 1.0 不随 partScale 放大。货架取放时半透明：放置架框架罩住库位，夹爪在货架内的推进/抽出须透过框架可见",
+        "scale": 1.0,
+        "ghost": ["RackA", "RackB"]
       }
     },
     {
@@ -126,12 +157,13 @@
       "file": "scene/dabiao.stl",
       "joint": null,
       "display": {
-        "comment": "锚点 = 激光打标点位（scanner+lens 中心，同 RobotMarkPlanner.CenterWorld）：绕它放大，打标点位不动",
+        "comment": "锚点 = 激光打标点位（scanner+lens 中心，同 RobotMarkPlanner.CenterWorld）：绕它放大，打标点位不动。激光打标时半透明：样品在打标头正下方对焦，须透过打标头看到对中",
         "anchor": [
           906.2,
           -327.0,
           1055.8
-        ]
+        ],
+        "ghost": ["Mark"]
       }
     },
     {
@@ -139,12 +171,13 @@
       "file": "scene/camera.stl",
       "joint": null,
       "display": {
-        "comment": "锚点 = 视觉拍照点位（支架顶板方孔中心，同 RobotVisionPlanner.CenterWorld）：绕它放大，视觉点位不动",
+        "comment": "锚点 = 视觉拍照点位（支架顶板方孔中心，同 RobotVisionPlanner.CenterWorld）：绕它放大，视觉点位不动。视觉拍照时半透明：样品停在支架之下，须透过支架看到对中",
         "anchor": [
           945.0,
           268.5,
           847.6
-        ]
+        ],
+        "ghost": ["Camera"]
       }
     },
     {
@@ -178,8 +211,9 @@
       "file": "scene/conveyor_frame.stl",
       "joint": null,
       "display": {
-        "comment": "多点位整体件（同时承载 CA / CB 两个夹取位）：等比缩放会让机架与两条带面错位，固定 1.0 不随 partScale 放大",
-        "scale": 1.0
+        "comment": "多点位整体件（同时承载 CA / CB 两个夹取位）：等比缩放会让机架与两条带面错位，固定 1.0 不随 partScale 放大。货架A/进料夹取时半透明：机架横梁罩在货架A 四列库位与带面上方，进出场景须透过机架可见",
+        "scale": 1.0,
+        "ghost": ["RackA", "Feed"]
       }
     },
     {
@@ -187,12 +221,13 @@
       "file": "scene/spectrometer_frame.stl",
       "joint": null,
       "display": {
-        "comment": "锚点 = 激发点位（夹具轴线与电极轴线中点、台面上表面，同 RobotSparkPlanner.CenterWorld）：绕它放大，激发点位不动",
+        "comment": "锚点 = 激发点位（夹具轴线与电极轴线中点、台面上表面，同 RobotSparkPlanner.CenterWorld）：绕它放大，激发点位不动。激发时半透明：激发台藏在光谱仪台面内凹处，压样动作须透过外壳可见",
         "anchor": [
           809.5,
           -459.7,
           532.8
-        ]
+        ],
+        "ghost": ["Spark"]
       }
     },
     {
@@ -200,12 +235,13 @@
       "file": "scene/spark_stand.stl",
       "joint": null,
       "display": {
-        "comment": "锚点 = 激发点位（同 RobotSparkPlanner.CenterWorld，位于夹具正下方台面）：绕它放大，激发点位不动",
+        "comment": "锚点 = 激发点位（同 RobotSparkPlanner.CenterWorld，位于夹具正下方台面）：绕它放大，激发点位不动。激发时半透明：样品要放到该夹具正下方，压紧夹具本体须透过去可见",
         "anchor": [
           809.5,
           -459.7,
           532.8
-        ]
+        ],
+        "ghost": ["Spark"]
       }
     },
     {
@@ -213,12 +249,13 @@
       "file": "scene/spark_head.stl",
       "joint": null,
       "display": {
-        "comment": "锚点 = 电极件 SOLID009 开口前缘轴线底端 (809.5,-442.2,563.9)：以其为不动点向上生长，保住下方 Z533~647 的持样通道（绕包围盒中心放大会垂到台面附近，视觉上堵住激发点）",
+        "comment": "锚点 = 电极件 SOLID009 开口前缘轴线底端 (809.5,-442.2,563.9)：以其为不动点向上生长，保住下方 Z533~647 的持样通道（绕包围盒中心放大会垂到台面附近，视觉上堵住激发点）。激发时半透明：同 spark_stand",
         "anchor": [
           809.5,
           -442.2,
           563.9
-        ]
+        ],
+        "ghost": ["Spark"]
       }
     },
     {

@@ -121,37 +121,20 @@ public sealed class ObstacleHeightMap
     private static void AddStl(string path, Dictionary<long, float> heights, bool lowest)
     {
         var cell = CellMillimeters;
-        var bytes = File.ReadAllBytes(path);
-        var triangleCount = BitConverter.ToInt32(bytes, 80);
-        if (bytes.Length < 84 + triangleCount * 50)
+        foreach (var (a, b, c) in BinaryStl.ReadTriangles(path))
         {
-            throw new InvalidDataException($"STL 长度与三角形数不符：{path}");
-        }
-
-        for (var i = 0; i < triangleCount; i++)
-        {
-            var o = 84 + i * 50 + 12;
-            var ax = BitConverter.ToSingle(bytes, o);
-            var ay = BitConverter.ToSingle(bytes, o + 4);
-            var az = BitConverter.ToSingle(bytes, o + 8);
-            var bx = BitConverter.ToSingle(bytes, o + 12);
-            var by = BitConverter.ToSingle(bytes, o + 16);
-            var bz = BitConverter.ToSingle(bytes, o + 20);
-            var cx = BitConverter.ToSingle(bytes, o + 24);
-            var cy = BitConverter.ToSingle(bytes, o + 28);
-            var cz = BitConverter.ToSingle(bytes, o + 32);
-            var zMin = Math.Min(az, Math.Min(bz, cz));
-            var zMax = Math.Max(az, Math.Max(bz, cz));
+            var zMin = Math.Min(a.Z, Math.Min(b.Z, c.Z));
+            var zMax = Math.Max(a.Z, Math.Max(b.Z, c.Z));
             if (zMax < MinObstacleHeight)
             {
                 continue;
             }
 
             var level = lowest ? zMin : zMax;
-            var x0 = (int)Math.Floor(Math.Min(ax, Math.Min(bx, cx)) / cell);
-            var x1 = (int)Math.Floor(Math.Max(ax, Math.Max(bx, cx)) / cell);
-            var y0 = (int)Math.Floor(Math.Min(ay, Math.Min(by, cy)) / cell);
-            var y1 = (int)Math.Floor(Math.Max(ay, Math.Max(by, cy)) / cell);
+            var x0 = (int)Math.Floor(Math.Min(a.X, Math.Min(b.X, c.X)) / cell);
+            var x1 = (int)Math.Floor(Math.Max(a.X, Math.Max(b.X, c.X)) / cell);
+            var y0 = (int)Math.Floor(Math.Min(a.Y, Math.Min(b.Y, c.Y)) / cell);
+            var y1 = (int)Math.Floor(Math.Max(a.Y, Math.Max(b.Y, c.Y)) / cell);
             for (var gx = x0; gx <= x1; gx++)
             {
                 for (var gy = y0; gy <= y1; gy++)
@@ -159,7 +142,7 @@ public sealed class ObstacleHeightMap
                     var key = KeyOf(gx, gy);
                     if (!heights.TryGetValue(key, out var h) || (lowest ? level < h : level > h))
                     {
-                        heights[key] = level;
+                        heights[key] = (float)level;
                     }
                 }
             }
@@ -219,17 +202,28 @@ public static class RobotCollision
             return false;
         }
 
-        var shoulder = placement.ToWorld(RobotKinematics.TransformPoint(angles, ShoulderHome, 0, 0));
-        var elbow = placement.ToWorld(RobotKinematics.TransformPoint(angles, ElbowHome, 0, 1));
-        var wrist = placement.ToWorld(RobotKinematics.TransformPoint(angles, WristHome, 0, 2));
-        var shellRear = placement.ToWorld(RobotKinematics.TransformPoint(angles, WristShellRearHome, 0, 3));
-        var tool = placement.ToWorld(RobotKinematics.Forward(angles).Position);
+        var points = BodySamplePoints(angles, placement);
+        var (shoulder, elbow, wrist, shellRear, tool) = (points[0], points[1], points[2], points[3], points[4]);
 
         return SegmentHits(shoulder, elbow, UpperArmRadius, context)
                || SegmentHits(elbow, wrist, ForearmRadius, context)
                || SegmentHits(shellRear, wrist, WristShellRadius, context)
                || SegmentHits(wrist, tool, WristRadius, context, thinNearEnd: true, tool)
                || (carrying && SampleHits(tool, context));
+    }
+
+    /// <summary>姿态的机器人本体采样点（世界坐标，与胶囊链同一点集）：肩点、肘点、腕心、腕壳后端、工具点（TCP）。
+    /// 供遮挡分析等以与碰撞一致的点集评估机器人可见性。</summary>
+    public static Vec3[] BodySamplePoints(IReadOnlyList<double> angles, RobotBasePlacement placement)
+    {
+        return
+        [
+            placement.ToWorld(RobotKinematics.TransformPoint(angles, ShoulderHome, 0, 0)),
+            placement.ToWorld(RobotKinematics.TransformPoint(angles, ElbowHome, 0, 1)),
+            placement.ToWorld(RobotKinematics.TransformPoint(angles, WristHome, 0, 2)),
+            placement.ToWorld(RobotKinematics.TransformPoint(angles, WristShellRearHome, 0, 3)),
+            placement.ToWorld(RobotKinematics.Forward(angles).Position),
+        ];
     }
 
     /// <summary>两姿态间按运动引擎同样的缓入缓出插值采样，是否有任一采样姿态与障碍相交。</summary>
