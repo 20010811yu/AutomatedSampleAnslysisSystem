@@ -445,7 +445,10 @@ public static class RobotGraspPlanner
             return null;
         }
 
-        // 逐段复核（含水平进入目标的各段）
+        // 逐段复核（含水平进入目标的各段）。下降途经点循环只到 k=1、不含锚点本身，须补上——
+        // 否则序列里「最后一个下降途经点 → 水平进入首点」之间的关节插值未经校验
+        // （2026-12-23 货架B 库位贴紧金属片后移后暴露：放回 B29 该接缝扫过上层邻样）
+        lead.Add(anchor);
         var start = from;
         foreach (var q in lead.Concat(tail!))
         {
