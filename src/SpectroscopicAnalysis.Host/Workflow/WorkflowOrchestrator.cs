@@ -29,6 +29,7 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
     private readonly Vision.ILaserMarkingService? _marking;
     private readonly SampleManager.ISctSampleArchiveService? _archive;
     private readonly IFlowSettingsStore? _flowSettings;
+    private readonly IArchiveCounterStore? _counter;
 
     private readonly object _gate = new();
     private readonly WorkflowLocks _locks = new();
@@ -81,7 +82,8 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
         IMillingMachine? milling = null,
         Vision.ILaserMarkingService? marking = null,
         SampleManager.ISctSampleArchiveService? archive = null,
-        IFlowSettingsStore? flowSettings = null)
+        IFlowSettingsStore? flowSettings = null,
+        IArchiveCounterStore? counter = null)
     {
         _engine = engine;
         _send = send;
@@ -101,6 +103,7 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
         _marking = marking;
         _archive = archive;
         _flowSettings = flowSettings;
+        _counter = counter;
     }
 
     /// <summary>样品是否为检查样孪生（自身 TypeStd 且 PairSampleId 指向 Control 样）——与引擎 IsControlTwin 同规则。</summary>
@@ -1185,7 +1188,8 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
         }
     }
 
-    /// <summary>归档放置指令占位（归档信号未接入：SampleArchive 锁内固定等待，真实信号接入后改为按应答结束）。</summary>
+    /// <summary>归档放置指令占位（归档信号未接入：SampleArchive 锁内固定等待，真实信号接入后改为按应答结束）。
+    /// 放置完成即按目标计数 +1（各归档盒/废料滑槽当前盒内数；目标键非法时存储内部忽略并留痕）。</summary>
     private async Task RunArchivePlacementAsync(string target, CancellationToken ct)
     {
         await _locks.RunWithLockAsync(WorkflowLockName.SampleArchive, _options.LockTimeoutMs, async () =>
@@ -1193,6 +1197,7 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
             await Task.Delay(1, ct);    // Stub：归档放置指令占位
             return true;
         }, ct);
+        _counter?.RecordPlacement(target);
         _systemLog.Log("设备操作", $"归档放置指令已下发（目标：{target}）");
     }
 

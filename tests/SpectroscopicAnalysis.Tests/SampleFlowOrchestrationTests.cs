@@ -1,3 +1,4 @@
+using System.IO;
 using SpectroscopicAnalysis.Host.Data.Models;
 using SpectroscopicAnalysis.Host.DeviceInterface;
 using SpectroscopicAnalysis.Host.LoggingAlarm;
@@ -38,7 +39,8 @@ public sealed class SampleFlowOrchestrationTests
     };
 
     /// <summary>创建引擎 + 注入全部流程依赖的编排器；返回记录任务状态序列的列表（StateChanged 事件）。</summary>
-    private (SctStrategyEngine Engine, WorkflowOrchestrator Orchestrator, List<string> States) Create(int taskDurationMs = 0)
+    private (SctStrategyEngine Engine, WorkflowOrchestrator Orchestrator, List<string> States) Create(
+        int taskDurationMs = 0, IArchiveCounterStore? counter = null)
     {
         var engine = new SctStrategyEngine(_policy, _samples, _logs, _errors);
         var states = new List<string>();
@@ -46,7 +48,7 @@ public sealed class SampleFlowOrchestrationTests
             engine, _gateway, _gateway, _gateway, _gateway, _logs, _samples, _production, _errors,
             new SystemLogCollector(), new SampleDataChangeNotifier(), FastOptions(taskDurationMs),
             policyStore: null, vision: _vision, milling: _milling, marking: _marking,
-            archive: _archive, flowSettings: _flow);
+            archive: _archive, flowSettings: _flow, counter: counter);
         orchestrator.StateChanged += (_, e) => { lock (states) { states.Add(e.Snapshot.TaskState); } };
         return (engine, orchestrator, states);
     }
@@ -140,6 +142,39 @@ public sealed class SampleFlowOrchestrationTests
         // 判级数据未接入 → 按合格处理 → 合格料归档盒（默认归档盒1），去向回写最新结果
         var result = _production.GetResults("P-002").Single();
         Assert.Equal("归档盒1", result.ArchivePosition);
+    }
+
+    [Fact]
+    public async Task 生产样_勾选归档_放置后对应盒计数加一并落盘()
+    {
+        _flow.Current = new FlowSettings
+        {
+            ProductionSteps = SampleFlowStep.Archive | SampleFlowStep.VisionSelect | SampleFlowStep.Spark,
+        };
+        _production.Store.Add(MakeProduction("P-002C"));
+        var path = Path.Combine(Path.GetTempPath(), $"archive-counter-{Guid.NewGuid():N}.json");
+        try
+        {
+            var counter = new ArchiveCounterStore(path);
+            var (engine, orchestrator, states) = Create(counter: counter);
+            engine.SubmitTask(SctTaskType.Production, "P-002C", "测试");
+
+            await orchestrator.StartAsync(CancellationToken.None);
+            // 归档位置回写发生在放置之后——按它等待，此时计数已完成
+            await WaitUntilAsync(() => _production.GetResults("P-002C").Any(r => r.ArchivePosition is not null));
+            await orchestrator.StopAsync(CancellationToken.None);
+
+            // 合格料默认归档盒1：内存计数 +1，且已落盘（重开存储仍可读）
+            Assert.Equal(1, counter.Load().Counts["归档盒1"]);
+            Assert.Equal(1, new ArchiveCounterStore(path).Load().Counts["归档盒1"]);
+        }
+        finally
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
     }
 
     [Fact]

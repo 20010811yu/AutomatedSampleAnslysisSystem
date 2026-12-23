@@ -151,6 +151,9 @@ public partial class App
                 services.AddSingleton<Workflow.IWorkflowOrchestrator, Workflow.WorkflowOrchestrator>();
                 // 主控台分析流程设置（config/flow_settings.json；任务开始分析前由编排器读取快照）
                 services.AddSingleton<Workflow.IFlowSettingsStore, Workflow.JsonFlowSettingsStore>();
+                // 归档/废料放置计数存储（config/archive_counts.json：各归档盒与废料滑槽当前盒内数 + 满盒容量；
+                // 三维演示与工作流两条放置路径均经其计数，生产监控面板展示）
+                services.AddSingleton<Workflow.IArchiveCounterStore, Workflow.ArchiveCounterStore>();
                 services.AddSingleton<SeedData>();
 
                 // UI 层：调度抽象（MVVM 分层要求）+ 页面 ViewModel（单例，导航共享状态）
@@ -265,6 +268,13 @@ public partial class App
         // SCT 样品启动自查：需测高/过薄禁用样品逐条进报警面板（附货架号；主窗口显示前收集，面板绑定即可见）
         var selfCheck = _host.Services.GetRequiredService<SampleManager.SctSampleStartupSelfCheck>();
         selfCheck.Run();
+
+        // 满盒报警接线：放置计数达到容量时进报警面板（1004；不阻止继续放置，更换空盒后到生产监控点「已清空」）
+        var archiveCounter = _host.Services.GetRequiredService<Workflow.IArchiveCounterStore>();
+        var errorCollector = _host.Services.GetRequiredService<IErrorCollector>();
+        archiveCounter.BoxFull += (target, capacity) =>
+            errorCollector.Collect(ErrorCodes.ArchiveBoxFull,
+                $"{target} 已满（{capacity}/{capacity}）：请更换空盒后到生产监控面板点击「已清空」");
 
         // Workflow 状态机自检（转移表写错立即暴露，编排设计文档 §4）+ 主循环启动（Stub 设备）
         Workflow.TaskState.ValidateTransitions();

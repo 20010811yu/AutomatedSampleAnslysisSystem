@@ -9,6 +9,9 @@ public static class ErrorCodes
     /// <summary>1002 样品未检测到（视觉表面识别/选点未检测到样品）。</summary>
     public const int SampleNotDetected = 1002;
 
+    /// <summary>1004 归档盒/废料位已满（计数达到容量：更换空盒后到生产监控点「已清空」，不阻止继续放置）。</summary>
+    public const int ArchiveBoxFull = 1004;
+
     // 5xxx 数据与业务校验
     /// <summary>[Deprecated] 5003 样品入库校验失败（表单校验/编号或架位重复/厚度约束）。
     /// 填写类错误属用户输入问题，不再进错误链（仅 UI 提示，2026-11-20）；保留码段防复用。</summary>
