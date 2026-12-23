@@ -514,19 +514,33 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
         }
 
         await TransitionToAsync(TaskState.Placing, ct);
-        await RunVisionSelectionAsync(sampleId, ct);   // 视觉选点（必选；未检测到样品按默认激发位继续）
-
-        // 模拟真实流程耗时：抓取/铣样/放置瞬时（Stub）时在此等待补足整体时长，
-        // 使激发、归档、完成都落在流程末尾（分析进行中状态持续约 TaskDurationMs）
-        await WaitTaskDurationAsync(ct);
-
-        await TransitionToAsync(TaskState.Analyzing, ct);
-        var spark = await _locks.RunWithLockAsync(WorkflowLockName.SparkStand, _options.LockTimeoutMs, async () =>
+        if (steps.HasFlag(SampleFlowStep.VisionSelect))
         {
-            await _spectrometer.TriggerSparkAsync(sampleId, ct);
-            return await _spectrometer.ReadResultAsync(ct);
-        }, ct);
-        if (spark.Success)
+            await RunVisionSelectionAsync(sampleId, ct);   // 视觉选点（默认勾选；未检测到样品按默认激发位继续）
+        }
+
+        // 激发（默认勾选；未勾选时跳过激发/时长补足与后续判级打标归档，样品保持待分析）
+        SparkResult? spark = null;
+        if (steps.HasFlag(SampleFlowStep.Spark))
+        {
+            // 模拟真实流程耗时：抓取/铣样/放置瞬时（Stub）时在此等待补足整体时长，
+            // 使激发、归档、完成都落在流程末尾（分析进行中状态持续约 TaskDurationMs）
+            await WaitTaskDurationAsync(ct);
+
+            await TransitionToAsync(TaskState.Analyzing, ct);
+            spark = await _locks.RunWithLockAsync(WorkflowLockName.SparkStand, _options.LockTimeoutMs, async () =>
+            {
+                await _spectrometer.TriggerSparkAsync(sampleId, ct);
+                return await _spectrometer.ReadResultAsync(ct);
+            }, ct);
+        }
+        else
+        {
+            _production.UpdateStatus(sampleId, ProductionStatus.Pending, "流程未勾选激发，跳过分析");
+            _systemLog.Log(LogCategoryOf(task.TaskType), $"样品 {sampleId} 流程未勾选激发，跳过分析与打标/归档");
+        }
+
+        if (spark is { Success: true })
         {
             ArchiveSparkResult(sampleId, spark);   // 激发结果归档（Analysis_Result；生产样无 SCT 档案，无使用次数记录）
             // 生产样状态流转：分析完成置 Completed（ProductionSample 模型注释语义；此前无写入点导致 KPI「今日已完成」恒 0）
@@ -552,14 +566,14 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
                 }
             }
         }
-        else
+        else if (spark is not null)
         {
             // 激发失败：保持待分析并记失败原因（不进自动重试，人工处理后重新分析）
             _production.UpdateStatus(sampleId, ProductionStatus.Pending, "激发失败，待重新分析");
         }
 
-        // 打标/归档（勾选任一才进入 Archiving；激发失败无结果不放置，样品保持待重新分析）
-        if (spark.Success && (steps.HasFlag(SampleFlowStep.Marking) || steps.HasFlag(SampleFlowStep.Archive)))
+        // 打标/归档（勾选任一才进入 Archiving；激发未执行或失败均无结果不放置，样品保持待重新分析）
+        if (spark is { Success: true } && (steps.HasFlag(SampleFlowStep.Marking) || steps.HasFlag(SampleFlowStep.Archive)))
         {
             await TransitionToAsync(TaskState.Archiving, ct);
             if (steps.HasFlag(SampleFlowStep.Marking))
@@ -571,7 +585,7 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
             {
                 // 归档去向按判定分流：判级数据未接入（无判定结果）时按合格处理，不把未知样送废料
                 var qualified = GetLatestResultPass(sampleId) ?? true;
-                var target = qualified ? flow.QualifiedTarget : flow.WasteTarget;
+                var target = qualified ? flow.QualifiedTarget : flow.ProductionWasteTarget;
                 _systemLog.Log(LogCategoryOf(task.TaskType),
                     $"样品 {sampleId} 判定{(qualified ? "合格" : "不合格")}，归档放置到{target}");
                 await RunArchivePlacementAsync(target, ct);
@@ -734,7 +748,8 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
     }
 
     /// <summary>SCT 分析类任务（标准化/类型标准化）：SCT 子状态链 + 系数更新 + 引擎回喂（编排设计文档 §6）。
-    /// 可选步骤（铣削/打标）按流程设置快照执行；SCT 样合格判定只看厚度，合格样照常回架位（不进归档盒）。</summary>
+    /// 可选步骤按流程设置快照执行；SCT 样合格判定只看厚度，合格样照常回架位（不进归档盒）。
+    /// 激发未勾选时跳过激发/系数/次数与全部引擎回喂（无物理激发，不污染计时/阈值/闭环），仅完成留痕。</summary>
     private async Task RunSctAnalysisAsync(SctTask task, bool withCoeffUpdate, FlowSettings flow, CancellationToken ct)
     {
         var sampleId = task.SampleId ?? "Unknown";
@@ -755,26 +770,38 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
             await RunMillingAsync(sampleId, ct);
         }
 
-        // 模拟真实流程耗时（与生产任务一致）：激发/系数更新/完成落在流程末尾
-        await WaitTaskDurationAsync(ct);
-
-        await EnterSubStateAsync(SctSubState.Analyzing, ct);
-        await RunVisionSelectionAsync(sampleId, ct);   // 视觉选点（必选；未检测到样品按默认激发位继续）
-        var spark = await _locks.RunWithLockAsync(WorkflowLockName.SparkStand, _options.LockTimeoutMs, async () =>
+        if (flow.SctSteps.HasFlag(SampleFlowStep.VisionSelect))
         {
-            await _spectrometer.TriggerSparkAsync(sampleId, ct);
-            return await _spectrometer.ReadResultAsync(ct);
-        }, ct);
-        if (spark.Success)
-        {
-            PersistSparkUsage(sampleId);   // 激发成功：使用次数+1、上次使用时间落库（先于引擎回喂，阈值判定需最新次数）
-            ArchiveSparkResult(sampleId, spark);   // 激发结果归档（Analysis_Result）
+            await RunVisionSelectionAsync(sampleId, ct);   // 视觉选点（默认勾选；未检测到样品按默认激发位继续）
         }
 
-        if (withCoeffUpdate)
+        var sparkWanted = flow.SctSteps.HasFlag(SampleFlowStep.Spark);
+        if (sparkWanted)
         {
-            // 标准化：新系数版本写入归 Correction 模块（编排设计文档 §2）；完成即回喂引擎推进闭环
-            await EnterSubStateAsync(SctSubState.UpdatingCoeff, ct);
+            // 模拟真实流程耗时（与生产任务一致）：激发/系数更新/完成落在流程末尾
+            await WaitTaskDurationAsync(ct);
+
+            await EnterSubStateAsync(SctSubState.Analyzing, ct);
+            var spark = await _locks.RunWithLockAsync(WorkflowLockName.SparkStand, _options.LockTimeoutMs, async () =>
+            {
+                await _spectrometer.TriggerSparkAsync(sampleId, ct);
+                return await _spectrometer.ReadResultAsync(ct);
+            }, ct);
+            if (spark.Success)
+            {
+                PersistSparkUsage(sampleId);   // 激发成功：使用次数+1、上次使用时间落库（先于引擎回喂，阈值判定需最新次数）
+                ArchiveSparkResult(sampleId, spark);   // 激发结果归档（Analysis_Result）
+            }
+
+            if (withCoeffUpdate)
+            {
+                // 标准化：新系数版本写入归 Correction 模块（编排设计文档 §2）；完成即回喂引擎推进闭环
+                await EnterSubStateAsync(SctSubState.UpdatingCoeff, ct);
+            }
+        }
+        else
+        {
+            _systemLog.Log(LogCategoryOf(task.TaskType), $"样品 {sampleId} 流程未勾选激发，跳过激发与系数/次数更新");
         }
 
         if (flow.SctSteps.HasFlag(SampleFlowStep.Marking))
@@ -783,25 +810,33 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
         }
 
         await EnterSubStateAsync(SctSubState.Returning, ct);   // 合格样回架位
-        _engine.NotifyAnalysisCompleted(sampleId, task.TaskType);
-        if (withCoeffUpdate)
+        if (sparkWanted)
         {
-            _engine.NotifyStandardizeCompleted(sampleId);
+            _engine.NotifyAnalysisCompleted(sampleId, task.TaskType);
+            if (withCoeffUpdate)
+            {
+                _engine.NotifyStandardizeCompleted(sampleId);
+            }
         }
     }
 
     /// <summary>控制检查：分析后按激发结果回喂判定（Stub 阶段 passed=激发成功；Correction 落地后按 LimitType/LimitValue 精确判定）。
-    /// 返回合格判定（并入完成日志行的 IsPass；引擎回喂不再单独写日志）。</summary>
-    private async Task<bool> RunControlCheckAsync(SctTask task, FlowSettings flow, CancellationToken ct)
+    /// 返回合格判定（并入完成日志行的 IsPass；引擎回喂不再单独写日志）；激发未勾选返回 null=未判定（不回喂闭环）。</summary>
+    private async Task<bool?> RunControlCheckAsync(SctTask task, FlowSettings flow, CancellationToken ct)
     {
         var sampleId = task.SampleId ?? "Unknown";
-        var passed = await RunSctAnalysisWithResultAsync(task, flow, ct);
-        _engine.NotifyControlResult(sampleId, passed);
-        return passed;
+        var sparkSuccess = await RunSctAnalysisWithResultAsync(task, flow, ct);
+        if (sparkSuccess is null)
+        {
+            return null;   // 激发未勾选：无结果不判定，不推进超差闭环
+        }
+
+        _engine.NotifyControlResult(sampleId, sparkSuccess.Value);
+        return sparkSuccess.Value;
     }
 
-    /// <summary>带激发结果的 SCT 分析链（控制检查用；返回激发是否成功）。可选步骤同 <see cref="RunSctAnalysisAsync"/>。</summary>
-    private async Task<bool> RunSctAnalysisWithResultAsync(SctTask task, FlowSettings flow, CancellationToken ct)
+    /// <summary>带激发结果的 SCT 分析链（控制检查用；返回激发是否成功，激发未勾选返回 null）。可选步骤同 <see cref="RunSctAnalysisAsync"/>。</summary>
+    private async Task<bool?> RunSctAnalysisWithResultAsync(SctTask task, FlowSettings flow, CancellationToken ct)
     {
         var sampleId = task.SampleId ?? "Unknown";
         await EnterSubStateAsync(SctSubState.Selecting, ct);
@@ -820,11 +855,22 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
             await RunMillingAsync(sampleId, ct);
         }
 
+        if (flow.SctSteps.HasFlag(SampleFlowStep.VisionSelect))
+        {
+            await RunVisionSelectionAsync(sampleId, ct);   // 视觉选点（默认勾选）
+        }
+
+        if (!flow.SctSteps.HasFlag(SampleFlowStep.Spark))
+        {
+            _systemLog.Log(LogCategoryOf(task.TaskType), $"样品 {sampleId} 流程未勾选激发，跳过激发与判定");
+            await EnterSubStateAsync(SctSubState.Returning, ct);
+            return null;
+        }
+
         // 模拟真实流程耗时（与生产任务一致）：激发/归档/完成落在流程末尾
         await WaitTaskDurationAsync(ct);
 
         await EnterSubStateAsync(SctSubState.Analyzing, ct);
-        await RunVisionSelectionAsync(sampleId, ct);   // 视觉选点（必选）
         var spark = await _locks.RunWithLockAsync(WorkflowLockName.SparkStand, _options.LockTimeoutMs, async () =>
         {
             await _spectrometer.TriggerSparkAsync(sampleId, ct);
@@ -1022,7 +1068,7 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
     /// （含孪生与标准值/控制限，操作日志保留）；未登记架位时仅留痕跳过处置（防御：SCT 样注册必填架位）。</summary>
     private async Task DisposeThinSampleAsync(SctSample sample, FlowSettings flow, CancellationToken ct)
     {
-        var target = flow.WasteTarget;
+        var target = flow.SctWasteTarget;
         _systemLog.Log(LogCategoryOf(SctTaskType.HeightMeasure),
             $"样品 {sample.SampleId} 厚度低于最小厚度且已勾选归档，按废料放置到{target}");
         await RunArchivePlacementAsync(target, ct);

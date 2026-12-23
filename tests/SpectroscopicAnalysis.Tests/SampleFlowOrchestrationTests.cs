@@ -9,8 +9,9 @@ using SpectroscopicAnalysis.Host.Workflow;
 namespace SpectroscopicAnalysis.Tests;
 
 /// <summary>
-/// 按流程设置编排测试：可选步骤（测高/铣削/打标/归档）勾选与跳过、状态跨过、归档去向、
-/// 过薄样废弃、快照语义与视觉选点失败分支。Fake 仓储 + Stub 设备 + VisionSimulator + Fake 打标/归档。
+/// 按流程设置编排测试：六个可选步骤（测高/铣削/视觉选点/激发/打标/归档，视觉与激发默认勾选）勾选与跳过、
+/// 状态跨过、双废料去向、过薄样废弃、快照语义与视觉选点失败分支。
+/// Fake 仓储 + Stub 设备 + VisionSimulator + Fake 打标/归档。
 /// </summary>
 public sealed class SampleFlowOrchestrationTests
 {
@@ -80,10 +81,14 @@ public sealed class SampleFlowOrchestrationTests
         IsActive = status == SampleStatus.Normal,
     };
 
+    /// <summary>等待任务完成（完成留痕行 TriggerReason 与 ResultStatus 判定）。</summary>
+    private Task WaitForCompletionAsync(string reason) =>
+        WaitUntilAsync(() => _logs.Store.Any(l => l.TriggerReason == reason && l.ResultStatus == "Success"));
+
     // ==================== 生产样：可选步骤勾选与状态跨过 ====================
 
     [Fact]
-    public async Task 生产样_未勾选可选流程_跨过铣削归档状态任务照常完成()
+    public async Task 生产样_默认流程_视觉与激发执行()
     {
         _production.Store.Add(MakeProduction("P-001"));
         var (engine, orchestrator, states) = Create();
@@ -103,14 +108,18 @@ public sealed class SampleFlowOrchestrationTests
             Assert.DoesNotContain("Archiving", states);  // 未勾选打标/归档：同上
         }
 
+        Assert.True(_vision.RecognizeCallCount > 0);     // 视觉选点默认勾选
+        Assert.Contains(_gateway.SentCycles, c => c.IdCycle == 1 && c.SampleId == "P-001");
         Assert.Empty(_milling.MilledSamples);
-        Assert.True(_vision.RecognizeCallCount > 0);     // 视觉选点必选
     }
 
     [Fact]
     public async Task 生产样_勾选铣削归档_进入对应状态并回写归档位置()
     {
-        _flow.Current = new FlowSettings { ProductionSteps = SampleFlowStep.Milling | SampleFlowStep.Archive };
+        _flow.Current = new FlowSettings
+        {
+            ProductionSteps = SampleFlowStep.Milling | SampleFlowStep.Archive | SampleFlowStep.VisionSelect | SampleFlowStep.Spark,
+        };
         _production.Store.Add(MakeProduction("P-002"));
         var (engine, orchestrator, states) = Create();
         engine.SubmitTask(SctTaskType.Production, "P-002", "测试");
@@ -136,7 +145,10 @@ public sealed class SampleFlowOrchestrationTests
     [Fact]
     public async Task 生产样_勾选测高_测高一次且完成日志行带厚度()
     {
-        _flow.Current = new FlowSettings { ProductionSteps = SampleFlowStep.HeightMeasure };
+        _flow.Current = new FlowSettings
+        {
+            ProductionSteps = SampleFlowStep.HeightMeasure | SampleFlowStep.VisionSelect | SampleFlowStep.Spark,
+        };
         _gateway.MeasuredThickness = 12.5;
         _production.Store.Add(MakeProduction("P-003"));
         var (engine, orchestrator, states) = Create();
@@ -153,7 +165,10 @@ public sealed class SampleFlowOrchestrationTests
     [Fact]
     public async Task 生产样_勾选打标_打印占位被调用()
     {
-        _flow.Current = new FlowSettings { ProductionSteps = SampleFlowStep.Marking };
+        _flow.Current = new FlowSettings
+        {
+            ProductionSteps = SampleFlowStep.Marking | SampleFlowStep.VisionSelect | SampleFlowStep.Spark,
+        };
         _production.Store.Add(MakeProduction("P-004"));
         var (engine, orchestrator, states) = Create();
         engine.SubmitTask(SctTaskType.Production, "P-004", "测试");
@@ -163,6 +178,46 @@ public sealed class SampleFlowOrchestrationTests
         await orchestrator.StopAsync(CancellationToken.None);
 
         Assert.Contains("P-004", _marking.PrintedContents);
+    }
+
+    [Fact]
+    public async Task 生产样_未勾选激发_保持待分析且跨过激发状态()
+    {
+        _flow.Current = new FlowSettings { ProductionSteps = SampleFlowStep.None };
+        _production.Store.Add(MakeProduction("P-005"));
+        var (engine, orchestrator, states) = Create();
+        engine.SubmitTask(SctTaskType.Production, "P-005", "测试");
+
+        await orchestrator.StartAsync(CancellationToken.None);
+        await WaitForCompletionAsync("测试");
+        await orchestrator.StopAsync(CancellationToken.None);
+
+        lock (states)
+        {
+            Assert.Contains("Placing", states);
+            Assert.DoesNotContain("Analyzing", states);   // 未勾选激发：跨过激发状态
+        }
+
+        Assert.Equal(ProductionStatus.Pending, _production.Store[0].Status);
+        Assert.Contains("未勾选激发", _production.Store[0].FailureReason);   // 记原因保持待分析
+        Assert.Empty(_production.GetResults("P-005"));                 // 无结果、不判级不归档
+        Assert.Empty(_marking.PrintedContents);                         // 打标归档均跳过
+    }
+
+    [Fact]
+    public async Task 生产样_未勾选视觉_视觉不被调用仍激发()
+    {
+        _flow.Current = new FlowSettings { ProductionSteps = SampleFlowStep.Spark };
+        _production.Store.Add(MakeProduction("P-006"));
+        var (engine, orchestrator, states) = Create();
+        engine.SubmitTask(SctTaskType.Production, "P-006", "测试");
+
+        await orchestrator.StartAsync(CancellationToken.None);
+        await WaitUntilAsync(() => _production.Store[0].Status == ProductionStatus.Completed);
+        await orchestrator.StopAsync(CancellationToken.None);
+
+        Assert.Equal(0, _vision.RecognizeCallCount);
+        Assert.Contains(_gateway.SentCycles, c => c.IdCycle == 1 && c.SampleId == "P-006");   // 默认位继续激发
     }
 
     // ==================== SCT：测高并存与过薄废弃 ====================
@@ -175,7 +230,7 @@ public sealed class SampleFlowOrchestrationTests
         engine.SubmitTask(SctTaskType.Standardize, "SUS-201", "人工触发");
 
         await orchestrator.StartAsync(CancellationToken.None);
-        await WaitUntilAsync(() => _logs.Store.Any(l => l.TriggerReason == "人工触发" && l.ResultStatus == "Success"));
+        await WaitForCompletionAsync("人工触发");
         await orchestrator.StopAsync(CancellationToken.None);
 
         Assert.DoesNotContain(_gateway.MeasuredHeights, h => h == "SUS-201");
@@ -185,13 +240,16 @@ public sealed class SampleFlowOrchestrationTests
     [Fact]
     public async Task SCT标准化_勾选测高_执行前测高一次后继续()
     {
-        _flow.Current = new FlowSettings { SctSteps = SampleFlowStep.HeightMeasure };
+        _flow.Current = new FlowSettings
+        {
+            SctSteps = SampleFlowStep.HeightMeasure | SampleFlowStep.VisionSelect | SampleFlowStep.Spark,
+        };
         _samples.Store.Add(MakeSct("SUS-202"));
         var (engine, orchestrator, states) = Create();
         engine.SubmitTask(SctTaskType.Standardize, "SUS-202", "人工触发");
 
         await orchestrator.StartAsync(CancellationToken.None);
-        await WaitUntilAsync(() => _logs.Store.Any(l => l.TriggerReason == "人工触发" && l.ResultStatus == "Success"));
+        await WaitForCompletionAsync("人工触发");
         await orchestrator.StopAsync(CancellationToken.None);
 
         Assert.Equal(1, _gateway.MeasuredHeights.Count(h => h == "SUS-202"));   // 同一任务只测一次
@@ -202,13 +260,16 @@ public sealed class SampleFlowOrchestrationTests
     [Fact]
     public async Task SCT标准化_NeedMeasure且勾选测高_强制前置与勾选不叠加仍只测一次()
     {
-        _flow.Current = new FlowSettings { SctSteps = SampleFlowStep.HeightMeasure };
+        _flow.Current = new FlowSettings
+        {
+            SctSteps = SampleFlowStep.HeightMeasure | SampleFlowStep.VisionSelect | SampleFlowStep.Spark,
+        };
         _samples.Store.Add(MakeSct("SUS-203", SampleStatus.NeedMeasure));
         var (engine, orchestrator, states) = Create();
         engine.SubmitTask(SctTaskType.Standardize, "SUS-203", "人工触发");
 
         await orchestrator.StartAsync(CancellationToken.None);
-        await WaitUntilAsync(() => _logs.Store.Any(l => l.TriggerReason == "人工触发" && l.ResultStatus == "Success"));
+        await WaitForCompletionAsync("人工触发");
         await orchestrator.StopAsync(CancellationToken.None);
 
         Assert.Equal(1, _gateway.MeasuredHeights.Count(h => h == "SUS-203"));
@@ -216,9 +277,13 @@ public sealed class SampleFlowOrchestrationTests
     }
 
     [Fact]
-    public async Task SCT_勾选归档_过薄样按废料去向废弃并任务内换样继续()
+    public async Task SCT_勾选归档_过薄样按SCT废料去向废弃并任务内换样继续()
     {
-        _flow.Current = new FlowSettings { SctSteps = SampleFlowStep.Archive, WastePlacement = 0 };
+        _flow.Current = new FlowSettings
+        {
+            SctSteps = SampleFlowStep.Archive | SampleFlowStep.VisionSelect | SampleFlowStep.Spark,
+            SctWastePlacement = 4,   // SCT 废料去向与生产废料分开设置
+        };
         var thin = MakeSct("SUS-204", SampleStatus.NeedMeasure);
         thin.RackPosition = "A01";
         _samples.Store.Add(thin);
@@ -229,11 +294,11 @@ public sealed class SampleFlowOrchestrationTests
 
         await orchestrator.StartAsync(CancellationToken.None);
         await WaitUntilAsync(() => _gateway.SentCycles.Any(c => c.IdCycle == 2 && c.SampleId == "SUS-205"));
-        await WaitUntilAsync(() => _logs.Store.Any(l => l.TriggerReason == "人工触发" && l.ResultStatus == "Success"));
+        await WaitForCompletionAsync("人工触发");
         await orchestrator.StopAsync(CancellationToken.None);
 
-        // 过薄样以废料去向（默认废料位=废料滑槽）废弃处置
-        Assert.Contains(("A01", "废料滑槽"), _archive.Calls);
+        // 过薄样以 SCT 废料去向（归档盒4）废弃处置
+        Assert.Contains(("A01", "归档盒4"), _archive.Calls);
         // 换样后继续原任务
         Assert.Contains(_gateway.SentCycles, c => c.IdCycle == 2 && c.SampleId == "SUS-205");
     }
@@ -251,10 +316,28 @@ public sealed class SampleFlowOrchestrationTests
 
         await orchestrator.StartAsync(CancellationToken.None);
         await WaitUntilAsync(() => _gateway.SentCycles.Any(c => c.IdCycle == 2 && c.SampleId == "SUS-207"));
-        await WaitUntilAsync(() => _logs.Store.Any(l => l.TriggerReason == "人工触发" && l.ResultStatus == "Success"));
+        await WaitForCompletionAsync("人工触发");
         await orchestrator.StopAsync(CancellationToken.None);
 
         Assert.Empty(_archive.Calls);   // 未勾选归档：保持原行为（禁用+报警+换样），不自动废弃
+    }
+
+    [Fact]
+    public async Task SCT_未勾选激发_跳过激发与次数更新不回喂()
+    {
+        _flow.Current = new FlowSettings { SctSteps = SampleFlowStep.None };
+        var sample = MakeSct("SUS-208");
+        _samples.Store.Add(sample);
+        var (engine, orchestrator, states) = Create();
+        engine.SubmitTask(SctTaskType.Standardize, "SUS-208", "人工触发");
+
+        await orchestrator.StartAsync(CancellationToken.None);
+        await WaitForCompletionAsync("人工触发");
+        await orchestrator.StopAsync(CancellationToken.None);
+
+        Assert.Equal(0, _samples.GetById("SUS-208")!.UsageCount);      // 未激发：使用次数不更新
+        Assert.Null(_samples.GetById("SUS-208")!.LastUseTime);
+        Assert.Empty(_production.GetAllResults());                     // 无结果归档
     }
 
     // ==================== 快照语义与视觉失败分支 ====================
@@ -262,15 +345,18 @@ public sealed class SampleFlowOrchestrationTests
     [Fact]
     public async Task 任务执行中修改设置不影响当前任务_设置仅任务开始读取一次()
     {
-        _flow.Current = new FlowSettings { ProductionSteps = SampleFlowStep.Marking };
-        _production.Store.Add(MakeProduction("P-005"));
+        _flow.Current = new FlowSettings
+        {
+            ProductionSteps = SampleFlowStep.Marking | SampleFlowStep.VisionSelect | SampleFlowStep.Spark,
+        };
+        _production.Store.Add(MakeProduction("P-007"));
         var (engine, orchestrator, states) = Create(taskDurationMs: 400);
-        engine.SubmitTask(SctTaskType.Production, "P-005", "测试");
+        engine.SubmitTask(SctTaskType.Production, "P-007", "测试");
 
         await orchestrator.StartAsync(CancellationToken.None);
-        // 放置阶段（时长补足窗口内）清空勾选——打标仍应按任务开始时的快照执行
+        // 放置阶段（时长补足窗口内）移除打标——打标仍应按任务开始时的快照执行
         await WaitUntilAsync(() => { lock (states) { return states.Contains("Placing"); } });
-        _flow.Current = new FlowSettings();
+        _flow.Current = new FlowSettings();   // 默认流程（无打标）
         await WaitUntilAsync(() => _production.Store[0].Status == ProductionStatus.Completed);
         await orchestrator.StopAsync(CancellationToken.None);
 
@@ -282,32 +368,32 @@ public sealed class SampleFlowOrchestrationTests
     public async Task 视觉未检测到样品_报1002走默认位继续完成()
     {
         _vision.SampleDetected = false;
-        _production.Store.Add(MakeProduction("P-006"));
+        _production.Store.Add(MakeProduction("P-008"));
         var (engine, orchestrator, states) = Create();
-        engine.SubmitTask(SctTaskType.Production, "P-006", "测试");
+        engine.SubmitTask(SctTaskType.Production, "P-008", "测试");
 
         await orchestrator.StartAsync(CancellationToken.None);
         await WaitUntilAsync(() => _production.Store[0].Status == ProductionStatus.Completed);
         await orchestrator.StopAsync(CancellationToken.None);
 
         Assert.Contains(_errors.Collected, c => c.Message.Contains("未检测到样品"));
-        Assert.Contains(_gateway.SentCycles, c => c.IdCycle == 1 && c.SampleId == "P-006");   // 默认位继续激发
+        Assert.Contains(_gateway.SentCycles, c => c.IdCycle == 1 && c.SampleId == "P-008");   // 默认位继续激发
     }
 
     [Fact]
     public async Task 视觉服务异常_任务失败不激发()
     {
         _vision.SimulatedException = new InvalidOperationException("视觉离线");
-        _production.Store.Add(MakeProduction("P-007"));
+        _production.Store.Add(MakeProduction("P-009"));
         var (engine, orchestrator, states) = Create();
-        engine.SubmitTask(SctTaskType.Production, "P-007", "测试");
+        engine.SubmitTask(SctTaskType.Production, "P-009", "测试");
 
         await orchestrator.StartAsync(CancellationToken.None);
-        await WaitUntilAsync(() => engine.GetRecentTasks().Any(t => t.SampleId == "P-007" && t.Status == SctTaskStatus.Failed));
+        await WaitUntilAsync(() => engine.GetRecentTasks().Any(t => t.SampleId == "P-009" && t.Status == SctTaskStatus.Failed));
         await orchestrator.StopAsync(CancellationToken.None);
 
         Assert.Contains(_errors.Collected, c => c.Message.Contains("视觉选点失败"));
         Assert.Equal(ProductionStatus.Pending, _production.Store[0].Status);
-        Assert.Empty(_production.GetResults("P-007"));
+        Assert.Empty(_production.GetResults("P-009"));
     }
 }
