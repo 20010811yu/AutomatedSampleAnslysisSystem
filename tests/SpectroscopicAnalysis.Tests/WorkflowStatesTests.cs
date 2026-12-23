@@ -24,8 +24,9 @@ public sealed class WorkflowStatesTests
         (TaskState.Placing, TaskState.Analyzing),
         (TaskState.Analyzing, TaskState.Archiving),
         (TaskState.Archiving, TaskState.Completed),
-        // 可选流程跨过转移：未勾选铣削跳过 Milling、未勾选打标/归档跳过 Archiving
+        // 可选流程跨过转移：未勾选铣削跳过 Milling、未勾选激发跳过 Analyzing、未勾选打标/归档跳过 Archiving
         (TaskState.Preparing, TaskState.Placing),
+        (TaskState.Placing, TaskState.Completed),
         (TaskState.Analyzing, TaskState.Completed),
     ];
 
@@ -86,16 +87,17 @@ public sealed class WorkflowStatesTests
     }
 
     [Fact]
-    public void 可选流程跨过转移合法_必选流程跨越仍拒绝()
+    public void 可选流程跨过转移合法_抓取放置跨越仍拒绝()
     {
-        // 未勾选铣削/归档的跨过转移合法（见 LegalChain 追加对）
+        // 未勾选铣削/激发/归档的跨过转移合法（见 LegalChain 追加对）
         Assert.True(TaskState.CanTransition(TaskState.Preparing, TaskState.Placing));
+        Assert.True(TaskState.CanTransition(TaskState.Placing, TaskState.Completed));
         Assert.True(TaskState.CanTransition(TaskState.Analyzing, TaskState.Completed));
-        // 必选流程对应状态不可跨越：越级跳跃仍然拒绝
+        // 抓取/放置对应状态不可跨越：越级跳跃仍然拒绝
         Assert.False(TaskState.CanTransition(TaskState.Preparing, TaskState.Analyzing));
         Assert.False(TaskState.CanTransition(TaskState.Registered, TaskState.Placing));
-        Assert.False(TaskState.CanTransition(TaskState.Placing, TaskState.Completed));
         Assert.False(TaskState.CanTransition(TaskState.Milling, TaskState.Analyzing));
+        Assert.False(TaskState.CanTransition(TaskState.Milling, TaskState.Completed));
     }
 
     [Fact]
