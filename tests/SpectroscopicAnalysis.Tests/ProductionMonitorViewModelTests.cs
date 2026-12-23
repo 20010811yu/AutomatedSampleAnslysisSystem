@@ -4,6 +4,7 @@ using SpectroscopicAnalysis.Host.SampleManager;
 using SpectroscopicAnalysis.Host.SctStrategy;
 using SpectroscopicAnalysis.Host.LoggingAlarm;
 using SpectroscopicAnalysis.Host.ViewModels;
+using SpectroscopicAnalysis.Host.Workflow;
 
 namespace SpectroscopicAnalysis.Tests;
 
@@ -125,6 +126,44 @@ public sealed class ProductionMonitorViewModelTests
         EnqueueTime = enqueueTime,
         Status = status,
     };
+
+    [Fact]
+    public void 任务队列_流程列按任务类型与流程设置显示()
+    {
+        var engine = new FakeSctStrategyEngine();
+        var baseTime = new DateTime(2026, 12, 23, 9, 0, 0);
+        SctTask TaskOf(int id, string sampleId, string taskType) => new()
+        {
+            TaskId = id,
+            TaskType = taskType,
+            SampleId = sampleId,
+            Reason = "测试",
+            EnqueueTime = baseTime.AddSeconds(id),
+            Status = SctTaskStatus.Queued,
+        };
+        engine.RecentTasks.AddRange(
+        [
+            TaskOf(1, "P-100", SctTaskType.Production),
+            TaskOf(2, "S-1", SctTaskType.Standardize),
+            TaskOf(3, "H-1", SctTaskType.HeightMeasure),
+            TaskOf(4, "G-1", SctTaskType.Grading),
+        ]);
+        var flow = new FakeFlowSettingsStore
+        {
+            Current = new FlowSettings { ProductionSteps = SampleFlowStep.HeightMeasure | SampleFlowStep.Milling },
+        };
+        var vm = new ProductionMonitorViewModel(new FakeSctOperationLogRepository(), new FakeSampleRepository(),
+            new FakeProductionSampleRepository(), engine, new FakeWorkflowOrchestrator(), new FakeUiDispatcher(),
+            new FakeErrorCollector(), new FakeDialogService(), new FakeSampleRegistrationService(),
+            new SampleDataChangeNotifier(), flow);
+
+        vm.OnNavigatedTo();
+
+        Assert.Equal("测高→铣削→视觉选点→激发", vm.QueueItems.Single(q => q.TaskIdText == "#1").FlowText);   // 生产任务读生产样组
+        Assert.Equal("视觉选点→激发", vm.QueueItems.Single(q => q.TaskIdText == "#2").FlowText);                // SCT 任务读 SCT 组（未勾选）
+        Assert.Equal("测高", vm.QueueItems.Single(q => q.TaskIdText == "#3").FlowText);                          // 测高任务本身即测高
+        Assert.Equal("—", vm.QueueItems.Single(q => q.TaskIdText == "#4").FlowText);                             // 判级任务无流程
+    }
 
     /// <summary>等待 fire-and-forget 的队列/KPI 刷新完成（后台取数 + Dispatcher 回 UI，轮询直到两者非默认值或超时）。</summary>
     private static async Task WaitQueueAsync(ProductionMonitorViewModel vm)

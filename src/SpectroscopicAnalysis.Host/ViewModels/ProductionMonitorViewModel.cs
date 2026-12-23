@@ -20,6 +20,8 @@ public sealed class QueueTaskItem
     public required int TaskId { get; init; }
     public required string TaskIdText { get; init; }
     public required string TaskTypeText { get; init; }
+    /// <summary>该任务将执行的分析流程摘要（主控台流程设置；测高任务固定「测高」，判级/归档任务无流程显示 —）。</summary>
+    public required string FlowText { get; init; }
     public required string SampleIdText { get; init; }
     /// <summary>样品名称（SCT/生产样档案查询；无档案时显示 —）。</summary>
     /// <summary>合金类型（SCT/生产样档案查询；无档案或未填时显示 —）。</summary>
@@ -58,6 +60,7 @@ public sealed partial class ProductionMonitorViewModel : ObservableObject, IPage
     private readonly Ui.IDialogService _dialogs;
     private readonly SampleManager.ISampleRegistrationService _registration;
     private readonly SampleManager.ISampleDataChangeNotifier _sampleDataChanged;
+    private readonly Workflow.IFlowSettingsStore? _flowSettings;
 
     // ==================== KPI 四卡 ====================
 
@@ -306,6 +309,17 @@ public sealed partial class ProductionMonitorViewModel : ObservableObject, IPage
             _ => taskType,
         };
 
+        // 任务将执行的流程摘要：分析类任务按主控台当时的勾选（生产任务读生产样组，SCT 任务读 SCT 组）；
+        // 测高任务本身即测高；判级/归档等非流程任务显示 —
+        string FlowTextOf(string taskType, Workflow.FlowSettings flow) => taskType switch
+        {
+            SctTaskType.Production => Workflow.SampleFlow.Describe(flow.ProductionSteps),
+            SctTaskType.Standardize or SctTaskType.ControlCheck or SctTaskType.TypeStandardize
+                => Workflow.SampleFlow.Describe(flow.SctSteps),
+            SctTaskType.HeightMeasure => "测高",
+            _ => "—",
+        };
+
         // SampleID → 合金类型映射（生产样必填合金；SCT 样仅控样有值；队列行展示用）
         var alloyMap = new Dictionary<string, string?>();
         foreach (var s in _samples.GetAll())
@@ -321,6 +335,7 @@ public sealed partial class ProductionMonitorViewModel : ObservableObject, IPage
         // 只显示等待（排队中）与进行中（执行中）的任务，已完成/失败/已取消不进队列（历史看板归日志页）；
         // 执行中任务恒置顶显示（其已出队不受置顶影响，混排会误导为"置顶插到执行中前面"）；
         // 其余排序与引擎出队一致：优先级档位 → 手动置顶键/入队时间（手动调整只影响同档位次序）
+        var flow = _flowSettings?.Load() ?? new Workflow.FlowSettings();
         var items = _engine.GetRecentTasks()
             .Where(t => t.Status is SctTaskStatus.Queued or SctTaskStatus.Running)
             .OrderByDescending(t => t.Status == SctTaskStatus.Running)
@@ -331,6 +346,7 @@ public sealed partial class ProductionMonitorViewModel : ObservableObject, IPage
             TaskId = t.TaskId,
             TaskIdText = $"#{t.TaskId}",
             TaskTypeText = TypeText(t.TaskType),
+            FlowText = FlowTextOf(t.TaskType, flow),
             SampleIdText = t.SampleId ?? "—",
             AlloyTypeText = t.SampleId is not null && alloyMap.TryGetValue(t.SampleId, out var alloy) && !string.IsNullOrWhiteSpace(alloy) ? alloy : "—",
             ReasonText = t.Reason ?? "—",
@@ -504,7 +520,8 @@ public sealed partial class ProductionMonitorViewModel : ObservableObject, IPage
         IProductionSampleRepository production, ISctStrategyEngine engine, IWorkflowOrchestrator orchestrator,
         IUiDispatcher ui, IErrorCollector errors, Ui.IDialogService dialogs,
         SampleManager.ISampleRegistrationService registration,
-        SampleManager.ISampleDataChangeNotifier sampleDataChanged)
+        SampleManager.ISampleDataChangeNotifier sampleDataChanged,
+        Workflow.IFlowSettingsStore? flowSettings = null)
     {
         _logs = logs;
         _samples = samples;
@@ -516,6 +533,7 @@ public sealed partial class ProductionMonitorViewModel : ObservableObject, IPage
         _dialogs = dialogs;
         _registration = registration;
         _sampleDataChanged = sampleDataChanged;
+        _flowSettings = flowSettings;
         // 编排器取走任务/状态变化时同步刷新队列卡与 KPI（否则注册后任务瞬间被主循环出队，面板看似"没刷新"）
         _orchestrator.StateChanged += (_, _) =>
         {
