@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -12,9 +13,50 @@ using SpectroscopicAnalysis.Host.Workflow;
 
 namespace SpectroscopicAnalysis.Host.ViewModels;
 
+/// <summary>归档计数格展示模型（主控台「归档计数」子卡，来源计数存储快照；数量/容量就地更新不重建，容量输入框 LostFocus 提交）。</summary>
+public sealed partial class ArchiveCountItem : ObservableObject
+{
+    /// <summary>放置目标键（「归档盒N」/「废料滑槽」；清空命令与计数存储共用）。</summary>
+    public required string Target { get; init; }
+
+    /// <summary>显示名（同目标键）。</summary>
+    public required string Name { get; init; }
+
+    /// <summary>当前盒内数（放置 +1、人工取走后点「已清空」归 0）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsFull))]
+    [NotifyPropertyChangedFor(nameof(CountText))]
+    private int _count;
+
+    /// <summary>满盒容量（0 = 不限；达到容量界面标红并进报警面板 1004，不阻止继续放置）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsFull))]
+    [NotifyPropertyChangedFor(nameof(CountText))]
+    [NotifyPropertyChangedFor(nameof(HasCapacity))]
+    private int _capacity;
+
+    /// <summary>容量输入框文本（空 = 不限；LostFocus 提交，VM 解析写回计数存储）。</summary>
+    [ObservableProperty]
+    private string _capacityInput = string.Empty;
+
+    /// <summary>容量编辑回调（VM 注入：解析文本写存储；快照刷新期间由 VM 屏蔽，防自激回写）。</summary>
+    public Action<ArchiveCountItem, string>? CapacityEdited { get; set; }
+
+    partial void OnCapacityInputChanged(string value) => CapacityEdited?.Invoke(this, value);
+
+    /// <summary>是否已满（容量 &gt; 0 且计数 ≥ 容量；视图标红）。</summary>
+    public bool IsFull => Capacity > 0 && Count >= Capacity;
+
+    /// <summary>是否设置了容量（false = 不限，视图隐藏进度条）。</summary>
+    public bool HasCapacity => Capacity > 0;
+
+    /// <summary>计数显示文本：「n / 容量」或「n / 不限」。</summary>
+    public string CountText => Capacity > 0 ? $"{Count} / {Capacity}" : $"{Count} / 不限";
+}
+
 /// <summary>
-/// 主控台 ViewModel：报警面板 + 全流程运行日志 + 货架示意 + 激光打标面板（只读）+ GNR 光谱仪（静态占位）。
-/// 数据源：ErrorCollector 内存报警表 / SystemLogCollector 全流程日志 / SCT 样档案架位（货架A+货架B）；
+/// 主控台 ViewModel：机器人三维监控卡（货架A/B 示意 + GNR 光谱仪占位 + 激光打标 + 归档计数）+ 报警面板 + 全流程运行日志。
+/// 数据源：ErrorCollector 内存报警表 / SystemLogCollector 全流程日志 / SCT 样档案架位 / ArchiveCounterStore 计数存储；
 /// 刷新走 30 秒 PeriodicTimer（模式同生产监控 KPI），I/O 在后台线程、结果经 IUiDispatcher 回 UI（开发规范第 4 节）。
 /// </summary>
 public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
@@ -43,7 +85,8 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
     private readonly LaserMarkingViewModel _laserMarking;
     private readonly RobotAnimationViewModel _robotAnimation;
     private readonly Workflow.IFlowSettingsStore? _flowSettings;
-    private readonly Ui.IDialogService? _flowDialogs;
+    private readonly Ui.IDialogService? _dialogs;
+    private readonly Workflow.IArchiveCounterStore? _archiveCounter;
 
     private PeriodicTimer? _refreshTimer;
 
@@ -52,7 +95,8 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
         ISctPolicyStore policyStore, IUiDispatcher ui, LaserMarkingViewModel laserMarking,
         RobotAnimationViewModel robotAnimation,
         IWorkflowOrchestrator orchestrator, ISampleDataChangeNotifier sampleDataChanged,
-        Workflow.IFlowSettingsStore? flowSettings = null, Ui.IDialogService? flowDialogs = null)
+        Workflow.IFlowSettingsStore? flowSettings = null, Ui.IDialogService? dialogs = null,
+        Workflow.IArchiveCounterStore? archiveCounter = null)
     {
         _errors = errors;
         _systemLog = systemLog;
@@ -64,7 +108,8 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
         _laserMarking = laserMarking;
         _robotAnimation = robotAnimation;
         _flowSettings = flowSettings;
-        _flowDialogs = flowDialogs;
+        _dialogs = dialogs;
+        _archiveCounter = archiveCounter;
         Laser = laserMarking;
         Robot = robotAnimation;
         // 日志写入即时刷新（事件驱动；Log 可能在任意线程，经 IUiDispatcher 切回 UI 线程）
@@ -77,6 +122,30 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
         sampleDataChanged.SampleDataChanged += () => _ = Task.Run(RefreshRack);
         RefreshCurrentTask(orchestrator.Snapshot);
         LoadFlowSettings();
+
+        // 归档计数格（6 盒 + 废料滑槽；原生产监控模块并入）：条目固定就地更新（不清空集合，防容量输入框失焦），
+        // 放置/清空/改容量经 Changed 事件即时刷新（可能在非 UI 线程，经 IUiDispatcher 切回）
+        foreach (var number in Enumerable.Range(1, Workflow.FlowSettings.ArchiveBoxCount))
+        {
+            var target = $"{Workflow.ArchiveCounterStore.ArchiveBoxTargetPrefix}{number}";
+            ArchiveCounts.Add(new ArchiveCountItem { Target = target, Name = target, CapacityEdited = OnArchiveCapacityEdited });
+        }
+
+        var wasteChute = new ArchiveCountItem
+        {
+            Target = Workflow.ArchiveCounterStore.WasteChuteTarget,
+            Name = Workflow.ArchiveCounterStore.WasteChuteTarget,
+            CapacityEdited = OnArchiveCapacityEdited,
+        };
+        ArchiveCounts.Add(wasteChute);
+        ArchiveBoxes = ArchiveCounts.Take(Workflow.FlowSettings.ArchiveBoxCount).ToList();
+        WasteChute = wasteChute;
+        if (_archiveCounter is not null)
+        {
+            _archiveCounter.Changed += () => _ui.Invoke(RefreshArchiveCounts);
+        }
+
+        RefreshArchiveCounts();
     }
 
     // ==================== 分析流程设置（主控台勾选：保存后对下一个开始分析的任务生效） ====================
@@ -343,10 +412,10 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
         };
 
         // 危险变更二次确认（界面规范 §11：确认框文案说明后果）
-        if (_flowDialogs is not null)
+        if (_dialogs is not null)
         {
             if (!old.SctSteps.HasFlag(SampleFlowStep.Archive) && updated.SctSteps.HasFlag(SampleFlowStep.Archive)
-                && !_flowDialogs.Confirm("开启 SCT 样归档",
+                && !_dialogs.Confirm("开启 SCT 样归档",
                     "勾选后：厚度低于最小厚度的 SCT 样将被自动放入 SCT 废料去向（废料位或废料归档盒）并删除样品档案（含级联的标准值/控制限，操作日志保留）。确认开启？"))
             {
                 return;
@@ -359,7 +428,7 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
             })
             {
                 if (oldBox > 0 && oldBox != newBox
-                    && !_flowDialogs.Confirm("更换废料归档盒",
+                    && !_dialogs.Confirm("更换废料归档盒",
                         $"{name}原归档盒{oldBox} 将恢复可选，请确认该盒已清空。确认更换？"))
                 {
                     return;
@@ -793,6 +862,88 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
         await _robotAnimation.GraspSlotAsync(slot.PositionCode, slot.SampleIdText);
     }
 
+    // ==================== 归档计数（各归档盒 / 废料滑槽当前盒内数；原生产监控模块并入） ====================
+
+    /// <summary>归档计数格全集（6 个归档盒 + 废料滑槽；数量随放置/清空刷新，满盒标红）。</summary>
+    public ObservableCollection<ArchiveCountItem> ArchiveCounts { get; } = new();
+
+    /// <summary>归档盒格（6 个；子卡三行两列展示）。</summary>
+    public IReadOnlyList<ArchiveCountItem> ArchiveBoxes { get; private set; } = Array.Empty<ArchiveCountItem>();
+
+    /// <summary>废料滑槽格（子卡底部整行展示）。</summary>
+    public ArchiveCountItem WasteChute { get; private set; }
+
+    /// <summary>快照刷新期间屏蔽容量输入回调（程序化回填 CapacityInput 不触发写存储，防自激循环）。</summary>
+    private bool _suppressCapacityCallback;
+
+    /// <summary>按计数存储快照就地刷新各格数量/容量（Changed 事件与导航进入时调用，须 UI 线程）。</summary>
+    private void RefreshArchiveCounts()
+    {
+        var state = _archiveCounter?.Load();
+        _suppressCapacityCallback = true;
+        foreach (var item in ArchiveCounts)
+        {
+            var count = 0;
+            var capacity = 0;
+            if (state is not null)
+            {
+                state.Counts.TryGetValue(item.Target, out count);
+                state.Capacities.TryGetValue(item.Target, out capacity);
+            }
+
+            item.Count = count;
+            item.Capacity = capacity;
+            item.CapacityInput = capacity == 0
+                ? string.Empty
+                : capacity.ToString(CultureInfo.InvariantCulture);
+        }
+
+        _suppressCapacityCallback = false;
+    }
+
+    /// <summary>容量输入提交（LostFocus）：空 = 不限；非负整数写回存储；非法值提示并留待下次快照回退。</summary>
+    private void OnArchiveCapacityEdited(ArchiveCountItem item, string? text)
+    {
+        if (_archiveCounter is null || _dialogs is null || _suppressCapacityCallback)
+        {
+            return;
+        }
+
+        var trimmed = text?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            _archiveCounter.SetCapacity(item.Target, 0);
+            return;
+        }
+
+        if (!int.TryParse(trimmed, NumberStyles.None, CultureInfo.InvariantCulture, out var capacity))
+        {
+            _dialogs.Alert("容量无效", $"{item.Name} 的容量须为非负整数（留空 = 不限），当前输入「{trimmed}」无效。");
+            return;
+        }
+
+        _archiveCounter.SetCapacity(item.Target, capacity);
+    }
+
+    /// <summary>清空某个归档盒/废料位的计数（人工取走盒内样品后点击；确认后归 0，不可恢复）。</summary>
+    [RelayCommand]
+    private void ClearArchiveCount(string? target)
+    {
+        if (_archiveCounter is null || _dialogs is null
+            || string.IsNullOrWhiteSpace(target) || !Workflow.ArchiveCounterStore.IsValidTarget(target))
+        {
+            return;
+        }
+
+        var name = ArchiveCounts.FirstOrDefault(i => i.Target == target)?.Name ?? target;
+        if (!_dialogs.Confirm("已清空确认", $"确认{name}内的样品已全部取走？\n确认后计数归 0（不可恢复）。"))
+        {
+            return;
+        }
+
+        _archiveCounter.Clear(target);
+    }
+
     // ==================== 生命周期与定时刷新 ====================
 
     /// <summary>启动定时刷新循环（重复导航防重启；取消/异常静默收尾——宿主关闭路径）。</summary>
@@ -828,6 +979,7 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
         RefreshAlarms();
         RefreshSystemLogs();
         RefreshPolicySummary();
+        RefreshArchiveCounts();
         _ = Task.Run(RefreshRack);
     }
 

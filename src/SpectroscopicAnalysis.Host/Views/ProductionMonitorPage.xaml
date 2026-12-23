@@ -34,7 +34,7 @@
                 </Border>
             </DockPanel>
 
-            <!-- 当前任务卡已迁至主控台页顶部（占位模块原样搬移） -->
+            <!-- 当前任务卡已迁至主控台页顶部（占位模块原样搬移）；归档计数卡已迁至主控台机器人三维监控卡 -->
 
             <!-- KPI 五卡（弹性：等比例列） -->
             <Grid Margin="{DynamicResource Spacing.CardGap}">
@@ -76,74 +76,6 @@
                     </StackPanel>
                 </Border>
             </Grid>
-
-            <!-- 归档计数卡：各归档盒与废料滑槽当前盒内数（放置动作完成 +1；人工取走样品后点「已清空」归 0；
-                 容量可改（留空 = 不限），满盒标红并进报警面板 1004，不阻止继续放置。窄窗口 WrapPanel 自动折行） -->
-            <Border Style="{StaticResource Card}" Margin="{DynamicResource Spacing.CardGap}">
-                <StackPanel>
-                    <DockPanel Margin="0,0,0,8" LastChildFill="False">
-                        <TextBlock DockPanel.Dock="Left" Text="归档计数" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
-                        <TextBlock DockPanel.Dock="Right" Text="数量 / 容量（留空 = 不限）；取走样品后点「已清空」" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
-                    </DockPanel>
-                    <ItemsControl ItemsSource="{Binding ArchiveCounts}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <WrapPanel />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border Width="150" Margin="0,0,8,8" Padding="10,8" CornerRadius="8"
-                                        Background="{DynamicResource Brush.Bg.Page}" BorderBrush="{DynamicResource Brush.Border.Default}" BorderThickness="1">
-                                    <StackPanel>
-                                        <TextBlock Text="{Binding Name}" Style="{StaticResource Text.Caption}" HorizontalAlignment="Center" />
-                                        <!-- 数量/容量：满盒（含超放）标红 -->
-                                        <TextBlock Text="{Binding CountText}" HorizontalAlignment="Center" Margin="0,2">
-                                            <TextBlock.Style>
-                                                <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Display}">
-                                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsFull}" Value="True">
-                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Status.Failed}" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </TextBlock.Style>
-                                        </TextBlock>
-                                        <!-- 容量进度（未设容量隐藏；超放时 ProgressBar 自动钳到满格） -->
-                                        <ProgressBar Height="4" Minimum="0" Margin="0,2,0,6"
-                                                     Maximum="{Binding Capacity}" Value="{Binding Count}"
-                                                     Foreground="{DynamicResource Brush.Primary}" Background="{DynamicResource Brush.Bg.Disabled}" BorderThickness="0">
-                                            <ProgressBar.Style>
-                                                <Style TargetType="ProgressBar">
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding HasCapacity}" Value="False">
-                                                            <Setter Property="Visibility" Value="Collapsed" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </ProgressBar.Style>
-                                        </ProgressBar>
-                                        <!-- 容量输入（LostFocus 提交；空 = 不限） + 已清空（人工取走样品后计数归 0，有确认弹窗） -->
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0" Text="容量" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                            <TextBox Grid.Column="1" Text="{Binding CapacityInput, UpdateSourceTrigger=LostFocus}" VerticalAlignment="Center" />
-                                            <Button Grid.Column="2" Content="已清空" Margin="4,0,0,0" Padding="8,3"
-                                                    Command="{Binding DataContext.ClearArchiveCountCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                                    CommandParameter="{Binding Target}" />
-                                        </Grid>
-                                    </StackPanel>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
-            </Border>
 
             <!-- 任务队列卡：策略引擎队列真实快照（优先级序，同优先级 FIFO） -->
             <Border Style="{StaticResource Card}" Margin="{DynamicResource Spacing.CardGap}">

@@ -1,3 +1,4 @@
+using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using SpectroscopicAnalysis.Host.Data.Models;
 using SpectroscopicAnalysis.Host.LoggingAlarm;
@@ -19,14 +20,15 @@ public sealed class ConsoleViewModelTests
         FakeWorkflowOrchestrator? orchestrator = null,
         SampleDataChangeNotifier? notifier = null,
         FakeFlowSettingsStore? flow = null,
-        FakeDialogService? flowDialogs = null)
+        FakeDialogService? flowDialogs = null,
+        IArchiveCounterStore? archiveCounter = null)
     {
         return new ConsoleViewModel(errors ?? new FakeErrorCollector(), new SystemLogCollector(),
             samples ?? new FakeSampleRepository(), production ?? new FakeProductionSampleRepository(),
             policy ?? new FakeSctPolicyStore(),
             new FakeUiDispatcher(), new LaserMarkingViewModel(new FakeLaserMarkingService(), new MainViewModelTests.FakeEzCad2Controller(), new FakeUiDispatcher()), new RobotAnimationViewModel(new FakeUiDispatcher(), new FakeSampleRepository(), new SampleDataChangeNotifier()),
             orchestrator ?? new FakeWorkflowOrchestrator(), notifier ?? new SampleDataChangeNotifier(),
-            flow, flowDialogs);
+            flow, flowDialogs, archiveCounter);
     }
 
     // ==================== 分析流程设置（主控台勾选） ====================
@@ -482,6 +484,97 @@ public sealed class ConsoleViewModelTests
         Assert.Equal(string.Empty, vm.RackRows[0].Slots[4].SampleIdText);
         Assert.Equal(0, vm.RackOccupiedCount);
         Assert.Equal(1, vm.RackBOccupiedCount);
+    }
+
+    // ==================== 归档计数（原生产监控模块并入主控台） ====================
+
+    [Fact]
+    public void 归档计数_快照映射到归档盒与废料滑槽()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"archive_{Guid.NewGuid():N}.json");
+        try
+        {
+            var store = new ArchiveCounterStore(path);
+            store.SetCapacity("归档盒1", 5);
+            store.RecordPlacement("归档盒1");
+            store.RecordPlacement("废料滑槽");
+            var vm = CreateVm(archiveCounter: store);
+
+            // 6 个归档盒三行两列展示，废料滑槽整行；快照数量/容量就地映射
+            Assert.Equal(6, vm.ArchiveBoxes.Count);
+            Assert.All(vm.ArchiveBoxes, b => Assert.StartsWith("归档盒", b.Target, StringComparison.Ordinal));
+            Assert.Equal("归档盒1", vm.ArchiveBoxes[0].Target);
+            Assert.Equal(1, vm.ArchiveBoxes[0].Count);
+            Assert.Equal(5, vm.ArchiveBoxes[0].Capacity);
+            Assert.Equal("1 / 5", vm.ArchiveBoxes[0].CountText);
+            Assert.False(vm.ArchiveBoxes[0].IsFull);
+            Assert.Equal("废料滑槽", vm.WasteChute.Target);
+            Assert.Equal(1, vm.WasteChute.Count);
+            Assert.Equal(0, vm.WasteChute.Capacity);
+            Assert.Equal("1 / 不限", vm.WasteChute.CountText);
+            Assert.Equal("5", vm.ArchiveBoxes[0].CapacityInput);   // 容量回填输入框
+            Assert.Equal(string.Empty, vm.WasteChute.CapacityInput);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void 归档计数_已清空_确认归零取消不动()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"archive_{Guid.NewGuid():N}.json");
+        try
+        {
+            var store = new ArchiveCounterStore(path);
+            store.RecordPlacement("归档盒2");
+            store.RecordPlacement("归档盒2");
+
+            // 取消确认：计数不动
+            var cancelVm = CreateVm(flowDialogs: new FakeDialogService { Result = false }, archiveCounter: store);
+            cancelVm.ClearArchiveCountCommand.Execute("归档盒2");
+            Assert.Equal(2, store.Load().Counts["归档盒2"]);
+
+            // 确认清空：归 0 且 Changed 事件驱动格子就地刷新
+            var okVm = CreateVm(flowDialogs: new FakeDialogService { Result = true }, archiveCounter: store);
+            okVm.ClearArchiveCountCommand.Execute("归档盒2");
+            Assert.Equal(0, store.Load().Counts["归档盒2"]);
+            Assert.Equal(0, okVm.ArchiveBoxes.Single(b => b.Target == "归档盒2").Count);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void 归档计数_容量输入_合法写回留空不限非法提示()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"archive_{Guid.NewGuid():N}.json");
+        try
+        {
+            var store = new ArchiveCounterStore(path);
+            store.SetCapacity("归档盒3", 3);
+            var dialogs = new FakeDialogService();
+            var vm = CreateVm(flowDialogs: dialogs, archiveCounter: store);
+            var box = vm.ArchiveBoxes.Single(b => b.Target == "归档盒3");
+
+            box.CapacityInput = "7";                    // 合法：写回存储
+            Assert.Equal(7, store.Load().Capacities["归档盒3"]);
+
+            box.CapacityInput = string.Empty;           // 留空：不限（0）
+            Assert.Equal(0, store.Load().Capacities["归档盒3"]);
+
+            box.CapacityInput = "abc";                  // 非法：Alert 提示且不改存储
+            Assert.Single(dialogs.Messages);
+            Assert.Contains("容量无效", dialogs.Messages[0]);
+            Assert.Equal(0, store.Load().Capacities["归档盒3"]);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     // ==================== 全流程运行日志 ====================

@@ -22,6 +22,15 @@
         </Setter>
     </Style>
 
+    <!-- 子卡（卡内模块容器）：页面底色 + 描边，无阴影——嵌在 Card 内避免双层阴影（图标白名单外的固定宽高均不写） -->
+    <Style x:Key="SubCard" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource Brush.Bg.Page}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border.Default}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="12" />
+    </Style>
+
     <!-- 状态点（图标白名单：固定 8px） -->
     <Style x:Key="StatusDot" TargetType="Ellipse">
         <Setter Property="Width" Value="8" />

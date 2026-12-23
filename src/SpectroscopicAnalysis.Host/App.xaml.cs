@@ -145,7 +145,7 @@ public partial class App
                 services.AddSingleton<DeviceInterface.Plc.InovancePlcClient>();
                 services.AddHostedService(sp => sp.GetRequiredService<DeviceInterface.Plc.InovancePlcClient>());
                 services.AddSingleton<DeviceInterface.Plc.IPlcSystemStatus>(sp => sp.GetRequiredService<DeviceInterface.Plc.InovancePlcClient>());
-                // PLC 线圈写入 + MB 区 INT16 读写（设置页相机灯手动控制 MB3001 写 1 亮/0 灭；与心跳/轮询共用同一连接与 IO 串行化）
+                // PLC 线圈写入 + MB 区 INT16 读写（设置页相机灯手动控制，地址见 plc-addresses.json；与心跳/轮询共用同一连接与 IO 串行化）
                 services.AddSingleton<DeviceInterface.Plc.IPlcCoilWriter>(sp => sp.GetRequiredService<DeviceInterface.Plc.InovancePlcClient>());
                 services.AddSingleton<DeviceInterface.Plc.IPlcMbInt16Access>(sp => sp.GetRequiredService<DeviceInterface.Plc.InovancePlcClient>());
                 services.AddSingleton<Workflow.IWorkflowOrchestrator, Workflow.WorkflowOrchestrator>();
@@ -269,12 +269,12 @@ public partial class App
         var selfCheck = _host.Services.GetRequiredService<SampleManager.SctSampleStartupSelfCheck>();
         selfCheck.Run();
 
-        // 满盒报警接线：放置计数达到容量时进报警面板（1004；不阻止继续放置，更换空盒后到生产监控点「已清空」）
+        // 满盒报警接线：放置计数达到容量时进报警面板（1004；不阻止继续放置，更换空盒后到主控台点「已清空」）
         var archiveCounter = _host.Services.GetRequiredService<Workflow.IArchiveCounterStore>();
         var errorCollector = _host.Services.GetRequiredService<IErrorCollector>();
         archiveCounter.BoxFull += (target, capacity) =>
             errorCollector.Collect(ErrorCodes.ArchiveBoxFull,
-                $"{target} 已满（{capacity}/{capacity}）：请更换空盒后到生产监控面板点击「已清空」");
+                $"{target} 已满（{capacity}/{capacity}）：请更换空盒后到主控台机器人三维监控卡归档计数点击「已清空」");
 
         // Workflow 状态机自检（转移表写错立即暴露，编排设计文档 §4）+ 主循环启动（Stub 设备）
         Workflow.TaskState.ValidateTransitions();

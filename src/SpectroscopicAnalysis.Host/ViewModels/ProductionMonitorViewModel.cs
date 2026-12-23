@@ -38,49 +38,8 @@ public sealed class QueueTaskItem
     public required string StatusText { get; init; }
 }
 
-/// <summary>归档计数格展示模型（生产监控「归档计数」卡，来源计数存储快照；数量/容量就地更新不重建，容量输入框 LostFocus 提交）。</summary>
-public sealed partial class ArchiveCountItem : ObservableObject
-{
-    /// <summary>放置目标键（「归档盒N」/「废料滑槽」；清空命令与计数存储共用）。</summary>
-    public required string Target { get; init; }
-
-    /// <summary>显示名（同目标键）。</summary>
-    public required string Name { get; init; }
-
-    /// <summary>当前盒内数（放置 +1、人工取走后点「已清空」归 0）。</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsFull))]
-    [NotifyPropertyChangedFor(nameof(CountText))]
-    private int _count;
-
-    /// <summary>满盒容量（0 = 不限；达到容量界面标红并进报警面板 1004，不阻止继续放置）。</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsFull))]
-    [NotifyPropertyChangedFor(nameof(CountText))]
-    [NotifyPropertyChangedFor(nameof(HasCapacity))]
-    private int _capacity;
-
-    /// <summary>容量输入框文本（空 = 不限；LostFocus 提交，VM 解析写回计数存储）。</summary>
-    [ObservableProperty]
-    private string _capacityInput = string.Empty;
-
-    /// <summary>容量编辑回调（VM 注入：解析文本写存储；快照刷新期间由 VM 屏蔽，防自激回写）。</summary>
-    public Action<ArchiveCountItem, string>? CapacityEdited { get; set; }
-
-    partial void OnCapacityInputChanged(string value) => CapacityEdited?.Invoke(this, value);
-
-    /// <summary>是否已满（容量 &gt; 0 且计数 ≥ 容量；视图标红）。</summary>
-    public bool IsFull => Capacity > 0 && Count >= Capacity;
-
-    /// <summary>是否设置了容量（false = 不限，视图隐藏进度条）。</summary>
-    public bool HasCapacity => Capacity > 0;
-
-    /// <summary>计数显示文本：「n / 容量」或「n / 不限」。</summary>
-    public string CountText => Capacity > 0 ? $"{Count} / {Capacity}" : $"{Count} / 不限";
-}
-
 /// <summary>
-/// 生产监控 ViewModel：当前任务卡（占位）+ KPI 四卡 + 任务队列 + 样品注册。
+/// 生产监控 ViewModel：当前任务卡（占位）+ KPI 四卡 + 任务队列 + 样品注册（归档计数卡已迁至主控台机器人三维监控卡）。
 /// 数据源为策略引擎队列快照与生产样/SCT 档案；I/O 在后台线程，结果经 IUiDispatcher 回 UI 线程（开发规范第 4 节）。
 /// </summary>
 public sealed partial class ProductionMonitorViewModel : ObservableObject, IPageLifecycle
@@ -102,7 +61,6 @@ public sealed partial class ProductionMonitorViewModel : ObservableObject, IPage
     private readonly SampleManager.ISampleRegistrationService _registration;
     private readonly SampleManager.ISampleDataChangeNotifier _sampleDataChanged;
     private readonly Workflow.IFlowSettingsStore? _flowSettings;
-    private readonly Workflow.IArchiveCounterStore? _counter;
 
     // ==================== KPI 四卡 ====================
 
@@ -567,8 +525,7 @@ public sealed partial class ProductionMonitorViewModel : ObservableObject, IPage
         IUiDispatcher ui, IErrorCollector errors, Ui.IDialogService dialogs,
         SampleManager.ISampleRegistrationService registration,
         SampleManager.ISampleDataChangeNotifier sampleDataChanged,
-        Workflow.IFlowSettingsStore? flowSettings = null,
-        Workflow.IArchiveCounterStore? counter = null)
+        Workflow.IFlowSettingsStore? flowSettings = null)
     {
         _logs = logs;
         _samples = samples;
@@ -581,7 +538,6 @@ public sealed partial class ProductionMonitorViewModel : ObservableObject, IPage
         _registration = registration;
         _sampleDataChanged = sampleDataChanged;
         _flowSettings = flowSettings;
-        _counter = counter;
         // 编排器取走任务/状态变化时同步刷新队列卡与 KPI（否则注册后任务瞬间被主循环出队，面板看似"没刷新"）
         _orchestrator.StateChanged += (_, _) =>
         {
@@ -591,101 +547,6 @@ public sealed partial class ProductionMonitorViewModel : ObservableObject, IPage
         // 任务执行链回喂（结果归档/档案更新/检查样插入完成等）→ 生产日志表即时重载（IsLoading 防重入）。
         // 此前本页漏订阅该通知，日志表只在导航进入时加载一次，检查样到期插入完成后不更新
         _sampleDataChanged.SampleDataChanged += () => _ = LoadCommand.ExecuteAsync(null);
-
-        // 归档计数格（6 盒 + 废料滑槽）：条目固定就地更新（不清空集合，防容量输入框失焦）；放置/清空/改容量即时刷新
-        foreach (var number in Enumerable.Range(1, Workflow.FlowSettings.ArchiveBoxCount))
-        {
-            var target = $"{Workflow.ArchiveCounterStore.ArchiveBoxTargetPrefix}{number}";
-            ArchiveCounts.Add(new ArchiveCountItem { Target = target, Name = target, CapacityEdited = OnArchiveCapacityEdited });
-        }
-
-        ArchiveCounts.Add(new ArchiveCountItem
-        {
-            Target = Workflow.ArchiveCounterStore.WasteChuteTarget,
-            Name = "废料滑槽",
-            CapacityEdited = OnArchiveCapacityEdited,
-        });
-        if (_counter is not null)
-        {
-            _counter.Changed += () => _ui.Invoke(RefreshArchiveCounts);
-        }
-
-        RefreshArchiveCounts();
-    }
-
-    // ==================== 归档计数（各归档盒 / 废料滑槽当前盒内数） ====================
-
-    /// <summary>归档计数格（6 个归档盒 + 废料滑槽；数量随放置/清空刷新，满盒标红）。</summary>
-    public ObservableCollection<ArchiveCountItem> ArchiveCounts { get; } = new();
-
-    /// <summary>快照刷新期间屏蔽容量输入回调（程序化回填 CapacityInput 不触发写存储，防自激循环）。</summary>
-    private bool _suppressCapacityCallback;
-
-    /// <summary>按计数存储快照就地刷新各格数量/容量（Changed 事件与导航进入时调用，须 UI 线程）。</summary>
-    private void RefreshArchiveCounts()
-    {
-        var state = _counter?.Load();
-        _suppressCapacityCallback = true;
-        foreach (var item in ArchiveCounts)
-        {
-            var count = 0;
-            var capacity = 0;
-            if (state is not null)
-            {
-                state.Counts.TryGetValue(item.Target, out count);
-                state.Capacities.TryGetValue(item.Target, out capacity);
-            }
-
-            item.Count = count;
-            item.Capacity = capacity;
-            item.CapacityInput = capacity == 0
-                ? string.Empty
-                : capacity.ToString(CultureInfo.InvariantCulture);
-        }
-
-        _suppressCapacityCallback = false;
-    }
-
-    /// <summary>容量输入提交（LostFocus）：空 = 不限；非负整数写回存储；非法值提示并留待下次快照回退。</summary>
-    private void OnArchiveCapacityEdited(ArchiveCountItem item, string? text)
-    {
-        if (_counter is null || _suppressCapacityCallback)
-        {
-            return;
-        }
-
-        var trimmed = text?.Trim();
-        if (string.IsNullOrEmpty(trimmed))
-        {
-            _counter.SetCapacity(item.Target, 0);
-            return;
-        }
-
-        if (!int.TryParse(trimmed, NumberStyles.None, CultureInfo.InvariantCulture, out var capacity))
-        {
-            _dialogs.Alert("容量无效", $"{item.Name} 的容量须为非负整数（留空 = 不限），当前输入「{trimmed}」无效。");
-            return;
-        }
-
-        _counter.SetCapacity(item.Target, capacity);
-    }
-
-    /// <summary>清空某个归档盒/废料位的计数（人工取走盒内样品后点击；确认后归 0，不可恢复）。</summary>
-    [RelayCommand]
-    private void ClearArchiveCount(string? target)
-    {
-        if (_counter is null || string.IsNullOrWhiteSpace(target) || !Workflow.ArchiveCounterStore.IsValidTarget(target))
-        {
-            return;
-        }
-
-        var name = ArchiveCounts.FirstOrDefault(i => i.Target == target)?.Name ?? target;
-        if (!_dialogs.Confirm("已清空确认", $"确认{name}内的样品已全部取走？\n确认后计数归 0（不可恢复）。"))
-        {
-            return;
-        }
-
-        _counter.Clear(target);
     }
 
     /// <summary>导航进入时加载（导航路径为 fire-and-forget；测试可 await LoadCommand.ExecuteAsync 保证确定性）。</summary>
@@ -693,7 +554,6 @@ public sealed partial class ProductionMonitorViewModel : ObservableObject, IPage
     {
         RefreshQueue();
         RefreshKpis();
-        RefreshArchiveCounts();
         LoadCommand.Execute(null);
         StartKpiTimer();
     }

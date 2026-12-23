@@ -2,391 +2,77 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:views="clr-namespace:SpectroscopicAnalysis.Host.Views">
-    <!-- 主控台：GNR 光谱仪(占位) / 激光打标面板 / 货架A(5×5)+货架B(8×4) / 机器人三维监控 / 全流程运行日志+报警面板 -->
+    <!-- 主控台：机器人三维监控（原顶部四列模块与生产监控归档计数并入：左栏 货架A/B，中间 3D 视口，右栏 GNR光谱仪/激光打标/归档计数）
+         / 全流程运行日志+报警面板 -->
+    <UserControl.Resources>
+        <!-- 货架图例项/色块（货架A、B 共用；横向排列在网格下方） -->
+        <Style x:Key="RackLegendItem" TargetType="StackPanel">
+            <Setter Property="Orientation" Value="Horizontal" />
+            <Setter Property="Margin" Value="0,0,12,4" />
+        </Style>
+        <Style x:Key="RackLegendSwatch" TargetType="Border">
+            <Setter Property="Width" Value="14" />
+            <Setter Property="Height" Value="14" />
+            <Setter Property="CornerRadius" Value="3" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,0,6,0" />
+        </Style>
+        <!-- 归档计数方块模板（6 个归档盒三行两列 + 废料滑槽整行共用）：数量/容量满盒标红；容量输入 LostFocus 提交；「已清空」经 UserControl 取命令 -->
+        <DataTemplate x:Key="ArchiveCountTileTemplate">
+            <Border Padding="10,8" CornerRadius="6" Margin="0,0,6,6"
+                    Background="{DynamicResource Brush.Bg.Card}" BorderBrush="{DynamicResource Brush.Border.Default}" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock Text="{Binding Name}" Style="{StaticResource Text.Caption}" HorizontalAlignment="Center" />
+                    <!-- 数量/容量：满盒（含超放）标红 -->
+                    <TextBlock Text="{Binding CountText}" HorizontalAlignment="Center" Margin="0,2">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Display}">
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsFull}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource Brush.Status.Failed}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <!-- 容量进度（未设容量隐藏；超放时 ProgressBar 自动钳到满格） -->
+                    <ProgressBar Height="4" Minimum="0" Margin="0,2,0,6"
+                                 Maximum="{Binding Capacity}" Value="{Binding Count}"
+                                 Foreground="{DynamicResource Brush.Primary}" Background="{DynamicResource Brush.Bg.Disabled}" BorderThickness="0">
+                        <ProgressBar.Style>
+                            <Style TargetType="ProgressBar">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasCapacity}" Value="False">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ProgressBar.Style>
+                    </ProgressBar>
+                    <!-- 容量输入（LostFocus 提交；空 = 不限） + 已清空（人工取走样品后计数归 0，有确认弹窗） -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0" Text="{Binding CapacityInput, UpdateSourceTrigger=LostFocus}" VerticalAlignment="Center"
+                                 ToolTip="容量（留空 = 不限）" />
+                        <Button Grid.Column="1" Content="已清空" Margin="4,0,0,0" Padding="8,3"
+                                Style="{StaticResource SecondaryBtn}"
+                                Command="{Binding DataContext.ClearArchiveCountCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                CommandParameter="{Binding Target}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
     <ScrollViewer x:Name="PageRoot" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="16">
 
-            <!-- 顶行四列：GNR 光谱仪(占位) | 激光打标面板 | SCT货架(5×5) | 分析样货架(8×4) -->
-            <Grid Margin="{DynamicResource Spacing.CardGap}">
-                <Grid.ColumnDefinitions>
-                    <!-- 光谱仪列微收、货架列微放（保证 5 列架位号完整展示） -->
-                    <ColumnDefinition Width="1.1*" MinWidth="240" />
-                    <ColumnDefinition Width="1*" MinWidth="240" />
-                    <ColumnDefinition Width="0.95*" MinWidth="280" />
-                    <ColumnDefinition Width="0.95*" MinWidth="280" />
-                </Grid.ColumnDefinitions>
-
-                <!-- 列0：GNR 光谱仪（静态占位，真实协议 100 接入后联动） -->
-                    <Border Grid.Column="0" Style="{StaticResource Card}" Margin="0,0,6,0">
-                        <StackPanel>
-                            <DockPanel Margin="0,0,0,8" LastChildFill="False">
-                                <Border DockPanel.Dock="Right" Style="{StaticResource Badge.Base}" Background="{DynamicResource Brush.Badge.Running.Bg}">
-                                    <TextBlock Text="● 在线" Style="{StaticResource Text.Caption}" Foreground="{DynamicResource Brush.Status.Running}" />
-                                </Border>
-                                <TextBlock Text="GNR 光谱仪" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
-                            </DockPanel>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <TextBlock Grid.Row="0" Grid.Column="0" Text="工作状态" Style="{StaticResource Text.Caption}" Margin="0,0,16,4" />
-                                <TextBlock Grid.Row="0" Grid.Column="1" Text="—" Style="{StaticResource Text.Base}" Margin="0,0,0,4" />
-                                <TextBlock Grid.Row="1" Grid.Column="0" Text="当前样品" Style="{StaticResource Text.Caption}" Margin="0,0,16,4" />
-                                <TextBlock Grid.Row="1" Grid.Column="1" Text="—" Style="{StaticResource Text.Base}" Margin="0,0,0,4" />
-                                <TextBlock Grid.Row="2" Grid.Column="0" Text="最近激发" Style="{StaticResource Text.Caption}" Margin="0,0,16,0" />
-                                <TextBlock Grid.Row="2" Grid.Column="1" Text="—" Style="{StaticResource Text.Base}" />
-                            </Grid>
-                            <TextBlock Text="等待 GNR 协议（100 STATUS）接入后联动" Style="{StaticResource Text.Caption}" Margin="0,8,0,0" />
-                        </StackPanel>
-                    </Border>
-
-                <!-- 列1：激光打标面板（完整功能：方式切换联动 EzCad2、内容编辑即写回、重新加载；原独立页面能力并入） -->
-                    <Border Grid.Column="1" Style="{StaticResource Card}" Margin="6,0,6,0">
-                        <StackPanel DataContext="{Binding Laser}">
-                            <DockPanel Margin="0,0,0,8" LastChildFill="False">
-                                <Border DockPanel.Dock="Right">
-                                    <Border.Style>
-                                        <Style TargetType="Border" BasedOn="{StaticResource Badge.Base}">
-                                            <Setter Property="Background" Value="{DynamicResource Brush.Badge.Failed.Bg}" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsOnline}" Value="True">
-                                                    <Setter Property="Background" Value="{DynamicResource Brush.Badge.Running.Bg}" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Border.Style>
-                                    <!-- 文案/前景随在线状态切换（默认离线红，在线绿；文案须由样式 Setter 提供——本地值优先级高于触发器会盖掉切换） -->
-                                    <TextBlock>
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Caption}">
-                                                <Setter Property="Foreground" Value="{DynamicResource Brush.Status.Failed}" />
-                                                <Setter Property="Text" Value="● 离线" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsOnline}" Value="True">
-                                                        <Setter Property="Foreground" Value="{DynamicResource Brush.Status.Running}" />
-                                                        <Setter Property="Text" Value="● 在线" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
-                                </Border>
-                                <TextBlock Text="激光打标" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
-                            </DockPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                <TextBlock Text="打标方式" Style="{StaticResource Text.Caption}" Width="72" VerticalAlignment="Center" />
-                                <ComboBox ItemsSource="{Binding MarkingModes}" SelectedItem="{Binding MarkingMode}" />
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                <TextBlock Text="打标文本" Style="{StaticResource Text.Caption}" Width="72" VerticalAlignment="Center" />
-                                <TextBox Width="200" Height="32" VerticalAlignment="Center"
-                                         Text="{Binding MarkingContent, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" />
-                                <Button Content="重新加载" Style="{StaticResource ModeBtn}"
-                                        Command="{Binding ReloadContentCommand}" VerticalAlignment="Center" Margin="12,0,0,0" />
-                            </StackPanel>
-                            <TextBlock Text="{Binding SaveStatus}">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Caption}">
-                                        <!-- 成功统一绿色、失败红色（界面设计规范 3.3 状态色） -->
-                                        <Style.Triggers>
-                                            <Trigger Property="Text" Value="已保存">
-                                                <Setter Property="Foreground" Value="{DynamicResource Brush.Status.Running}" />
-                                            </Trigger>
-                                            <Trigger Property="Text" Value="保存失败">
-                                                <Setter Property="Foreground" Value="{DynamicResource Brush.Status.Failed}" />
-                                            </Trigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                        </StackPanel>
-                    </Border>
-
-                <!-- 列2：SCT货架（5 行×5 列，占用=蓝底显示架位号，空闲=描边；示意外架位单独计数） -->
-                <Border Grid.Column="2" Style="{StaticResource Card}" Margin="6,0,0,0">
-                    <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" Margin="0,0,12,0">
-                        <DockPanel Margin="0,0,0,8" LastChildFill="False">
-                            <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Caption}" VerticalAlignment="Center"
-                                       Text="{Binding RackOutOfRangeCount, StringFormat='范围外 {0} 位'}" ToolTip="示意范围外架位占用数" />
-                            <TextBlock Text="货架A（5×5）" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
-                        </DockPanel>
-
-                        <ItemsControl ItemsSource="{Binding RackRows}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                        <TextBlock Text="{Binding RowLabel}" Style="{StaticResource Text.Caption}" Width="20"
-                                                   VerticalAlignment="Center" HorizontalAlignment="Center" />
-                                        <ItemsControl ItemsSource="{Binding Slots}">
-                                            <ItemsControl.ItemsPanel>
-                                                <ItemsPanelTemplate>
-                                                    <UniformGrid Columns="5" />
-                                                </ItemsPanelTemplate>
-                                            </ItemsControl.ItemsPanel>
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Border Margin="0,0,4,0" Padding="6,4" CornerRadius="4" BorderThickness="1" MinWidth="44"
-                                                            ToolTip="{Binding ToolTipText}">
-                                                            <Border.InputBindings>
-                                                                <!-- 点击有样品的库位：三维监控机器人夹爪前往抓取（空位由命令侧忽略） -->
-                                                                <MouseBinding MouseAction="LeftClick"
-                                                                             Command="{Binding DataContext.GraspSlotCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                             CommandParameter="{Binding}" />
-                                                            </Border.InputBindings>
-                                                        <Border.Style>
-                                                            <Style TargetType="Border">
-                                                                <Setter Property="Background" Value="{DynamicResource Brush.Badge.Idle.Bg}" />
-                                                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border.Default}" />
-                                                                <Style.Triggers>
-                                                                    <!-- 有样品的库位可点击（手形光标）；空位不可点击 -->
-                                                                    <DataTrigger Binding="{Binding IsOccupied}" Value="True">
-                                                                        <Setter Property="Cursor" Value="Hand" />
-                                                                    </DataTrigger>
-                                                                    <!-- 库位状态着色：蓝=可用 / 黄=需测高 / 红=过薄禁用 / 橙=人工禁用 / 灰=空位 -->
-                                                                    <DataTrigger Binding="{Binding SlotState}" Value="Normal">
-                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.Info.Bg}" />
-                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.Info.Bg}" />
-                                                                    </DataTrigger>
-                                                                    <DataTrigger Binding="{Binding SlotState}" Value="NeedMeasure">
-                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.Warning.Bg}" />
-                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.Warning.Bg}" />
-                                                                    </DataTrigger>
-                                                                    <DataTrigger Binding="{Binding SlotState}" Value="Disabled">
-                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.Failed.Bg}" />
-                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.Failed.Bg}" />
-                                                                    </DataTrigger>
-                                                                    <DataTrigger Binding="{Binding SlotState}" Value="ManualDisabled">
-                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.ManualDisabled.Bg}" />
-                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.ManualDisabled.Bg}" />
-                                                                    </DataTrigger>
-                                                                </Style.Triggers>
-                                                            </Style>
-                                                        </Border.Style>
-                                                        <TextBlock HorizontalAlignment="Center">
-                                                            <TextBlock.Style>
-                                                                <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Caption}">
-                                                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}" />
-                                                                    <Style.Triggers>
-                                                                        <DataTrigger Binding="{Binding SlotState}" Value="Normal">
-                                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.RackSlot.Info.Fg}" />
-                                                                        </DataTrigger>
-                                                                        <DataTrigger Binding="{Binding SlotState}" Value="NeedMeasure">
-                                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Badge.Warning.Fg}" />
-                                                                        </DataTrigger>
-                                                                        <DataTrigger Binding="{Binding SlotState}" Value="Disabled">
-                                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.RackSlot.Failed.Fg}" />
-                                                                        </DataTrigger>
-                                                                        <DataTrigger Binding="{Binding SlotState}" Value="ManualDisabled">
-                                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Badge.ManualDisabled.Fg}" />
-                                                                        </DataTrigger>
-                                                                    </Style.Triggers>
-                                                                </Style>
-                                                            </TextBlock.Style>
-                                                            <Run Text="{Binding PositionCode, Mode=OneWay}" />
-                                                        </TextBlock>
-                                                    </Border>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </StackPanel>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                        <TextBlock Style="{StaticResource Text.Caption}" Margin="0,4,0,0"
-                                   Text="{Binding RackOccupiedCount, StringFormat='占用 {0} / {1} 位'}" />
-                    </StackPanel>
-
-                    <!-- 图例：模块右侧纵向排列（色块 + 语义） -->
-                    <StackPanel Grid.Column="1" Orientation="Vertical" VerticalAlignment="Center">
-                        <StackPanel.Resources>
-                            <Style x:Key="LegendItem" TargetType="StackPanel">
-                                <Setter Property="Orientation" Value="Horizontal" />
-                                <Setter Property="Margin" Value="0,3,0,3" />
-                            </Style>
-                            <Style x:Key="LegendSwatch" TargetType="Border">
-                                <Setter Property="Width" Value="14" />
-                                <Setter Property="Height" Value="14" />
-                                <Setter Property="CornerRadius" Value="3" />
-                                <Setter Property="VerticalAlignment" Value="Center" />
-                                <Setter Property="Margin" Value="0,0,6,0" />
-                            </Style>
-                        </StackPanel.Resources>
-                        <StackPanel Style="{StaticResource LegendItem}">
-                            <Border Style="{StaticResource LegendSwatch}" Background="{DynamicResource Brush.RackSlot.Info.Bg}" />
-                            <TextBlock Text="可用" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
-                        </StackPanel>
-                        <StackPanel Style="{StaticResource LegendItem}">
-                            <Border Style="{StaticResource LegendSwatch}" Background="{DynamicResource Brush.RackSlot.Warning.Bg}" />
-                            <TextBlock Text="需测高" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
-                        </StackPanel>
-                        <StackPanel Style="{StaticResource LegendItem}">
-                            <Border Style="{StaticResource LegendSwatch}" Background="{DynamicResource Brush.RackSlot.Failed.Bg}" />
-                            <TextBlock Text="过薄" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
-                        </StackPanel>
-                        <StackPanel Style="{StaticResource LegendItem}">
-                            <Border Style="{StaticResource LegendSwatch}" Background="{DynamicResource Brush.RackSlot.ManualDisabled.Bg}" />
-                            <TextBlock Text="人工禁用" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
-                        </StackPanel>
-                        <StackPanel Style="{StaticResource LegendItem}">
-                            <Border Style="{StaticResource LegendSwatch}" Background="{DynamicResource Brush.Badge.Idle.Bg}" />
-                            <TextBlock Text="空位" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </StackPanel>
-                    </Grid>
-                </Border>
-
-                <!-- 列3：货架B（SCT 样品货架，与货架A 同语义；编号 B01–B32，可用=蓝 / 需测高=黄 / 过薄=红 / 人工禁用=橙 / 灰=空位） -->
-                <Border Grid.Column="3" Style="{StaticResource Card}" Margin="6,0,0,0">
-                    <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" Margin="0,0,12,0">
-                        <DockPanel Margin="0,0,0,8" LastChildFill="False">
-                            <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Caption}" VerticalAlignment="Center"
-                                       Text="{Binding RackBOutOfRangeCount, StringFormat='范围外 {0} 位'}" ToolTip="示意范围外架位占用数" />
-                            <TextBlock Text="货架B（8×4）" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
-                        </DockPanel>
-
-                        <ItemsControl ItemsSource="{Binding RackBRows}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                        <TextBlock Text="{Binding RowLabel}" Style="{StaticResource Text.Caption}" Width="20"
-                                                   VerticalAlignment="Center" HorizontalAlignment="Center" />
-                                        <ItemsControl ItemsSource="{Binding Slots}">
-                                            <ItemsControl.ItemsPanel>
-                                                <ItemsPanelTemplate>
-                                                    <UniformGrid Columns="4" />
-                                                </ItemsPanelTemplate>
-                                            </ItemsControl.ItemsPanel>
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Border Margin="0,0,4,0" Padding="6,4" CornerRadius="4" BorderThickness="1" MinWidth="44"
-                                                            ToolTip="{Binding ToolTipText}">
-                                                            <Border.InputBindings>
-                                                                <!-- 点击有样品的库位：三维监控机器人夹爪前往抓取（空位由命令侧忽略） -->
-                                                                <MouseBinding MouseAction="LeftClick"
-                                                                             Command="{Binding DataContext.GraspSlotCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                             CommandParameter="{Binding}" />
-                                                            </Border.InputBindings>
-                                                        <Border.Style>
-                                                            <Style TargetType="Border">
-                                                                <Setter Property="Background" Value="{DynamicResource Brush.Badge.Idle.Bg}" />
-                                                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border.Default}" />
-                                                                <Style.Triggers>
-                                                                    <!-- 有样品的库位可点击（手形光标）；空位不可点击 -->
-                                                                    <DataTrigger Binding="{Binding IsOccupied}" Value="True">
-                                                                        <Setter Property="Cursor" Value="Hand" />
-                                                                    </DataTrigger>
-                                                                    <!-- 库位状态着色：蓝=可用 / 黄=需测高 / 红=过薄禁用 / 橙=人工禁用 / 灰=空位（与货架A 同语义） -->
-                                                                    <DataTrigger Binding="{Binding SlotState}" Value="Normal">
-                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.Info.Bg}" />
-                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.Info.Bg}" />
-                                                                    </DataTrigger>
-                                                                    <DataTrigger Binding="{Binding SlotState}" Value="NeedMeasure">
-                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.Warning.Bg}" />
-                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.Warning.Bg}" />
-                                                                    </DataTrigger>
-                                                                    <DataTrigger Binding="{Binding SlotState}" Value="Disabled">
-                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.Failed.Bg}" />
-                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.Failed.Bg}" />
-                                                                    </DataTrigger>
-                                                                    <DataTrigger Binding="{Binding SlotState}" Value="ManualDisabled">
-                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.ManualDisabled.Bg}" />
-                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.ManualDisabled.Bg}" />
-                                                                    </DataTrigger>
-                                                                </Style.Triggers>
-                                                            </Style>
-                                                        </Border.Style>
-                                                        <TextBlock HorizontalAlignment="Center">
-                                                            <TextBlock.Style>
-                                                                <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Caption}">
-                                                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}" />
-                                                                        <Style.Triggers>
-                                                                            <DataTrigger Binding="{Binding SlotState}" Value="Normal">
-                                                                                <Setter Property="Foreground" Value="{DynamicResource Brush.RackSlot.Info.Fg}" />
-                                                                            </DataTrigger>
-                                                                            <DataTrigger Binding="{Binding SlotState}" Value="NeedMeasure">
-                                                                                <Setter Property="Foreground" Value="{DynamicResource Brush.Badge.Warning.Fg}" />
-                                                                            </DataTrigger>
-                                                                            <DataTrigger Binding="{Binding SlotState}" Value="Disabled">
-                                                                                <Setter Property="Foreground" Value="{DynamicResource Brush.RackSlot.Failed.Fg}" />
-                                                                            </DataTrigger>
-                                                                            <DataTrigger Binding="{Binding SlotState}" Value="ManualDisabled">
-                                                                                <Setter Property="Foreground" Value="{DynamicResource Brush.Badge.ManualDisabled.Fg}" />
-                                                                            </DataTrigger>
-                                                                        </Style.Triggers>
-                                                                </Style>
-                                                            </TextBlock.Style>
-                                                            <Run Text="{Binding PositionCode, Mode=OneWay}" />
-                                                        </TextBlock>
-                                                    </Border>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </StackPanel>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                        <TextBlock Style="{StaticResource Text.Caption}" Margin="0,4,0,0"
-                                   Text="{Binding RackBOccupiedCount, StringFormat='占用 {0} / {1} 位'}" />
-                    </StackPanel>
-
-                    <!-- 图例：模块右侧纵向排列（色块 + 语义） -->
-                    <StackPanel Grid.Column="1" Orientation="Vertical" VerticalAlignment="Center">
-                        <StackPanel.Resources>
-                            <Style x:Key="ProdLegendItem" TargetType="StackPanel">
-                                <Setter Property="Orientation" Value="Horizontal" />
-                                <Setter Property="Margin" Value="0,3,0,3" />
-                            </Style>
-                            <Style x:Key="ProdLegendSwatch" TargetType="Border">
-                                <Setter Property="Width" Value="14" />
-                                <Setter Property="Height" Value="14" />
-                                <Setter Property="CornerRadius" Value="3" />
-                                <Setter Property="VerticalAlignment" Value="Center" />
-                                <Setter Property="Margin" Value="0,0,6,0" />
-                            </Style>
-                        </StackPanel.Resources>
-                        <StackPanel Style="{StaticResource ProdLegendItem}">
-                            <Border Style="{StaticResource ProdLegendSwatch}" Background="{DynamicResource Brush.RackSlot.Info.Bg}" />
-                            <TextBlock Text="可用" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
-                        </StackPanel>
-                        <StackPanel Style="{StaticResource ProdLegendItem}">
-                            <Border Style="{StaticResource ProdLegendSwatch}" Background="{DynamicResource Brush.RackSlot.Warning.Bg}" />
-                            <TextBlock Text="需测高" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
-                        </StackPanel>
-                        <StackPanel Style="{StaticResource ProdLegendItem}">
-                            <Border Style="{StaticResource ProdLegendSwatch}" Background="{DynamicResource Brush.RackSlot.Failed.Bg}" />
-                            <TextBlock Text="过薄" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
-                        </StackPanel>
-                        <StackPanel Style="{StaticResource ProdLegendItem}">
-                            <Border Style="{StaticResource ProdLegendSwatch}" Background="{DynamicResource Brush.RackSlot.ManualDisabled.Bg}" />
-                            <TextBlock Text="人工禁用" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
-                        </StackPanel>
-                        <StackPanel Style="{StaticResource ProdLegendItem}">
-                            <Border Style="{StaticResource ProdLegendSwatch}" Background="{DynamicResource Brush.Badge.Idle.Bg}" />
-                            <TextBlock Text="空位" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </StackPanel>
-                    </Grid>
-                </Border>
-            </Grid>
-
-            <!-- 机器人三维监控：整行模块（四列行下方；日志与报警在其下方一行两列）。
-                 模块高度 = 页面可视区（PageRoot）的 75%（code-behind 挂 SizeChanged 赋值，随窗口尺寸与 UI 缩放档位联动），视口填满卡片剩余高度 -->
+            <!-- 机器人三维监控（页面首模块）：原顶行四列模块（GNR光谱仪/激光打标/货架A/货架B）与生产监控「归档计数」卡并入本卡两侧分栏——
+                 左栏 货架A+货架B，中间 3D 视口，右栏 GNR光谱仪+激光打标+归档计数（三行两列 + 废料滑槽整行）。
+                 模块高度 = 页面可视区（PageRoot）的 100%（code-behind 挂 SizeChanged 赋值，占满原模块行）；日志与报警在其下方（随页面滚动） -->
             <Border x:Name="RobotCard" Style="{StaticResource Card}" Margin="{DynamicResource Spacing.CardGap}">
                 <Grid>
                     <Grid.RowDefinitions>
@@ -516,9 +202,387 @@
                                 Command="{Binding Robot.StopMotionCommand}"
                                 Style="{StaticResource SecondaryBtn}" />
                     </WrapPanel>
-                    <!-- 3D 视口填满卡片剩余高度（卡片高度已在上方按可视区 75% 绑定，视口不再写固定值；
-                         极矮窗口下保底 240，避免按钮换行挤压把视口挤没） -->
-                    <views:Robot3DViewport Grid.Row="2" DataContext="{Binding Robot}" MinHeight="240" />
+                    <!-- 主体三栏：左栏 货架A+货架B（可滚）｜3D 视口（填满剩余高度与宽度）｜右栏 GNR光谱仪+激光打标+归档计数（可滚）。
+                         两栏 MinWidth 预留竖向滚动条宽度（货架 5 列架位号完整展示；归档计数两列方块下限）；MaxWidth 防宽屏占比失控 -->
+                    <Grid Grid.Row="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1*" MinWidth="306" MaxWidth="360" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="3*" MinWidth="0" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="1*" MinWidth="360" MaxWidth="400" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- 左栏：货架A（5×5）+ 货架B（8×4），超高滚动 -->
+                        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel>
+                                <!-- 货架A（5 行×5 列，占用=蓝底显示架位号，空闲=描边；示意外架位单独计数） -->
+                                <Border Style="{StaticResource SubCard}">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,8" LastChildFill="False">
+                                            <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Caption}" VerticalAlignment="Center"
+                                                       Text="{Binding RackOutOfRangeCount, StringFormat='范围外 {0} 位'}" ToolTip="示意范围外架位占用数" />
+                                            <TextBlock Text="货架A（5×5）" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <ItemsControl ItemsSource="{Binding RackRows}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                                        <TextBlock Text="{Binding RowLabel}" Style="{StaticResource Text.Caption}" Width="20"
+                                                                   VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                                        <ItemsControl ItemsSource="{Binding Slots}">
+                                                            <ItemsControl.ItemsPanel>
+                                                                <ItemsPanelTemplate>
+                                                                    <UniformGrid Columns="5" />
+                                                                </ItemsPanelTemplate>
+                                                            </ItemsControl.ItemsPanel>
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate>
+                                                                    <Border Margin="0,0,4,0" Padding="6,4" CornerRadius="4" BorderThickness="1" MinWidth="44"
+                                                                            ToolTip="{Binding ToolTipText}">
+                                                                        <Border.InputBindings>
+                                                                            <!-- 点击有样品的库位：三维监控机器人夹爪前往抓取（空位由命令侧忽略） -->
+                                                                            <MouseBinding MouseAction="LeftClick"
+                                                                                         Command="{Binding DataContext.GraspSlotCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                                         CommandParameter="{Binding}" />
+                                                                        </Border.InputBindings>
+                                                                        <Border.Style>
+                                                                            <Style TargetType="Border">
+                                                                                <Setter Property="Background" Value="{DynamicResource Brush.Badge.Idle.Bg}" />
+                                                                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border.Default}" />
+                                                                                <Style.Triggers>
+                                                                                    <!-- 有样品的库位可点击（手形光标）；空位不可点击 -->
+                                                                                    <DataTrigger Binding="{Binding IsOccupied}" Value="True">
+                                                                                        <Setter Property="Cursor" Value="Hand" />
+                                                                                    </DataTrigger>
+                                                                                    <!-- 库位状态着色：蓝=可用 / 黄=需测高 / 红=过薄禁用 / 橙=人工禁用 / 灰=空位 -->
+                                                                                    <DataTrigger Binding="{Binding SlotState}" Value="Normal">
+                                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.Info.Bg}" />
+                                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.Info.Bg}" />
+                                                                                    </DataTrigger>
+                                                                                    <DataTrigger Binding="{Binding SlotState}" Value="NeedMeasure">
+                                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.Warning.Bg}" />
+                                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.Warning.Bg}" />
+                                                                                    </DataTrigger>
+                                                                                    <DataTrigger Binding="{Binding SlotState}" Value="Disabled">
+                                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.Failed.Bg}" />
+                                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.Failed.Bg}" />
+                                                                                    </DataTrigger>
+                                                                                    <DataTrigger Binding="{Binding SlotState}" Value="ManualDisabled">
+                                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.ManualDisabled.Bg}" />
+                                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.ManualDisabled.Bg}" />
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </Border.Style>
+                                                                        <TextBlock HorizontalAlignment="Center">
+                                                                            <TextBlock.Style>
+                                                                                <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Caption}">
+                                                                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}" />
+                                                                                    <Style.Triggers>
+                                                                                        <DataTrigger Binding="{Binding SlotState}" Value="Normal">
+                                                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.RackSlot.Info.Fg}" />
+                                                                                        </DataTrigger>
+                                                                                        <DataTrigger Binding="{Binding SlotState}" Value="NeedMeasure">
+                                                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Badge.Warning.Fg}" />
+                                                                                        </DataTrigger>
+                                                                                        <DataTrigger Binding="{Binding SlotState}" Value="Disabled">
+                                                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.RackSlot.Failed.Fg}" />
+                                                                                        </DataTrigger>
+                                                                                        <DataTrigger Binding="{Binding SlotState}" Value="ManualDisabled">
+                                                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Badge.ManualDisabled.Fg}" />
+                                                                                        </DataTrigger>
+                                                                                    </Style.Triggers>
+                                                                                </Style>
+                                                                            </TextBlock.Style>
+                                                                            <Run Text="{Binding PositionCode, Mode=OneWay}" />
+                                                                        </TextBlock>
+                                                                    </Border>
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Style="{StaticResource Text.Caption}" Margin="0,4,0,8"
+                                                   Text="{Binding RackOccupiedCount, StringFormat='占用 {0} / {1} 位'}" />
+                                        <!-- 图例：网格下方横向排列（窄栏放不下右侧图例，超宽自动换行） -->
+                                        <WrapPanel>
+                                            <StackPanel Style="{StaticResource RackLegendItem}">
+                                                <Border Style="{StaticResource RackLegendSwatch}" Background="{DynamicResource Brush.RackSlot.Info.Bg}" />
+                                                <TextBlock Text="可用" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <StackPanel Style="{StaticResource RackLegendItem}">
+                                                <Border Style="{StaticResource RackLegendSwatch}" Background="{DynamicResource Brush.RackSlot.Warning.Bg}" />
+                                                <TextBlock Text="需测高" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <StackPanel Style="{StaticResource RackLegendItem}">
+                                                <Border Style="{StaticResource RackLegendSwatch}" Background="{DynamicResource Brush.RackSlot.Failed.Bg}" />
+                                                <TextBlock Text="过薄" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <StackPanel Style="{StaticResource RackLegendItem}">
+                                                <Border Style="{StaticResource RackLegendSwatch}" Background="{DynamicResource Brush.RackSlot.ManualDisabled.Bg}" />
+                                                <TextBlock Text="人工禁用" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <StackPanel Style="{StaticResource RackLegendItem}">
+                                                <Border Style="{StaticResource RackLegendSwatch}" Background="{DynamicResource Brush.Badge.Idle.Bg}" />
+                                                <TextBlock Text="空位" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 货架B（SCT 样品货架，与货架A 同语义；编号 B01–B32，可用=蓝 / 需测高=黄 / 过薄=红 / 人工禁用=橙 / 灰=空位） -->
+                                <Border Style="{StaticResource SubCard}" Margin="0,12,0,0">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,8" LastChildFill="False">
+                                            <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Caption}" VerticalAlignment="Center"
+                                                       Text="{Binding RackBOutOfRangeCount, StringFormat='范围外 {0} 位'}" ToolTip="示意范围外架位占用数" />
+                                            <TextBlock Text="货架B（8×4）" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <ItemsControl ItemsSource="{Binding RackBRows}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                                        <TextBlock Text="{Binding RowLabel}" Style="{StaticResource Text.Caption}" Width="20"
+                                                                   VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                                        <ItemsControl ItemsSource="{Binding Slots}">
+                                                            <ItemsControl.ItemsPanel>
+                                                                <ItemsPanelTemplate>
+                                                                    <UniformGrid Columns="4" />
+                                                                </ItemsPanelTemplate>
+                                                            </ItemsControl.ItemsPanel>
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate>
+                                                                    <Border Margin="0,0,4,0" Padding="6,4" CornerRadius="4" BorderThickness="1" MinWidth="44"
+                                                                            ToolTip="{Binding ToolTipText}">
+                                                                        <Border.InputBindings>
+                                                                            <!-- 点击有样品的库位：三维监控机器人夹爪前往抓取（空位由命令侧忽略） -->
+                                                                            <MouseBinding MouseAction="LeftClick"
+                                                                                         Command="{Binding DataContext.GraspSlotCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                                         CommandParameter="{Binding}" />
+                                                                        </Border.InputBindings>
+                                                                        <Border.Style>
+                                                                            <Style TargetType="Border">
+                                                                                <Setter Property="Background" Value="{DynamicResource Brush.Badge.Idle.Bg}" />
+                                                                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border.Default}" />
+                                                                                <Style.Triggers>
+                                                                                    <!-- 有样品的库位可点击（手形光标）；空位不可点击 -->
+                                                                                    <DataTrigger Binding="{Binding IsOccupied}" Value="True">
+                                                                                        <Setter Property="Cursor" Value="Hand" />
+                                                                                    </DataTrigger>
+                                                                                    <!-- 库位状态着色：蓝=可用 / 黄=需测高 / 红=过薄禁用 / 橙=人工禁用 / 灰=空位（与货架A 同语义） -->
+                                                                                    <DataTrigger Binding="{Binding SlotState}" Value="Normal">
+                                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.Info.Bg}" />
+                                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.Info.Bg}" />
+                                                                                    </DataTrigger>
+                                                                                    <DataTrigger Binding="{Binding SlotState}" Value="NeedMeasure">
+                                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.Warning.Bg}" />
+                                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.Warning.Bg}" />
+                                                                                    </DataTrigger>
+                                                                                    <DataTrigger Binding="{Binding SlotState}" Value="Disabled">
+                                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.Failed.Bg}" />
+                                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.Failed.Bg}" />
+                                                                                    </DataTrigger>
+                                                                                    <DataTrigger Binding="{Binding SlotState}" Value="ManualDisabled">
+                                                                                        <Setter Property="Background" Value="{DynamicResource Brush.RackSlot.ManualDisabled.Bg}" />
+                                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.RackSlot.ManualDisabled.Bg}" />
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </Border.Style>
+                                                                        <TextBlock HorizontalAlignment="Center">
+                                                                            <TextBlock.Style>
+                                                                                <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Caption}">
+                                                                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}" />
+                                                                                    <Style.Triggers>
+                                                                                        <DataTrigger Binding="{Binding SlotState}" Value="Normal">
+                                                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.RackSlot.Info.Fg}" />
+                                                                                        </DataTrigger>
+                                                                                        <DataTrigger Binding="{Binding SlotState}" Value="NeedMeasure">
+                                                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Badge.Warning.Fg}" />
+                                                                                        </DataTrigger>
+                                                                                        <DataTrigger Binding="{Binding SlotState}" Value="Disabled">
+                                                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.RackSlot.Failed.Fg}" />
+                                                                                        </DataTrigger>
+                                                                                        <DataTrigger Binding="{Binding SlotState}" Value="ManualDisabled">
+                                                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Badge.ManualDisabled.Fg}" />
+                                                                                        </DataTrigger>
+                                                                                    </Style.Triggers>
+                                                                                </Style>
+                                                                            </TextBlock.Style>
+                                                                            <Run Text="{Binding PositionCode, Mode=OneWay}" />
+                                                                        </TextBlock>
+                                                                    </Border>
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Style="{StaticResource Text.Caption}" Margin="0,4,0,8"
+                                                   Text="{Binding RackBOccupiedCount, StringFormat='占用 {0} / {1} 位'}" />
+                                        <!-- 图例：网格下方横向排列（与货架A 共用样式） -->
+                                        <WrapPanel>
+                                            <StackPanel Style="{StaticResource RackLegendItem}">
+                                                <Border Style="{StaticResource RackLegendSwatch}" Background="{DynamicResource Brush.RackSlot.Info.Bg}" />
+                                                <TextBlock Text="可用" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <StackPanel Style="{StaticResource RackLegendItem}">
+                                                <Border Style="{StaticResource RackLegendSwatch}" Background="{DynamicResource Brush.RackSlot.Warning.Bg}" />
+                                                <TextBlock Text="需测高" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <StackPanel Style="{StaticResource RackLegendItem}">
+                                                <Border Style="{StaticResource RackLegendSwatch}" Background="{DynamicResource Brush.RackSlot.Failed.Bg}" />
+                                                <TextBlock Text="过薄" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <StackPanel Style="{StaticResource RackLegendItem}">
+                                                <Border Style="{StaticResource RackLegendSwatch}" Background="{DynamicResource Brush.RackSlot.ManualDisabled.Bg}" />
+                                                <TextBlock Text="人工禁用" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <StackPanel Style="{StaticResource RackLegendItem}">
+                                                <Border Style="{StaticResource RackLegendSwatch}" Background="{DynamicResource Brush.Badge.Idle.Bg}" />
+                                                <TextBlock Text="空位" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- 中间：3D 视口填满剩余高度与宽度（卡片高度已在上方按可视区 100% 绑定，视口不写固定值；
+                             极矮窗口下保底 240，避免按钮换行挤压把视口挤没） -->
+                        <views:Robot3DViewport Grid.Column="2" DataContext="{Binding Robot}" MinHeight="240" />
+
+                        <!-- 右栏：GNR 光谱仪 + 激光打标 + 归档计数，超高滚动 -->
+                        <ScrollViewer Grid.Column="4" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel>
+                                <!-- GNR 光谱仪（静态占位，真实协议 100 接入后联动） -->
+                                <Border Style="{StaticResource SubCard}">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,8" LastChildFill="False">
+                                            <Border DockPanel.Dock="Right" Style="{StaticResource Badge.Base}" Background="{DynamicResource Brush.Badge.Running.Bg}">
+                                                <TextBlock Text="● 在线" Style="{StaticResource Text.Caption}" Foreground="{DynamicResource Brush.Status.Running}" />
+                                            </Border>
+                                            <TextBlock Text="GNR 光谱仪" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <TextBlock Grid.Row="0" Grid.Column="0" Text="工作状态" Style="{StaticResource Text.Caption}" Margin="0,0,16,4" />
+                                            <TextBlock Grid.Row="0" Grid.Column="1" Text="—" Style="{StaticResource Text.Base}" Margin="0,0,0,4" />
+                                            <TextBlock Grid.Row="1" Grid.Column="0" Text="当前样品" Style="{StaticResource Text.Caption}" Margin="0,0,16,4" />
+                                            <TextBlock Grid.Row="1" Grid.Column="1" Text="—" Style="{StaticResource Text.Base}" Margin="0,0,0,4" />
+                                            <TextBlock Grid.Row="2" Grid.Column="0" Text="最近激发" Style="{StaticResource Text.Caption}" Margin="0,0,16,0" />
+                                            <TextBlock Grid.Row="2" Grid.Column="1" Text="—" Style="{StaticResource Text.Base}" />
+                                        </Grid>
+                                        <TextBlock Text="等待 GNR 协议（100 STATUS）接入后联动" Style="{StaticResource Text.Caption}" Margin="0,8,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 激光打标面板（完整功能：方式切换联动 EzCad2、内容编辑即写回、重新加载；原独立页面能力并入） -->
+                                <Border Style="{StaticResource SubCard}" Margin="0,12,0,0">
+                                    <StackPanel DataContext="{Binding Laser}">
+                                        <DockPanel Margin="0,0,0,8" LastChildFill="False">
+                                            <Border DockPanel.Dock="Right">
+                                                <Border.Style>
+                                                    <Style TargetType="Border" BasedOn="{StaticResource Badge.Base}">
+                                                        <Setter Property="Background" Value="{DynamicResource Brush.Badge.Failed.Bg}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsOnline}" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource Brush.Badge.Running.Bg}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <!-- 文案/前景随在线状态切换（默认离线红，在线绿；文案须由样式 Setter 提供——本地值优先级高于触发器会盖掉切换） -->
+                                                <TextBlock>
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Caption}">
+                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Status.Failed}" />
+                                                            <Setter Property="Text" Value="● 离线" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsOnline}" Value="True">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Status.Running}" />
+                                                                    <Setter Property="Text" Value="● 在线" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </Border>
+                                            <TextBlock Text="激光打标" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="72" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="打标方式" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
+                                            <ComboBox Grid.Column="1" ItemsSource="{Binding MarkingModes}" SelectedItem="{Binding MarkingMode}" />
+                                        </Grid>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="72" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="打标文本" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
+                                            <TextBox Grid.Column="1" VerticalAlignment="Center"
+                                                     Text="{Binding MarkingContent, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" />
+                                        </Grid>
+                                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                            <Button Content="重新加载" Style="{StaticResource ModeBtn}"
+                                                    Command="{Binding ReloadContentCommand}" VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding SaveStatus}" Margin="12,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Caption}">
+                                                        <!-- 成功统一绿色、失败红色（界面设计规范 3.3 状态色） -->
+                                                        <Style.Triggers>
+                                                            <Trigger Property="Text" Value="已保存">
+                                                                <Setter Property="Foreground" Value="{DynamicResource Brush.Status.Running}" />
+                                                            </Trigger>
+                                                            <Trigger Property="Text" Value="保存失败">
+                                                                <Setter Property="Foreground" Value="{DynamicResource Brush.Status.Failed}" />
+                                                            </Trigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 归档计数（原生产监控模块并入）：各归档盒与废料滑槽当前盒内数（放置动作完成 +1；人工取走样品后点「已清空」归 0；
+                                     容量可改（留空 = 不限），满盒标红并进报警面板 1004，不阻止继续放置。6 个归档盒三行两列，废料滑槽整行） -->
+                                <Border Style="{StaticResource SubCard}" Margin="0,12,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="归档计数" Style="{StaticResource Text.CardTitle}" Margin="0,0,0,4" />
+                                        <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,0,0,8"
+                                                   Text="数量 / 容量（留空 = 不限）；取走样品后点「已清空」" />
+                                        <!-- 归档盒1–6：三行两列（盒数变化时自动增减行数） -->
+                                        <ItemsControl ItemsSource="{Binding ArchiveBoxes}" ItemTemplate="{StaticResource ArchiveCountTileTemplate}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <UniformGrid Columns="2" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                        </ItemsControl>
+                                        <!-- 废料滑槽：整行（与上方方块共用模板） -->
+                                        <ContentControl Content="{Binding WasteChute}" ContentTemplate="{StaticResource ArchiveCountTileTemplate}" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
                 </Grid>
             </Border>
 
