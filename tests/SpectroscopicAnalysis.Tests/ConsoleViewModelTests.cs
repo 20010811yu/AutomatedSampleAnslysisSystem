@@ -17,13 +17,112 @@ public sealed class ConsoleViewModelTests
         FakeProductionSampleRepository? production = null,
         FakeSctPolicyStore? policy = null,
         FakeWorkflowOrchestrator? orchestrator = null,
-        SampleDataChangeNotifier? notifier = null)
+        SampleDataChangeNotifier? notifier = null,
+        FakeFlowSettingsStore? flow = null,
+        FakeDialogService? flowDialogs = null)
     {
         return new ConsoleViewModel(errors ?? new FakeErrorCollector(), new SystemLogCollector(),
             samples ?? new FakeSampleRepository(), production ?? new FakeProductionSampleRepository(),
             policy ?? new FakeSctPolicyStore(),
             new FakeUiDispatcher(), new LaserMarkingViewModel(new FakeLaserMarkingService(), new MainViewModelTests.FakeEzCad2Controller(), new FakeUiDispatcher()), new RobotAnimationViewModel(new FakeUiDispatcher(), new FakeSampleRepository(), new SampleDataChangeNotifier()),
-            orchestrator ?? new FakeWorkflowOrchestrator(), notifier ?? new SampleDataChangeNotifier());
+            orchestrator ?? new FakeWorkflowOrchestrator(), notifier ?? new SampleDataChangeNotifier(),
+            flow, flowDialogs);
+    }
+
+    // ==================== 分析流程设置（主控台勾选） ====================
+
+    [Fact]
+    public void 流程设置_加载回填并排除废料盒()
+    {
+        var flow = new FakeFlowSettingsStore
+        {
+            Current = new FlowSettings
+            {
+                ProductionSteps = SampleFlowStep.Milling | SampleFlowStep.Marking,
+                SctSteps = SampleFlowStep.HeightMeasure,
+                QualifiedArchiveBox = 2,
+                WastePlacement = 3,
+            },
+        };
+        var vm = CreateVm(flow: flow);
+
+        Assert.True(vm.ProductionFlowMilling);
+        Assert.True(vm.ProductionFlowMarking);
+        Assert.False(vm.ProductionFlowArchive);
+        Assert.True(vm.SctFlowHeight);
+        Assert.False(vm.SctFlowArchive);
+        Assert.Equal("归档盒2", vm.SelectedQualifiedBox);
+        Assert.Equal("归档盒3", vm.SelectedWasteOption);
+        Assert.DoesNotContain("归档盒3", vm.QualifiedBoxOptions);   // 废料盒不可再选为合格料盒
+        Assert.Equal("None", vm.FlowSettingsHintKind);             // 加载回填不触发脏提示
+    }
+
+    [Fact]
+    public void 流程设置_勾选后提示未保存_保存写入并提示已保存()
+    {
+        var flow = new FakeFlowSettingsStore();
+        var vm = CreateVm(flow: flow);
+
+        vm.ProductionFlowArchive = true;
+        vm.SctFlowMarking = true;
+        Assert.Equal("Dirty", vm.FlowSettingsHintKind);
+
+        vm.SaveFlowSettingsCommand.Execute(null);
+        Assert.Equal(SampleFlowStep.Archive, flow.Current.ProductionSteps);
+        Assert.Equal(SampleFlowStep.Marking, flow.Current.SctSteps);
+        Assert.Equal("Saved", vm.FlowSettingsHintKind);
+    }
+
+    [Fact]
+    public void 流程设置_废料盒切到合格料盒_合格料自动调整并提示()
+    {
+        var flow = new FakeFlowSettingsStore
+        {
+            Current = new FlowSettings { QualifiedArchiveBox = 2, WastePlacement = 0 },
+        };
+        var vm = CreateVm(flow: flow);
+
+        vm.SelectedWasteOption = "归档盒2";   // 占用原合格料盒
+
+        Assert.DoesNotContain("归档盒2", vm.QualifiedBoxOptions);
+        Assert.NotEqual("归档盒2", vm.SelectedQualifiedBox);
+        Assert.Equal("Dirty", vm.FlowSettingsHintKind);
+        Assert.Contains("已被废料去向占用", vm.FlowSettingsHint);
+    }
+
+    [Fact]
+    public void 流程设置_新开启SCT归档_取消确认不保存()
+    {
+        var flow = new FakeFlowSettingsStore();
+        var dialogs = new FakeDialogService { Result = false };
+        var vm = CreateVm(flow: flow, flowDialogs: dialogs);
+
+        vm.SctFlowArchive = true;
+        vm.SaveFlowSettingsCommand.Execute(null);
+
+        Assert.Single(dialogs.Messages);                          // 弹二次确认（说明后果）
+        Assert.Contains("SCT 样归档", dialogs.Messages[0]);
+        Assert.Equal(SampleFlowStep.None, flow.Current.SctSteps); // 取消：未保存
+        Assert.NotEqual("Saved", vm.FlowSettingsHintKind);
+    }
+
+    [Fact]
+    public void 流程设置_更换废料归档盒_确认后保存()
+    {
+        var flow = new FakeFlowSettingsStore
+        {
+            Current = new FlowSettings { QualifiedArchiveBox = 1, WastePlacement = 2 },
+        };
+        var dialogs = new FakeDialogService { Result = true };
+        var vm = CreateVm(flow: flow, flowDialogs: dialogs);
+
+        vm.SelectedWasteOption = "归档盒3";
+        vm.SaveFlowSettingsCommand.Execute(null);
+
+        Assert.Single(dialogs.Messages);                          // 原废料盒恢复可选的清空确认
+        Assert.Contains("归档盒2", dialogs.Messages[0]);
+        Assert.Equal(3, flow.Current.WastePlacement);
+        Assert.Equal("Saved", vm.FlowSettingsHintKind);
     }
 
     // ==================== 当前任务卡（与任务队列执行中任务绑定） ====================

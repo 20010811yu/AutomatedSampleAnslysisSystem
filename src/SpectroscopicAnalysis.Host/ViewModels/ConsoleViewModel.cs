@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpectroscopicAnalysis.Host.Data.Models;
@@ -41,6 +42,8 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
     private readonly ISampleDataChangeNotifier _sampleDataChanged;
     private readonly LaserMarkingViewModel _laserMarking;
     private readonly RobotAnimationViewModel _robotAnimation;
+    private readonly Workflow.IFlowSettingsStore? _flowSettings;
+    private readonly Ui.IDialogService? _flowDialogs;
 
     private PeriodicTimer? _refreshTimer;
 
@@ -48,7 +51,8 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
         ISctSampleRepository samples, IProductionSampleRepository production,
         ISctPolicyStore policyStore, IUiDispatcher ui, LaserMarkingViewModel laserMarking,
         RobotAnimationViewModel robotAnimation,
-        IWorkflowOrchestrator orchestrator, ISampleDataChangeNotifier sampleDataChanged)
+        IWorkflowOrchestrator orchestrator, ISampleDataChangeNotifier sampleDataChanged,
+        Workflow.IFlowSettingsStore? flowSettings = null, Ui.IDialogService? flowDialogs = null)
     {
         _errors = errors;
         _systemLog = systemLog;
@@ -59,6 +63,8 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
         _sampleDataChanged = sampleDataChanged;
         _laserMarking = laserMarking;
         _robotAnimation = robotAnimation;
+        _flowSettings = flowSettings;
+        _flowDialogs = flowDialogs;
         Laser = laserMarking;
         Robot = robotAnimation;
         // 日志写入即时刷新（事件驱动；Log 可能在任意线程，经 IUiDispatcher 切回 UI 线程）
@@ -70,6 +76,329 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
         // 样品档案变更（含 SCT 页人工启停用）即时刷新货架，不再等 30 秒定时兜底（事件可能在任意线程）
         sampleDataChanged.SampleDataChanged += () => _ = Task.Run(RefreshRack);
         RefreshCurrentTask(orchestrator.Snapshot);
+        LoadFlowSettings();
+    }
+
+    // ==================== 分析流程设置（主控台勾选：保存后对下一个开始分析的任务生效） ====================
+
+    /// <summary>归档盒下拉选项前缀（与 RobotArchivePlanner.Boxes 的「归档盒N」口径一致）。</summary>
+    private const string BoxOptionPrefix = "归档盒";
+
+    /// <summary>废料位下拉选项（固定废料滑槽去向）。</summary>
+    private const string WasteChuteOption = "废料位";
+
+    /// <summary>加载标记（回填设置时不触发「有未保存的修改」提示）。</summary>
+    private bool _loadingFlowSettings;
+
+    /// <summary>生产样流程勾选：测高（任务执行前测一次厚度）。</summary>
+    [ObservableProperty]
+    private bool _productionFlowHeight;
+
+    /// <summary>生产样流程勾选：铣削（铣床未接入时按预留流程跳过）。</summary>
+    [ObservableProperty]
+    private bool _productionFlowMilling;
+
+    /// <summary>生产样流程勾选：激光打标（打印指令未接入时占位留痕）。</summary>
+    [ObservableProperty]
+    private bool _productionFlowMarking;
+
+    /// <summary>生产样流程勾选：归档（分析完成后按判定分流放置）。</summary>
+    [ObservableProperty]
+    private bool _productionFlowArchive;
+
+    /// <summary>SCT 样流程勾选：测高（与需测高强制前置并存，同一任务只测一次）。</summary>
+    [ObservableProperty]
+    private bool _sctFlowHeight;
+
+    /// <summary>SCT 样流程勾选：铣削。</summary>
+    [ObservableProperty]
+    private bool _sctFlowMilling;
+
+    /// <summary>SCT 样流程勾选：激光打标。</summary>
+    [ObservableProperty]
+    private bool _sctFlowMarking;
+
+    /// <summary>SCT 样流程勾选：归档（仅对厚度低于最小厚度的不合格样生效：废弃并删除档案）。</summary>
+    [ObservableProperty]
+    private bool _sctFlowArchive;
+
+    /// <summary>合格料归档盒选项（排除当前废料归档盒——归档盒不可同时承接合格料与废料）。</summary>
+    public IReadOnlyList<string> QualifiedBoxOptions { get; private set; } = Array.Empty<string>();
+
+    /// <summary>合格料归档盒选中项（「归档盒N」）。</summary>
+    [ObservableProperty]
+    private string _selectedQualifiedBox = string.Empty;
+
+    /// <summary>废料去向选项（废料位 + 归档盒1~N；默认废料位）。</summary>
+    public IReadOnlyList<string> WasteOptions { get; } =
+        new[] { WasteChuteOption }
+            .Concat(Enumerable.Range(1, Workflow.FlowSettings.ArchiveBoxCount)
+                .Select(i => $"{BoxOptionPrefix}{i}"))
+            .ToList();
+
+    /// <summary>废料去向选中项（「废料位」或「归档盒N」）。</summary>
+    [ObservableProperty]
+    private string _selectedWasteOption = WasteChuteOption;
+
+    /// <summary>流程设置提示（未保存/已保存/错误，就地展示）。</summary>
+    [ObservableProperty]
+    private string _flowSettingsHint = string.Empty;
+
+    /// <summary>提示类别（None/Dirty/Saved/Error；视图按类别切换提示色）。</summary>
+    [ObservableProperty]
+    private string _flowSettingsHintKind = "None";
+
+    /// <summary>已保存提示自动隐藏计时（再次保存时重置）。</summary>
+    private CancellationTokenSource? _flowHintCts;
+
+    /// <summary>回填保存的流程设置到界面（构造时调用；不触发脏标记）。</summary>
+    private void LoadFlowSettings()
+    {
+        var settings = _flowSettings?.Load() ?? new Workflow.FlowSettings();
+        _loadingFlowSettings = true;
+        try
+        {
+            ProductionFlowHeight = settings.ProductionSteps.HasFlag(SampleFlowStep.HeightMeasure);
+            ProductionFlowMilling = settings.ProductionSteps.HasFlag(SampleFlowStep.Milling);
+            ProductionFlowMarking = settings.ProductionSteps.HasFlag(SampleFlowStep.Marking);
+            ProductionFlowArchive = settings.ProductionSteps.HasFlag(SampleFlowStep.Archive);
+            SctFlowHeight = settings.SctSteps.HasFlag(SampleFlowStep.HeightMeasure);
+            SctFlowMilling = settings.SctSteps.HasFlag(SampleFlowStep.Milling);
+            SctFlowMarking = settings.SctSteps.HasFlag(SampleFlowStep.Marking);
+            SctFlowArchive = settings.SctSteps.HasFlag(SampleFlowStep.Archive);
+            SelectedWasteOption = settings.WastePlacement == 0
+                ? WasteChuteOption
+                : $"{BoxOptionPrefix}{settings.WastePlacement}";
+            RebuildQualifiedBoxOptions();
+            // Normalize 已保证合格料盒不与废料盒相同；防御兜底：仍被排除时调到首个可选盒
+            var wanted = $"{BoxOptionPrefix}{settings.QualifiedArchiveBox}";
+            SelectedQualifiedBox = QualifiedBoxOptions.Contains(wanted)
+                ? wanted
+                : QualifiedBoxOptions[0];
+        }
+        finally
+        {
+            _loadingFlowSettings = false;
+        }
+    }
+
+    /// <summary>重建合格料归档盒选项（排除当前废料去向占用的归档盒）；手动通知（非源生成属性）。</summary>
+    private void RebuildQualifiedBoxOptions()
+    {
+        var wasteBox = ParseBoxNumber(SelectedWasteOption);
+        QualifiedBoxOptions = Enumerable.Range(1, Workflow.FlowSettings.ArchiveBoxCount)
+            .Where(n => n != wasteBox)
+            .Select(n => $"{BoxOptionPrefix}{n}")
+            .ToList();
+        OnPropertyChanged(nameof(QualifiedBoxOptions));
+    }
+
+    /// <summary>下拉选项 → 归档盒序号（「归档盒N」→N；其他（含废料位）→0）。</summary>
+    private static int ParseBoxNumber(string? option) =>
+        option is not null
+        && option.StartsWith(BoxOptionPrefix, StringComparison.Ordinal)
+        && int.TryParse(option[BoxOptionPrefix.Length..], out var number) ? number : 0;
+
+    /// <summary>任何勾选/下拉改动 → 提示有未保存的修改（加载回填不触发）。</summary>
+    private void MarkFlowDirty()
+    {
+        if (!_loadingFlowSettings)
+        {
+            SetFlowHint("Dirty", "有未保存的修改");
+        }
+    }
+
+    partial void OnProductionFlowHeightChanged(bool value) => MarkFlowDirty();
+    partial void OnProductionFlowMillingChanged(bool value) => MarkFlowDirty();
+    partial void OnProductionFlowMarkingChanged(bool value) => MarkFlowDirty();
+    partial void OnProductionFlowArchiveChanged(bool value) => MarkFlowDirty();
+    partial void OnSctFlowHeightChanged(bool value) => MarkFlowDirty();
+    partial void OnSctFlowMillingChanged(bool value) => MarkFlowDirty();
+    partial void OnSctFlowMarkingChanged(bool value) => MarkFlowDirty();
+    partial void OnSctFlowArchiveChanged(bool value) => MarkFlowDirty();
+    partial void OnSelectedQualifiedBoxChanged(string value) => MarkFlowDirty();
+
+    partial void OnSelectedWasteOptionChanged(string value)
+    {
+        if (_loadingFlowSettings)
+        {
+            return;
+        }
+
+        // 废料盒与合格料盒互斥：切换废料去向后合格料下拉同步排除；原选中被排除时自动调到其他盒
+        var previous = SelectedQualifiedBox;
+        RebuildQualifiedBoxOptions();
+        if (!QualifiedBoxOptions.Contains(previous))
+        {
+            SelectedQualifiedBox = QualifiedBoxOptions[0];
+            SetFlowHint("Dirty", $"合格料归档盒已自动调整（{previous} 已被废料去向占用）");
+            return;
+        }
+
+        MarkFlowDirty();
+    }
+
+    /// <summary>保存分析流程设置（勾选改动不立即生效——保存后对下一个开始分析的任务生效）。</summary>
+    [RelayCommand]
+    private void SaveFlowSettings()
+    {
+        if (_flowSettings is null)
+        {
+            SetFlowHint("Error", "流程设置存储未注入，无法保存");
+            return;
+        }
+
+        var wasteBox = ParseBoxNumber(SelectedWasteOption);
+        if (!SelectedQualifiedBox.StartsWith(BoxOptionPrefix, StringComparison.Ordinal)
+            || !int.TryParse(SelectedQualifiedBox[BoxOptionPrefix.Length..], out var qualifiedBox)
+            || qualifiedBox < 1 || qualifiedBox > Workflow.FlowSettings.ArchiveBoxCount)
+        {
+            SetFlowHint("Error", "合格料归档盒无效，请重新选择");
+            return;
+        }
+
+        if (wasteBox == qualifiedBox)
+        {
+            SetFlowHint("Error", "合格料与废料不能使用同一个归档盒");
+            return;
+        }
+
+        var old = _flowSettings.Load();
+        var updated = new Workflow.FlowSettings
+        {
+            ProductionSteps = BuildSteps(ProductionFlowHeight, ProductionFlowMilling, ProductionFlowMarking, ProductionFlowArchive),
+            SctSteps = BuildSteps(SctFlowHeight, SctFlowMilling, SctFlowMarking, SctFlowArchive),
+            QualifiedArchiveBox = qualifiedBox,
+            WastePlacement = wasteBox,
+        };
+
+        // 危险变更二次确认（界面规范 §11：确认框文案说明后果）
+        if (_flowDialogs is not null)
+        {
+            if (!old.SctSteps.HasFlag(SampleFlowStep.Archive) && updated.SctSteps.HasFlag(SampleFlowStep.Archive)
+                && !_flowDialogs.Confirm("开启 SCT 样归档",
+                    "勾选后：厚度低于最小厚度的 SCT 样将被自动放入废料去向（废料位或废料归档盒）并删除样品档案（含级联的标准值/控制限，操作日志保留）。确认开启？"))
+            {
+                return;
+            }
+
+            if (old.WastePlacement > 0 && old.WastePlacement != wasteBox
+                && !_flowDialogs.Confirm("更换废料归档盒",
+                    $"原废料归档盒{old.WastePlacement} 将恢复可选，请确认该盒已清空。确认更换？"))
+            {
+                return;
+            }
+        }
+
+        try
+        {
+            _flowSettings.Save(updated);
+        }
+        catch (IOException ex)
+        {
+            _errors.Collect(ErrorCodes.SctSampleMaintainFailed, "分析流程设置保存失败", null, ex);
+            SetFlowHint("Error", $"保存失败：{ex.Message}");
+            return;
+        }
+
+        var changeText = DescribeFlowChanges(old, updated);
+        if (changeText != "内容无变化")
+        {
+            _systemLog.Log("UI操作", $"分析流程设置已保存（{changeText}）");
+        }
+
+        SetFlowHint("Saved", "✓ 已保存，对下一个开始分析的任务生效");
+        ScheduleFlowHintHide();
+    }
+
+    /// <summary>勾选状态 → 步骤位标志。</summary>
+    private static SampleFlowStep BuildSteps(bool height, bool milling, bool marking, bool archive)
+    {
+        var steps = SampleFlowStep.None;
+        if (height)
+        {
+            steps |= SampleFlowStep.HeightMeasure;
+        }
+
+        if (milling)
+        {
+            steps |= SampleFlowStep.Milling;
+        }
+
+        if (marking)
+        {
+            steps |= SampleFlowStep.Marking;
+        }
+
+        if (archive)
+        {
+            steps |= SampleFlowStep.Archive;
+        }
+
+        return steps;
+    }
+
+    /// <summary>生成流程设置变更描述（旧→新；无变化返回「内容无变化」）。全流程日志留痕用。</summary>
+    private static string DescribeFlowChanges(Workflow.FlowSettings oldSettings, Workflow.FlowSettings newSettings)
+    {
+        var changes = new List<string>();
+        if (oldSettings.ProductionSteps != newSettings.ProductionSteps)
+        {
+            changes.Add($"生产样流程 {SampleFlow.Describe(oldSettings.ProductionSteps)} → {SampleFlow.Describe(newSettings.ProductionSteps)}");
+        }
+
+        if (oldSettings.SctSteps != newSettings.SctSteps)
+        {
+            changes.Add($"SCT样流程 {SampleFlow.Describe(oldSettings.SctSteps)} → {SampleFlow.Describe(newSettings.SctSteps)}");
+        }
+
+        if (oldSettings.QualifiedArchiveBox != newSettings.QualifiedArchiveBox)
+        {
+            changes.Add($"合格料盒 {oldSettings.QualifiedArchiveBox} → {newSettings.QualifiedArchiveBox}");
+        }
+
+        if (oldSettings.WastePlacement != newSettings.WastePlacement)
+        {
+            changes.Add($"废料去向 {oldSettings.WasteTarget} → {newSettings.WasteTarget}");
+        }
+
+        return changes.Count > 0 ? string.Join("；", changes) : "内容无变化";
+    }
+
+    /// <summary>设置提示（类别 + 文本；视图按类别配色）。</summary>
+    private void SetFlowHint(string kind, string text)
+    {
+        FlowSettingsHintKind = kind;
+        FlowSettingsHint = text;
+    }
+
+    /// <summary>已保存提示 5 秒后自动隐藏（再次保存时重置计时）。</summary>
+    private void ScheduleFlowHintHide()
+    {
+        _flowHintCts?.Cancel();
+        _flowHintCts?.Dispose();
+        _flowHintCts = new CancellationTokenSource();
+        var token = _flowHintCts.Token;
+        var message = FlowSettingsHint;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5), token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;   // 计时被新一次提示重置，不做任何处理
+            }
+
+            _ui.Invoke(() =>
+            {
+                if (FlowSettingsHint == message)
+                {
+                    SetFlowHint("None", string.Empty);
+                }
+            });
+        }, CancellationToken.None);
     }
 
     // ==================== 当前任务卡（与任务队列执行中任务绑定，标题用样品编号） ====================
