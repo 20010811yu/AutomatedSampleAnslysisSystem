@@ -103,6 +103,16 @@ internal sealed class FakeProductionSampleRepository : IProductionSampleReposito
         }
     }
 
+    /// <summary>归档位置回写：镜像真实仓储语义——更新该样最新一条结果的 ArchivePosition。</summary>
+    public void UpdateLatestResultArchivePosition(string sampleId, string archivePosition)
+    {
+        var latest = GetResults(sampleId).FirstOrDefault();
+        if (latest is not null)
+        {
+            latest.ArchivePosition = archivePosition;
+        }
+    }
+
     public IReadOnlyList<AnalysisResult> GetResults(string sampleId) =>
         Results.Where(r => r.SampleId == sampleId).OrderByDescending(r => r.OperationTime).ToList();
 

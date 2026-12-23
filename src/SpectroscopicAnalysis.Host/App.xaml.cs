@@ -137,6 +137,8 @@ public partial class App
                 services.AddSingleton<DeviceInterface.ISpectrometer>(sp => sp.GetRequiredService<DeviceInterface.StubDeviceGateway>());
                 services.AddSingleton<DeviceInterface.IHeartbeat>(sp => sp.GetRequiredService<DeviceInterface.StubDeviceGateway>());
                 services.AddSingleton<DeviceInterface.INotifyTaskEnd>(sp => sp.GetRequiredService<DeviceInterface.StubDeviceGateway>());
+                // 铣床通信抽象的内存桩（任务清单 §二.3 预留流程：未接入返回跳过；真实铣床接入后仅替换本注册）
+                services.AddSingleton<DeviceInterface.IMillingMachine, DeviceInterface.StubMillingMachine>();
                 // 汇川 PLC Modbus TCP 真实客户端（本期仅心跳 MX1000.0 + 系统状态 MX1000.1；
                 // 任务下发/状态/安全/光谱仪仍走上方 Stub——寄存器地址待现场确认后接入）
                 // 单实例多接口注册（与 Stub 同模式）；随宿主启动为托管服务（自驱动心跳与轮询）
@@ -147,6 +149,8 @@ public partial class App
                 services.AddSingleton<DeviceInterface.Plc.IPlcCoilWriter>(sp => sp.GetRequiredService<DeviceInterface.Plc.InovancePlcClient>());
                 services.AddSingleton<DeviceInterface.Plc.IPlcMbInt16Access>(sp => sp.GetRequiredService<DeviceInterface.Plc.InovancePlcClient>());
                 services.AddSingleton<Workflow.IWorkflowOrchestrator, Workflow.WorkflowOrchestrator>();
+                // 主控台分析流程设置（config/flow_settings.json；任务开始分析前由编排器读取快照）
+                services.AddSingleton<Workflow.IFlowSettingsStore, Workflow.JsonFlowSettingsStore>();
                 services.AddSingleton<SeedData>();
 
                 // UI 层：调度抽象（MVVM 分层要求）+ 页面 ViewModel（单例，导航共享状态）

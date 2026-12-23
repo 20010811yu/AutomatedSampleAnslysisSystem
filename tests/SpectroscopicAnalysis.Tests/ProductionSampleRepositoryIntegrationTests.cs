@@ -99,6 +99,31 @@ public sealed class ProductionSampleRepositoryIntegrationTests : IDisposable
         Assert.Empty(_repo.GetResults("P-404"));                 // 无结果样品返回空
     }
 
+    [Fact]
+    public void UpdateLatestResultArchivePosition_只更新最新一条结果的归档位置()
+    {
+        var now = DateTime.Parse("2026-12-23 10:00:00");
+        _repo.Insert(new ProductionSample { SampleId = "P-201", Status = ProductionStatus.Completed, CreatedTime = now });
+        _repo.InsertResult(new AnalysisResult
+        {
+            SampleId = "P-201",
+            ResultStatus = AnalysisResultStatus.Success,
+            OperationTime = now,
+        });
+        _repo.InsertResult(new AnalysisResult
+        {
+            SampleId = "P-201",
+            ResultStatus = AnalysisResultStatus.Success,
+            OperationTime = now.AddMinutes(3),   // 最新一条
+        });
+
+        _repo.UpdateLatestResultArchivePosition("P-201", "归档盒3");
+
+        var results = _repo.GetResults("P-201");
+        Assert.Equal("归档盒3", results[0].ArchivePosition);      // 最新一条回写去向
+        Assert.Null(results[1].ArchivePosition);                  // 历史结果不受影响
+    }
+
     public void Dispose()
     {
         try

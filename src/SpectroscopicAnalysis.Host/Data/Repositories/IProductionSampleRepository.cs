@@ -33,6 +33,9 @@ public interface IProductionSampleRepository
     /// </summary>
     void UpdateLatestResultGrading(string sampleId, bool isPass, string? gradedAlloy = null);
 
+    /// <summary>更新该样最新一条分析结果的归档位置（勾选归档的生产样放置完成后回写去向，如「归档盒3」「废料滑槽」）。</summary>
+    void UpdateLatestResultArchivePosition(string sampleId, string archivePosition);
+
     /// <summary>按样品查询分析结果（时间倒序）。</summary>
     IReadOnlyList<AnalysisResult> GetResults(string sampleId);
 

@@ -226,6 +226,23 @@ public sealed class ProductionSampleRepository : IProductionSampleRepository
         tx.Commit();
     }
 
+    /// <summary>更新该样最新一条分析结果的归档位置（归档放置完成后的去向回写）。</summary>
+    public void UpdateLatestResultArchivePosition(string sampleId, string archivePosition)
+    {
+        using var conn = _db.Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE Analysis_Result
+            SET ArchivePosition = $archive
+            WHERE ResultId = (
+                SELECT ResultId FROM Analysis_Result WHERE SampleID = $id
+                ORDER BY datetime(OperationTime) DESC, ResultId DESC LIMIT 1)
+            """;
+        cmd.Parameters.AddWithValue("$id", sampleId);
+        cmd.Parameters.AddWithValue("$archive", archivePosition);
+        cmd.ExecuteNonQuery();
+    }
+
     public IReadOnlyList<AnalysisResult> GetResults(string sampleId)
     {
         var list = new List<AnalysisResult>();

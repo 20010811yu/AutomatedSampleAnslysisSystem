@@ -24,6 +24,11 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
     private readonly IErrorCollector _errors;
     private readonly LoggingAlarm.ISystemLogCollector _systemLog;
     private readonly WorkflowOptions _options;
+    private readonly Vision.IVisionService? _vision;
+    private readonly IMillingMachine? _milling;
+    private readonly Vision.ILaserMarkingService? _marking;
+    private readonly SampleManager.ISctSampleArchiveService? _archive;
+    private readonly IFlowSettingsStore? _flowSettings;
 
     private readonly object _gate = new();
     private readonly WorkflowLocks _locks = new();
@@ -71,7 +76,12 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
         LoggingAlarm.ISystemLogCollector systemLog,
         SampleManager.ISampleDataChangeNotifier sampleDataChanged,
         WorkflowOptions? options = null,
-        ISctPolicyStore? policyStore = null)
+        ISctPolicyStore? policyStore = null,
+        Vision.IVisionService? vision = null,
+        IMillingMachine? milling = null,
+        Vision.ILaserMarkingService? marking = null,
+        SampleManager.ISctSampleArchiveService? archive = null,
+        IFlowSettingsStore? flowSettings = null)
     {
         _engine = engine;
         _send = send;
@@ -86,6 +96,11 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
         _sampleDataChanged = sampleDataChanged;
         _options = options ?? new WorkflowOptions();
         _policyStore = policyStore;
+        _vision = vision;
+        _milling = milling;
+        _marking = marking;
+        _archive = archive;
+        _flowSettings = flowSettings;
     }
 
     /// <summary>样品是否为检查样孪生（自身 TypeStd 且 PairSampleId 指向 Control 样）——与引擎 IsControlTwin 同规则。</summary>
@@ -278,11 +293,17 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
             _taskState = TaskState.Registered;
         }
         RaiseStateChanged();
-        // 全流程日志：任务开始（关键节点级，此前仅完成行有记录，执行期间主控台不可见）
+        // 流程设置快照：任务开始分析前读取主控台当时的勾选，执行期间不受中途修改影响（保存后对下一任务生效）
+        var flow = _flowSettings?.Load() ?? new FlowSettings();
+        var flowSummary = task.TaskType is SctTaskType.Production or SctTaskType.Standardize
+            or SctTaskType.ControlCheck or SctTaskType.TypeStandardize
+            ? SampleFlow.Describe(task.TaskType == SctTaskType.Production ? flow.ProductionSteps : flow.SctSteps)
+            : string.Empty;
+        // 全流程日志：任务开始（关键节点级，此前仅完成行有记录，执行期间主控台不可见）；分析类任务附流程摘要
         _systemLog.Log(LogCategoryOf(task.TaskType),
             string.IsNullOrEmpty(task.SampleId)
-                ? $"任务开始：{TaskTypeNameOf(task.TaskType)}"
-                : $"任务开始（样品 {task.SampleId}）：{TaskTypeNameOf(task.TaskType)}");
+                ? $"任务开始：{TaskTypeNameOf(task.TaskType)}{(flowSummary.Length > 0 ? $"｜流程：{flowSummary}" : string.Empty)}"
+                : $"任务开始（样品 {task.SampleId}）：{TaskTypeNameOf(task.TaskType)}{(flowSummary.Length > 0 ? $"｜流程：{flowSummary}" : string.Empty)}");
 
         // 预检（开发规范 11.3：SafetyOK/RobotReady/SparkStandReady/样品位置一致性，不可跳过）
         var safety = await _safety.GetSafetyStatusAsync(ct);
@@ -312,22 +333,29 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
         double? thicknessAfter = null;
         var heightBelowMin = false;
 
-        // SCT 操作前置测高（需测高样兜底候选语义）：需测高样被选中或队列遗留时，执行原操作前必须先测高——
+        // SCT 操作前置测高（需测高样兜底候选语义 + 流程勾选并存）：需测高样被选中或队列遗留时，执行原操作前必须先测高；
+        // SCT 组勾选了测高的样同样在执行前测一次（同一任务内只测一次，不与强制前置叠加）——
         // 合格（引擎回喂恢复 Normal）继续原操作；不合格（引擎置 Disabled+报警）任务内换样继续，循环上限防换样链死循环
         if (task.TaskType is SctTaskType.Standardize or SctTaskType.ControlCheck or SctTaskType.TypeStandardize)
         {
+            var measuredInTask = new HashSet<string>(StringComparer.Ordinal);
             for (var attempt = 0; attempt < 3; attempt++)
             {
                 var sct = _samples.GetAll().FirstOrDefault(s =>
                     string.Equals(s.SampleId, task.SampleId, StringComparison.Ordinal));
-                if (sct is null || sct.Status != SampleStatus.NeedMeasure)
+                var mandatory = sct is not null && sct.Status == SampleStatus.NeedMeasure;
+                var byFlow = sct is not null && flow.SctSteps.HasFlag(SampleFlowStep.HeightMeasure);
+                if (sct is null || (!mandatory && !byFlow) || !measuredInTask.Add(sct.SampleId))
                 {
-                    break;   // 正常样（含前置测高后已恢复 Normal）直接执行原操作
+                    break;   // 正常样（含前置测高后已恢复 Normal）且未勾选测高，或本任务内已测过 → 直接执行原操作
                 }
 
-                WriteTrace(task.SampleId, task.TaskType, "执行前测高（需测高样强制前置）", "Success");
-                _systemLog.Log(LogCategoryOf(task.TaskType), $"样品 {task.SampleId} 需测高，执行原操作前先测高");
-                (_, _, var preBelowMin) = await RunHeightMeasureAsync(task, ct);
+                var measureReason = mandatory ? "执行前测高（需测高样强制前置）" : "执行前测高（流程勾选）";
+                WriteTrace(task.SampleId, task.TaskType, measureReason, "Success");
+                _systemLog.Log(LogCategoryOf(task.TaskType), mandatory
+                    ? $"样品 {task.SampleId} 需测高，执行原操作前先测高"
+                    : $"样品 {task.SampleId} 按流程勾选测高，执行原操作前先测高");
+                (_, _, var preBelowMin) = await RunHeightMeasureAsync(task, ct, flow);
                 if (!preBelowMin)
                 {
                     break;   // 测高合格：状态已恢复 Normal，继续原 SCT 操作
@@ -384,7 +412,7 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
                     return;
                 }
 
-                (thicknessBefore, thicknessAfter, var belowMin) = await RunHeightMeasureAsync(task, ct);
+                (thicknessBefore, thicknessAfter, var belowMin) = await RunHeightMeasureAsync(task, ct, flow);
                 if (belowMin)
                 {
                     heightBelowMin = true;   // 低于最小厚度 → 置 Disabled，日志按失败留痕（引擎 §8 同语义）
@@ -393,7 +421,7 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
                 break;
             case SctTaskType.Standardize:
             case SctTaskType.TypeStandardize:
-                await RunSctAnalysisAsync(task, withCoeffUpdate: true, ct);
+                await RunSctAnalysisAsync(task, withCoeffUpdate: true, flow, ct);
                 if (task.TaskType == SctTaskType.TypeStandardize && !string.IsNullOrWhiteSpace(task.SampleId))
                 {
                     // 类型标准化完成：系数基准切至该合金（此后生产同合金免检，异合金仍触发前置标准化）
@@ -416,10 +444,11 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
 
                 break;
             case SctTaskType.ControlCheck:
-                isPass = await RunControlCheckAsync(task, ct);
+                isPass = await RunControlCheckAsync(task, flow, ct);
                 break;
             case SctTaskType.Production:
-                await RunProductionAsync(task, ct);
+                // 勾选测高时带回测得厚度（并入完成日志行留痕）
+                thicknessAfter = await RunProductionAsync(task, flow, ct);
                 break;
             case SctTaskType.Grading:
                 await RunGradingAsync(task, ct);
@@ -451,11 +480,14 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
         }
     }
 
-    /// <summary>生产任务：Registered→…→Archiving（编排设计文档 §5；激发结果回喂引擎）。
-    /// 开始时记录本次合金作为后续合金切换检测的"上一个生产样"基准。</summary>
-    private async Task RunProductionAsync(SctTask task, CancellationToken ct)
+    /// <summary>生产任务：Registered→…→Completed（编排设计文档 §5；激发结果回喂引擎）。
+    /// 开始时记录本次合金作为后续合金切换检测的"上一个生产样"基准。
+    /// 可选步骤（测高/铣削/打标/归档）按任务开始时的流程设置快照执行，未勾选的步骤连状态一起跨过；
+    /// 返回测高厚度（勾选测高时，供完成日志行留痕），未勾选为 null。</summary>
+    private async Task<double?> RunProductionAsync(SctTask task, FlowSettings flow, CancellationToken ct)
     {
         var sampleId = task.SampleId ?? "Unknown";
+        var steps = flow.ProductionSteps;
         var currentAlloy = _production.GetAll().FirstOrDefault(p => p.SampleId == sampleId)?.AlloyType;
         _pendingPreStdAlloy = null;             // 本生产任务已开始执行，其前置标准化/控制检查等待结束
         _pendingPreControlAlloy = null;
@@ -467,8 +499,22 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
         await TransitionToAsync(TaskState.Preparing, ct);
         await _send.SendCycleStartAsync(idCycle: 1, sampleId, gripHeight: 0, ct);   // 抓取（含抓取高度，当前默认 0）
 
-        await TransitionToAsync(TaskState.Milling, ct);
+        double? measuredThickness = null;
+        if (steps.HasFlag(SampleFlowStep.HeightMeasure))
+        {
+            // 生产样测高：任务状态仍在 Preparing（主状态机无测高节点），厚度随返回值并入完成日志行
+            measuredThickness = await MeasureHeightCoreAsync(sampleId, ct);
+            _systemLog.Log(LogCategoryOf(task.TaskType), $"样品 {sampleId} 测高完成：{measuredThickness:0.##} mm");
+        }
+
+        if (steps.HasFlag(SampleFlowStep.Milling))
+        {
+            await TransitionToAsync(TaskState.Milling, ct);
+            await RunMillingAsync(sampleId, ct);
+        }
+
         await TransitionToAsync(TaskState.Placing, ct);
+        await RunVisionSelectionAsync(sampleId, ct);   // 视觉选点（必选；未检测到样品按默认激发位继续）
 
         // 模拟真实流程耗时：抓取/铣样/放置瞬时（Stub）时在此等待补足整体时长，
         // 使激发、归档、完成都落在流程末尾（分析进行中状态持续约 TaskDurationMs）
@@ -486,17 +532,24 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
             // 生产样状态流转：分析完成置 Completed（ProductionSample 模型注释语义；此前无写入点导致 KPI「今日已完成」恒 0）
             _production.UpdateStatus(sampleId, ProductionStatus.Completed);
 
-            // 判级任务独立入队（生产样专用）：纯铝/铸造铝样且元素浓度就绪时入 Grading 队列
-            // （纯铝按 GB/T 1196 自动定级；铸造铝按 GB/T 1173 按合金代号判定）；
-            // 浓度待 GNR 真实协议接入（Stub 为 null → 不入队，判级链路接入后自动生效）
+            // 判级（生产样专用：纯铝按 GB/T 1196 自动定级；铸造铝按 GB/T 1173 按合金代号判定）：
+            // 勾选归档时在放置前就地判级（归档去向分流依据），不再另入判级任务；未勾选归档维持独立判级任务入队。
+            // 浓度待 GNR 真实协议接入（Stub 为 null → 均不触发，判级链路接入后自动生效）
             IReadOnlyDictionary<string, double>? elementConcentrations = null;
             var alloy = _production.GetAll().FirstOrDefault(p => p.SampleId == sampleId)?.AlloyType;
             var isGradableCategory = (alloy ?? string.Empty).StartsWith(Correction.CompositionStandards.RawAluminumAlloyPrefix, StringComparison.Ordinal)
                 || (alloy ?? string.Empty).StartsWith(Correction.CompositionStandards.CastingAlloyPrefix, StringComparison.Ordinal);
             if (elementConcentrations is not null && isGradableCategory)
             {
-                _engine.SubmitTask(SctTaskType.Grading, sampleId, SctTaskType.ReasonProductionGrading, elementConcentrations);
-                _systemLog.Log(LogCategoryOf(SctTaskType.Grading), $"样品 {sampleId} 分析完成，判级任务已自动入队");
+                if (steps.HasFlag(SampleFlowStep.Archive))
+                {
+                    TryRunGrading(sampleId, alloy, elementConcentrations);
+                }
+                else
+                {
+                    _engine.SubmitTask(SctTaskType.Grading, sampleId, SctTaskType.ReasonProductionGrading, elementConcentrations);
+                    _systemLog.Log(LogCategoryOf(SctTaskType.Grading), $"样品 {sampleId} 分析完成，判级任务已自动入队");
+                }
             }
         }
         else
@@ -505,16 +558,30 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
             _production.UpdateStatus(sampleId, ProductionStatus.Pending, "激发失败，待重新分析");
         }
 
-        // 系数修正计算归 Correction 模块（编排设计文档 §2：本层不做计算）
-        await TransitionToAsync(TaskState.Archiving, ct);
-        await _locks.RunWithLockAsync(WorkflowLockName.SampleArchive, _options.LockTimeoutMs, async () =>
+        // 打标/归档（勾选任一才进入 Archiving；激发失败无结果不放置，样品保持待重新分析）
+        if (spark.Success && (steps.HasFlag(SampleFlowStep.Marking) || steps.HasFlag(SampleFlowStep.Archive)))
         {
-            await Task.Delay(1, ct);    // Stub：归档指令占位
-            return true;
-        }, ct);
+            await TransitionToAsync(TaskState.Archiving, ct);
+            if (steps.HasFlag(SampleFlowStep.Marking))
+            {
+                await RunMarkingAsync(sampleId, ct);
+            }
+
+            if (steps.HasFlag(SampleFlowStep.Archive))
+            {
+                // 归档去向按判定分流：判级数据未接入（无判定结果）时按合格处理，不把未知样送废料
+                var qualified = GetLatestResultPass(sampleId) ?? true;
+                var target = qualified ? flow.QualifiedTarget : flow.WasteTarget;
+                _systemLog.Log(LogCategoryOf(task.TaskType),
+                    $"样品 {sampleId} 判定{(qualified ? "合格" : "不合格")}，归档放置到{target}");
+                await RunArchivePlacementAsync(target, ct);
+                TryUpdateArchivePosition(sampleId, target);
+            }
+        }
 
         await TransitionToAsync(TaskState.Completed, ct);
         _engine.NotifyAnalysisCompleted(sampleId, task.TaskType);
+        return measuredThickness;
     }
 
     /// <summary>
@@ -666,8 +733,9 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
         }
     }
 
-    /// <summary>SCT 分析类任务（标准化/类型标准化）：SCT 子状态链 + 系数更新 + 引擎回喂（编排设计文档 §6）。</summary>
-    private async Task RunSctAnalysisAsync(SctTask task, bool withCoeffUpdate, CancellationToken ct)
+    /// <summary>SCT 分析类任务（标准化/类型标准化）：SCT 子状态链 + 系数更新 + 引擎回喂（编排设计文档 §6）。
+    /// 可选步骤（铣削/打标）按流程设置快照执行；SCT 样合格判定只看厚度，合格样照常回架位（不进归档盒）。</summary>
+    private async Task RunSctAnalysisAsync(SctTask task, bool withCoeffUpdate, FlowSettings flow, CancellationToken ct)
     {
         var sampleId = task.SampleId ?? "Unknown";
         await EnterSubStateAsync(SctSubState.Selecting, ct);
@@ -681,12 +749,17 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
             return true;
         }, ct);
 
-        await EnterSubStateAsync(SctSubState.Milling, ct);
+        if (flow.SctSteps.HasFlag(SampleFlowStep.Milling))
+        {
+            await EnterSubStateAsync(SctSubState.Milling, ct);
+            await RunMillingAsync(sampleId, ct);
+        }
 
         // 模拟真实流程耗时（与生产任务一致）：激发/系数更新/完成落在流程末尾
         await WaitTaskDurationAsync(ct);
 
         await EnterSubStateAsync(SctSubState.Analyzing, ct);
+        await RunVisionSelectionAsync(sampleId, ct);   // 视觉选点（必选；未检测到样品按默认激发位继续）
         var spark = await _locks.RunWithLockAsync(WorkflowLockName.SparkStand, _options.LockTimeoutMs, async () =>
         {
             await _spectrometer.TriggerSparkAsync(sampleId, ct);
@@ -704,7 +777,12 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
             await EnterSubStateAsync(SctSubState.UpdatingCoeff, ct);
         }
 
-        await EnterSubStateAsync(SctSubState.Returning, ct);
+        if (flow.SctSteps.HasFlag(SampleFlowStep.Marking))
+        {
+            await RunMarkingAsync(sampleId, ct);
+        }
+
+        await EnterSubStateAsync(SctSubState.Returning, ct);   // 合格样回架位
         _engine.NotifyAnalysisCompleted(sampleId, task.TaskType);
         if (withCoeffUpdate)
         {
@@ -714,16 +792,16 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
 
     /// <summary>控制检查：分析后按激发结果回喂判定（Stub 阶段 passed=激发成功；Correction 落地后按 LimitType/LimitValue 精确判定）。
     /// 返回合格判定（并入完成日志行的 IsPass；引擎回喂不再单独写日志）。</summary>
-    private async Task<bool> RunControlCheckAsync(SctTask task, CancellationToken ct)
+    private async Task<bool> RunControlCheckAsync(SctTask task, FlowSettings flow, CancellationToken ct)
     {
         var sampleId = task.SampleId ?? "Unknown";
-        var passed = await RunSctAnalysisWithResultAsync(task, ct);
+        var passed = await RunSctAnalysisWithResultAsync(task, flow, ct);
         _engine.NotifyControlResult(sampleId, passed);
         return passed;
     }
 
-    /// <summary>带激发结果的 SCT 分析链（控制检查用；返回激发是否成功）。</summary>
-    private async Task<bool> RunSctAnalysisWithResultAsync(SctTask task, CancellationToken ct)
+    /// <summary>带激发结果的 SCT 分析链（控制检查用；返回激发是否成功）。可选步骤同 <see cref="RunSctAnalysisAsync"/>。</summary>
+    private async Task<bool> RunSctAnalysisWithResultAsync(SctTask task, FlowSettings flow, CancellationToken ct)
     {
         var sampleId = task.SampleId ?? "Unknown";
         await EnterSubStateAsync(SctSubState.Selecting, ct);
@@ -736,12 +814,17 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
             return true;
         }, ct);
 
-        await EnterSubStateAsync(SctSubState.Milling, ct);
+        if (flow.SctSteps.HasFlag(SampleFlowStep.Milling))
+        {
+            await EnterSubStateAsync(SctSubState.Milling, ct);
+            await RunMillingAsync(sampleId, ct);
+        }
 
         // 模拟真实流程耗时（与生产任务一致）：激发/归档/完成落在流程末尾
         await WaitTaskDurationAsync(ct);
 
         await EnterSubStateAsync(SctSubState.Analyzing, ct);
+        await RunVisionSelectionAsync(sampleId, ct);   // 视觉选点（必选）
         var spark = await _locks.RunWithLockAsync(WorkflowLockName.SparkStand, _options.LockTimeoutMs, async () =>
         {
             await _spectrometer.TriggerSparkAsync(sampleId, ct);
@@ -751,6 +834,11 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
         {
             PersistSparkUsage(sampleId);   // 激发成功：使用次数+1、上次使用时间落库（先于引擎回喂）
             ArchiveSparkResult(sampleId, spark);   // 激发结果归档（Analysis_Result）
+        }
+
+        if (flow.SctSteps.HasFlag(SampleFlowStep.Marking))
+        {
+            await RunMarkingAsync(sampleId, ct);
         }
 
         await EnterSubStateAsync(SctSubState.Returning, ct);
@@ -814,10 +902,8 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
     }
 
     /// <summary>
-    /// 判级任务（生产样专用，纯计算无 PLC 动作）：按 AlloyType 类别前缀分发——
-    /// 纯铝样按 GB/T 1196-2023 自动定级；铸造铝样按 GB/T 1173 表3/表4 依合金代号判定（Fe 双档由分析结果自动分档）；
-    /// 更新该样最新一条 Analysis_Result 的 IsPass，定级/超限明细写全流程日志。
-    /// 浓度缺失、类别/代号无法识别 → 记日志后正常完成（不失败）；失败不自动重试。
+    /// 判级任务（生产样专用，纯计算无 PLC 动作）：浓度缺失跳过不失败；失败不自动重试。
+    /// 判定核心见 <see cref="TryRunGrading"/>（勾选归档的生产样就地判级与判级任务共用）。
     /// </summary>
     private Task RunGradingAsync(SctTask task, CancellationToken ct)
     {
@@ -830,13 +916,25 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
         }
 
         var alloy = _production.GetAll().FirstOrDefault(p => p.SampleId == sampleId)?.AlloyType;
+        TryRunGrading(sampleId, alloy, concentrations);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// 判级核心（生产样专用，纯计算）：按 AlloyType 类别前缀分发——纯铝样按 GB/T 1196-2023 自动定级；
+    /// 铸造铝样按 GB/T 1173 表3/表4 依合金代号判定（Fe 双档由分析结果自动分档）；更新该样最新一条
+    /// Analysis_Result 的 IsPass/GradedAlloy，定级/超限明细写全流程日志。
+    /// 返回合格判定；类别/代号无法识别返回 null（未判定、不回写，归档分流按合格处理）。
+    /// </summary>
+    private bool? TryRunGrading(string sampleId, string? alloy, IReadOnlyDictionary<string, double> concentrations)
+    {
         if ((alloy ?? string.Empty).StartsWith(Correction.CompositionStandards.CastingAlloyPrefix, StringComparison.Ordinal))
         {
             if (!Correction.CompositionStandards.TryParseCastingAlloyCode(alloy, out var code))
             {
                 _systemLog.Log(LogCategoryOf(SctTaskType.Grading),
                     $"样品 {sampleId} 铸造铝合金代号无法识别（AlloyType：{alloy}），跳过判定");
-                return Task.CompletedTask;
+                return null;
             }
 
             var casting = Correction.CompositionStandardEvaluator.EvaluateCastingAlloy(code, concentrations);
@@ -846,7 +944,7 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
                     + (casting.FeClass is not null ? $"，Fe {casting.FeClass} 档" : "")
                     + $"，样品 {sampleId}）"
                 : $"铸造铝合金 {casting.AlloyCode} 判定不合格（GB/T 1173）：{string.Join("；", casting.FailedItems)}（样品 {sampleId}）");
-            return Task.CompletedTask;
+            return casting.IsPass;
         }
 
         if (Correction.CompositionStandards.IsRawAluminumAlloy(alloy))
@@ -861,24 +959,53 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
             _systemLog.Log(LogCategoryOf(SctTaskType.Grading), evaluation.IsPass
                 ? $"纯铝自动定级：{evaluation.Grade}（已回写牌号 {gradedAlloy}，GB/T 1196-2023，样品 {sampleId}）"
                 : $"纯铝判定不合格（GB/T 1196）：{string.Join("；", evaluation.FailedItems)}（样品 {sampleId}）");
-            return Task.CompletedTask;
+            return evaluation.IsPass;
         }
 
         _systemLog.Log(LogCategoryOf(SctTaskType.Grading),
             $"样品 {sampleId} 类别暂不支持自动判级（AlloyType：{alloy ?? "未指定"}），跳过判定");
-        return Task.CompletedTask;
+        return null;
     }
 
     /// <summary>
     /// 测高任务：不激发，回读厚度回填策略引擎（编排设计文档 §6 特殊流）。
     /// 返回（回填前厚度，回填后厚度，是否低于最小厚度）——并入完成日志行（引擎回喂不再单独写日志）。
+    /// SCT 组勾选归档时，过薄不合格样在回喂引擎（置 Disabled+报警）之后按废料去向废弃（档案级联处置）。
     /// </summary>
-    private async Task<(double? Before, double After, bool BelowMin)> RunHeightMeasureAsync(SctTask task, CancellationToken ct)
+    private async Task<(double? Before, double After, bool BelowMin)> RunHeightMeasureAsync(
+        SctTask task, CancellationToken ct, FlowSettings? flow = null)
     {
         var sampleId = task.SampleId ?? "Unknown";
         await EnterSubStateAsync(SctSubState.Selecting, ct);
 
         await EnterSubStateAsync(SctSubState.Retrieving, ct);
+        var thickness = await MeasureHeightCoreAsync(sampleId, ct);
+
+        await EnterSubStateAsync(SctSubState.MeasuringHeight, ct);
+
+        // 回填前厚度/最小厚度阈值比较（引擎 §8 厚度流转语义，供完成日志行留痕）
+        var sample = _samples.GetById(sampleId);
+        var before = sample?.CurrentThickness;
+        var belowMin = sample is { } s && thickness < s.MinThickness;
+
+        // 回喂引擎（过薄置 Disabled+报警，否则恢复 Normal）先于废弃处置——
+        // 厚度流转依赖样品档案存在，档案删除必须在全部回喂之后
+        _engine.NotifyHeightMeasured(sampleId, thickness);
+
+        // 过薄不合格且 SCT 组勾选归档：按废料去向废弃（占位放置 + 档案级联处置），此后样品不再抓取
+        if (belowMin && sample is not null
+            && (flow?.SctSteps ?? SampleFlowStep.None).HasFlag(SampleFlowStep.Archive))
+        {
+            await DisposeThinSampleAsync(sample, flow!, ct);
+        }
+
+        await EnterSubStateAsync(SctSubState.Returning, ct);
+        return (before, thickness, belowMin);
+    }
+
+    /// <summary>测高执行核心：RobotLock 内下发测高指令并回读厚度（未回读抛异常）；供 SCT 测高链与生产样流程测高共用。</summary>
+    private async Task<double> MeasureHeightCoreAsync(string sampleId, CancellationToken ct)
+    {
         await _locks.RunWithLockAsync(WorkflowLockName.Robot, _options.LockTimeoutMs, async () =>
         {
             await _send.MeasureHeightAsync(sampleId, ct);
@@ -886,19 +1013,162 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
             return true;
         }, ct);
 
-        await EnterSubStateAsync(SctSubState.MeasuringHeight, ct);
         var status = await _deviceStatus.GetTaskStatusAsync(ct);
-        var thickness = status.MeasuredThickness
+        return status.MeasuredThickness
             ?? throw new InvalidOperationException("测高任务未回读厚度");
+    }
 
-        // 回填前厚度/最小厚度阈值比较（引擎 §8 厚度流转语义，供完成日志行留痕）
-        var sample = _samples.GetById(sampleId);
-        var before = sample?.CurrentThickness;
-        var belowMin = sample is { } s && thickness < s.MinThickness;
+    /// <summary>过薄不合格 SCT 样废弃（SCT 组勾选归档时）：废料去向占位放置 + 归档处置服务级联删除档案
+    /// （含孪生与标准值/控制限，操作日志保留）；未登记架位时仅留痕跳过处置（防御：SCT 样注册必填架位）。</summary>
+    private async Task DisposeThinSampleAsync(SctSample sample, FlowSettings flow, CancellationToken ct)
+    {
+        var target = flow.WasteTarget;
+        _systemLog.Log(LogCategoryOf(SctTaskType.HeightMeasure),
+            $"样品 {sample.SampleId} 厚度低于最小厚度且已勾选归档，按废料放置到{target}");
+        await RunArchivePlacementAsync(target, ct);
 
-        await EnterSubStateAsync(SctSubState.Returning, ct);
-        _engine.NotifyHeightMeasured(sampleId, thickness);
-        return (before, thickness, belowMin);
+        if (string.IsNullOrWhiteSpace(sample.RackPosition) || _archive is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _archive.ArchivePlacedAsync(sample.RackPosition.Trim(), target);
+        }
+        catch (Exception ex)
+        {
+            // 服务内部已兜底常规写库失败；此处仅防参数类异常逃逸中断任务链（换样继续）
+            _errors.Collect(ErrorCodes.UnhandledException, $"样品 {sample.SampleId} 过薄废弃处置异常", sample.SampleId, ex);
+        }
+    }
+
+    /// <summary>铣削步骤（可选）：经 IMillingMachine 抽象下发——铣床未接入返回跳过，按预留流程继续（任务清单 §二.3）；
+    /// 真实铣削失败/超时则抛出（任务失败，不自动重试，走统一错误链）。超时上限取 WorkflowOptions.StepTimeoutMs。</summary>
+    private async Task RunMillingAsync(string sampleId, CancellationToken ct)
+    {
+        if (_milling is null)
+        {
+            _systemLog.Log("设备操作", $"铣床接口未注入，按预留流程跳过铣削（样品 {sampleId}）");
+            return;
+        }
+
+        MillingResult result;
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(_options.StepTimeoutMs);
+            result = await _milling.MillAsync(sampleId, timeoutCts.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException($"铣削指令超时（{_options.StepTimeoutMs}ms，样品 {sampleId}）");
+        }
+
+        if (result.Skipped)
+        {
+            _systemLog.Log("设备操作", $"铣削跳过：{result.Detail}（样品 {sampleId}），直接进入视觉选点");
+            return;
+        }
+
+        if (!result.Completed)
+        {
+            throw new InvalidOperationException($"铣削失败：{result.Detail}（样品 {sampleId}）");
+        }
+
+        _systemLog.Log("设备操作", $"铣削完成：{result.Detail}（样品 {sampleId}）");
+    }
+
+    /// <summary>视觉选点（必选步骤，编排设计 §5 第 4 步）：表面识别 + 激发点规划，结果留痕（坐标回传 PLC 待接线）。
+    /// 未检测到样品 → 错误链 1002 后按默认激发位继续（不中断任务）；服务异常 → 4020、超时 → 4021，任务失败。</summary>
+    private async Task RunVisionSelectionAsync(string sampleId, CancellationToken ct)
+    {
+        if (_vision is null)
+        {
+            _systemLog.Log("设备操作", $"视觉服务未注入，样品 {sampleId} 按默认激发位继续");
+            return;
+        }
+
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(_options.StepTimeoutMs);
+            var surface = await _vision.RecognizeSurfaceAsync(timeoutCts.Token);
+            if (!surface.SampleDetected)
+            {
+                _errors.Collect(ErrorCodes.SampleNotDetected,
+                    $"视觉表面识别未检测到样品（样品 {sampleId}），按默认激发位继续", sampleId);
+            }
+            else
+            {
+                _systemLog.Log("设备操作",
+                    $"视觉表面识别：{surface.SurfaceText}（置信度 {surface.Confidence:P0}，样品 {sampleId}）");
+            }
+
+            var plan = await _vision.PlanSparksAsync(timeoutCts.Token);
+            var summary = string.Join("；", plan.Points.Select(p => $"#{p.Index}({p.X:F1},{p.Y:F1})"));
+            _systemLog.Log("设备操作", $"视觉激发点规划完成（{plan.Points.Count} 点）：{summary}（样品 {sampleId}）");
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            _errors.Collect(ErrorCodes.VisionRequestTimeout,
+                $"视觉选点超时（{_options.StepTimeoutMs}ms，样品 {sampleId}）", sampleId);
+            throw new TimeoutException($"视觉选点超时（样品 {sampleId}）");
+        }
+        catch (Exception ex)
+        {
+            _errors.Collect(ErrorCodes.VisionConnectFailed, $"视觉选点失败（样品 {sampleId}）", sampleId, ex);
+            throw;
+        }
+    }
+
+    /// <summary>激光打标步骤（可选）：经 ILaserMarkingService.PrintAsync 下发——打印指令未接入前为占位（留痕跳过，不失败）。
+    /// 打标内容口径当前为样品编号，真实指令接入后落实。</summary>
+    private async Task RunMarkingAsync(string sampleId, CancellationToken ct)
+    {
+        if (_marking is null)
+        {
+            _systemLog.Log("激光打标", $"打标服务未注入，跳过打标（样品 {sampleId}）");
+            return;
+        }
+
+        var reason = await _marking.PrintAsync(sampleId, ct);
+        if (reason is not null)
+        {
+            _systemLog.Log("激光打标", $"打标步骤跳过：{reason}（样品 {sampleId}）");
+        }
+    }
+
+    /// <summary>归档放置指令占位（归档信号未接入：SampleArchive 锁内固定等待，真实信号接入后改为按应答结束）。</summary>
+    private async Task RunArchivePlacementAsync(string target, CancellationToken ct)
+    {
+        await _locks.RunWithLockAsync(WorkflowLockName.SampleArchive, _options.LockTimeoutMs, async () =>
+        {
+            await Task.Delay(1, ct);    // Stub：归档放置指令占位
+            return true;
+        }, ct);
+        _systemLog.Log("设备操作", $"归档放置指令已下发（目标：{target}）");
+    }
+
+    /// <summary>该样最新一条分析结果的合格判定（无结果返回 null = 未判定，归档分流按合格处理）。</summary>
+    private bool? GetLatestResultPass(string sampleId)
+    {
+        var results = _production.GetResults(sampleId);
+        return results.Count > 0 ? results[0].IsPass : null;
+    }
+
+    /// <summary>归档位置回写（最新一条 Analysis_Result.ArchivePosition；失败进错误链，不阻断流程收尾）。</summary>
+    private void TryUpdateArchivePosition(string sampleId, string target)
+    {
+        try
+        {
+            _production.UpdateLatestResultArchivePosition(sampleId, target);
+        }
+        catch (Exception ex)
+        {
+            _errors.Collect(ErrorCodes.ProductionStatusUpdateFailed,
+                $"样品 {sampleId} 归档位置回写失败（目标 {target}）", sampleId, ex);
+        }
     }
 
     // ==================== 状态机守卫与辅助 ====================
