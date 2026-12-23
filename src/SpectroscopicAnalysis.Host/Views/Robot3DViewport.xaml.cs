@@ -16,7 +16,7 @@ namespace SpectroscopicAnalysis.Host.Views;
 /// 显示缩放（rig.json display：部件绕锚点放大 / 整体间距放大，见 RobotDisplayLayout）只加在分件与场景根上，不进入关节链、不改任何点位。
 /// 设计视角（rig.json camera，2026-12-23）：按取景包围盒与窗口宽高比自动求相机距离——任意窗口尺寸/缩放档位下全部结构入画；
 /// 用户鼠标旋转/缩放后停止自动取景，切回页面（Loaded 重入）恢复设计视角。
-/// 运动可视化（同日）：VM 的活动工位 → 遮挡分件半透明（display.ghost）；规划轨迹/目标点/已走轨迹画在透明叠加视口上，任何结构件都挡不住。
+/// 运动可视化（同日）：VM 的活动工位 → 遮挡分件半透明（display.ghost），指令动作不被设备挡住。
 /// </summary>
 public partial class Robot3DViewport
 {
@@ -56,8 +56,6 @@ public partial class Robot3DViewport
     {
         InitializeComponent();
 
-        // 叠加层随主视口相机逐帧同步（轨道旋转/缩放/设计视角取景都会触发）
-        Viewport.CameraChanged += (_, _) => SyncOverlayCamera();
         // 用户一旦手动改过视角就停止自动取景（Loaded 重入会重置回设计视角）
         Viewport.PreviewMouseLeftButtonDown += MarkUserCamera;
         Viewport.PreviewMouseRightButtonDown += MarkUserCamera;
@@ -69,7 +67,6 @@ public partial class Robot3DViewport
                 ApplyDesignCamera();   // 未动过视角：窗口尺寸/缩放档位变化时重新取景
             }
         };
-        SetupMotionVisualBrushes();
 
         Loaded += OnLoaded;
     }
@@ -111,7 +108,6 @@ public partial class Robot3DViewport
         ApplySlotStates(vm.SlotStates);
         ApplyCarriedSample(vm);
         ApplyStationGhost(vm.ActiveStation);
-        ApplyPlannedVisuals(vm);
     }
 
     /// <summary>场景（相机/标记/机器人模型）是否已构建完成（幂等加载守卫）。</summary>
@@ -297,27 +293,15 @@ public partial class Robot3DViewport
 
             // 整体间距缩放（rig.json display.spacingScale）：整个场景绕相机注视点等比放大——机器人、库位样品、设备同步放大，
             // 各点位两两间距同比放大而相对关系不变，夹爪仍精确落在库位/工位上。注视点取相机视线上的目标点
-            // （Position + LookDirection，不另设魔数），画面中心保持不动；倍数为 1 时不挂变换。
-            // 叠加层根节点挂同一变换（各自实例）：轨迹线/目标标记与缩放后的场景保持重合
-            if (Viewport.Camera is PerspectiveCamera camera)
+            // （Position + LookDirection，不另设魔数），画面中心保持不动；倍数为 1 时不挂变换
+            if (Viewport.Camera is PerspectiveCamera camera
+                && RobotDisplayTransforms.SpacingAbout(camera.Position + camera.LookDirection, display.SpacingScale) is { } spacing)
             {
-                var center = camera.Position + camera.LookDirection;
-                if (RobotDisplayTransforms.SpacingAbout(center, display.SpacingScale) is { } spacing)
-                {
-                    RobotRoot.Transform = spacing;
-                }
-
-                if (RobotDisplayTransforms.SpacingAbout(center, display.SpacingScale) is { } overlaySpacing)
-                {
-                    OverlayRoot.Transform = overlaySpacing;
-                }
+                RobotRoot.Transform = spacing;
             }
 
             // 设计视角配置已加载：按当前窗口尺寸取景替换 OnLoaded 时的临时相机
             ApplyDesignCamera();
-
-            // 工具点标记常驻（其余运动可视化按 VM 状态显示）
-            ToolBall.Visible = true;
 
             LoadingHint.Visibility = Visibility.Collapsed;
             return true;
@@ -362,7 +346,6 @@ public partial class Robot3DViewport
         if (e.PropertyName == nameof(RobotAnimationViewModel.JointAngles))
         {
             ApplyJointAngles(vm.JointAngles);
-            UpdateToolVisual(vm);
         }
         else if (e.PropertyName == nameof(RobotAnimationViewModel.SlotStates))
         {
@@ -377,11 +360,6 @@ public partial class Robot3DViewport
         else if (e.PropertyName == nameof(RobotAnimationViewModel.ActiveStation))
         {
             ApplyStationGhost(vm.ActiveStation);
-        }
-        else if (e.PropertyName == nameof(RobotAnimationViewModel.PlannedToolPath)
-                 || e.PropertyName == nameof(RobotAnimationViewModel.TargetToolPoint))
-        {
-            ApplyPlannedVisuals(vm);
         }
     }
 
@@ -440,7 +418,6 @@ public partial class Robot3DViewport
         }
 
         Viewport.Camera = camera;
-        SyncOverlayCamera();
     }
 
     /// <summary>读取相机配置（与模型加载同一 rig 文件；缺 camera 节返回 null，视口回退内置相机）。</summary>
@@ -455,100 +432,7 @@ public partial class Robot3DViewport
         return RobotCameraOptions.Parse(doc.RootElement, WarnDisplayConfig);
     }
 
-    /// <summary>叠加视口自己的相机（Viewport3D 无相机时的默认 PerspectiveCamera 是冻结只读的，不能复用）。</summary>
-    private PerspectiveCamera? _overlayCamera;
-
-    /// <summary>叠加视口相机与主视口逐帧同步（位置/朝向/视场一致），目标环朝向随视线翻转（始终正对相机）。</summary>
-    private void SyncOverlayCamera()
-    {
-        if (Viewport.Camera is not PerspectiveCamera main)
-        {
-            return;
-        }
-
-        if (_overlayCamera is null)
-        {
-            OverlayViewport.Camera = _overlayCamera = new PerspectiveCamera();
-        }
-
-        var overlay = _overlayCamera;
-        overlay.Position = main.Position;
-        overlay.LookDirection = main.LookDirection;
-        overlay.UpDirection = main.UpDirection;
-        overlay.FieldOfView = main.FieldOfView;
-        overlay.NearPlaneDistance = main.NearPlaneDistance;
-        overlay.FarPlaneDistance = main.FarPlaneDistance;
-        UpdateTargetRing();
-    }
-
-    /// <summary>按当前目标点与相机视线更新目标环/球：环面（TorusVisual3D 建于 XY 平面、法向 +Z）旋到正对相机再平移到目标点。</summary>
-    private void UpdateTargetRing()
-    {
-        if (_targetPoint is not { } point)
-        {
-            TargetRing.Visible = false;
-            TargetBall.Visible = false;
-            return;
-        }
-
-        TargetRing.Visible = true;
-        TargetBall.Visible = true;
-        TargetBall.Center = point;
-
-        var facing = Viewport.Camera is PerspectiveCamera { LookDirection.Length: > 1e-9 } camera
-            ? -camera.LookDirection
-            : new Vector3D(0, 0, 1);
-        facing.Normalize();
-        var group = new Transform3DGroup();
-        var axis = Vector3D.CrossProduct(new Vector3D(0, 0, 1), facing);
-        if (axis.Length > 1e-9)
-        {
-            axis.Normalize();
-            var angle = Math.Acos(Math.Max(-1.0, Math.Min(1.0, facing.Z))) * 180.0 / Math.PI;
-            group.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(axis, angle)));
-        }
-
-        group.Children.Add(new TranslateTransform3D(point.X, point.Y, point.Z));
-        TargetRing.Transform = group;
-    }
-
-    // ==================== 运动可视化（工位半透明 + 轨迹线/目标标记/工具点，叠加层） ====================
-
-    /// <summary>目标点（世界坐标；null = 无目标标记）。</summary>
-    private Point3D? _targetPoint;
-
-    /// <summary>给叠加层可视化配主题色（只取资源键；构造时一次）。材质 = 漫反射 + 自发光：任何角度都醒目。</summary>
-    private void SetupMotionVisualBrushes()
-    {
-        PlannedLine.Color = ColorResource("Color.Robot.Trajectory.Planned");
-        TraveledLine.Color = ColorResource("Color.Robot.Trajectory.Traveled");
-        var target = BrushResource("Brush.Robot.Target");
-        var traveled = BrushResource("Brush.Robot.Trajectory.Traveled");
-        TargetRing.Material = EmissiveMaterialOf(target);
-        TargetBall.Material = EmissiveMaterialOf(target);
-        ToolBall.Material = EmissiveMaterialOf(traveled);
-
-        // 初始隐藏（MeshElement3D.Visible）
-        TargetRing.Visible = false;
-        TargetBall.Visible = false;
-        ToolBall.Visible = false;
-    }
-
-    /// <summary>漫反射 + 自发光组合材质（叠加层标记在任何光照角度下都醒目）。</summary>
-    private static MaterialGroup EmissiveMaterialOf(Brush brush) => new()
-    {
-        Children = { new DiffuseMaterial { Brush = brush }, new EmissiveMaterial { Brush = brush } },
-    };
-
-    /// <summary>主题颜色资源（Color.* 键；取不到给中灰占位，不影响其余功能）。</summary>
-    private static System.Windows.Media.Color ColorResource(string key) =>
-        System.Windows.Application.Current.TryFindResource(key) is System.Windows.Media.Color color
-            ? color
-            : System.Windows.Media.Color.FromRgb(0x9C, 0xA3, 0xAF);
-
-    /// <summary>主题画刷资源（Brush.* 键）。</summary>
-    private static Brush BrushResource(string key) =>
-        System.Windows.Application.Current.TryFindResource(key) as Brush ?? Brushes.Gray;
+    // ==================== 运动可视化（工位半透明） ====================
 
     /// <summary>按活动工位切换场景分件半透明（rig.json display.ghost / display.ghostOpacity）：执行该工位指令时遮挡它的分件换装
     /// 克隆的半透明材质，无工位/未列出的分件复原原件。克隆材质的画刷为深拷贝（不碰主题资源原件），颜色键与原材质不变（AGENTS.md 规则 13）。</summary>
@@ -597,70 +481,6 @@ public partial class Robot3DViewport
 
         return clone;
     }
-
-    /// <summary>应用 VM 的规划轨迹与目标点（新指令/停止时触发）：新指令清空已走轨迹并以当前工具点起步；停止只清规划线与目标，已走轨迹保留。</summary>
-    private void ApplyPlannedVisuals(RobotAnimationViewModel vm)
-    {
-        // 规划轨迹线：VM 世界坐标 → 叠加层点集（相邻点连成折线）
-        var planned = PlannedLine.Points;
-        planned.Clear();
-        var path = vm.PlannedToolPath;
-        for (var i = 1; i < path.Length; i++)
-        {
-            planned.Add(ToPoint3D(path[i - 1]));
-            planned.Add(ToPoint3D(path[i]));
-        }
-
-        // 目标标记：有目标点才显示（环 + 球），环朝向随当前相机视线
-        _targetPoint = vm.TargetToolPoint is { } target ? ToPoint3D(target) : null;
-        UpdateTargetRing();
-
-        // 新指令的规划轨迹非空 → 已走轨迹从头记（停止时规划轨迹为空，不清，已走轨迹保留）
-        if (path.Length > 0)
-        {
-            TraveledLine.Points.Clear();
-            if (_chainHead is not null && _basePlacement is not null)
-            {
-                TraveledLine.Points.Add(WorldToolPoint(vm.JointAngles));
-            }
-        }
-    }
-
-    /// <summary>逐帧更新工具点标记与已走轨迹（随 VM 关节角刷新）：工具点 = 正运动学 TCP 经整体摆放变换到世界坐标。</summary>
-    private void UpdateToolVisual(RobotAnimationViewModel vm)
-    {
-        if (_chainHead is null || _basePlacement is null)
-        {
-            return;
-        }
-
-        var tool = WorldToolPoint(vm.JointAngles);
-        ToolBall.Center = tool;
-        if (vm.IsMoving)
-        {
-            // 运动中累积已走轨迹：离上一点足够远才记（避免停留段堆点）
-            var points = TraveledLine.Points;
-            if (points.Count == 0 || (points[^1] - tool).Length > 5)
-            {
-                points.Add(tool);
-            }
-        }
-    }
-
-    /// <summary>当前关节角下的工具点（世界坐标）：FK（RobotKinematics，与视觉树变换链同构）→ basePlacement 摆放。
-    /// 显示缩放下关节轴心/TCP 均为不动点，该点与屏幕上夹爪位置始终一致。</summary>
-    private Point3D WorldToolPoint(double[] angles)
-    {
-        var tcp = RobotKinematics.Forward(angles).Position;
-        var placement = _basePlacement!;
-        var rotated = new Vec3(
-            tcp.X * Math.Cos(placement.RotZDeg * Math.PI / 180) - tcp.Y * Math.Sin(placement.RotZDeg * Math.PI / 180),
-            tcp.X * Math.Sin(placement.RotZDeg * Math.PI / 180) + tcp.Y * Math.Cos(placement.RotZDeg * Math.PI / 180),
-            tcp.Z);
-        return new Point3D(placement.Pos.X + rotated.X, placement.Pos.Y + rotated.Y, placement.Pos.Z + rotated.Z);
-    }
-
-    private static Point3D ToPoint3D(Vec3 v) => new(v.X, v.Y, v.Z);
 
     // ==================== 货架库位分件（slots.json + 子结构 STL；状态着色/空位隐藏） ====================
 

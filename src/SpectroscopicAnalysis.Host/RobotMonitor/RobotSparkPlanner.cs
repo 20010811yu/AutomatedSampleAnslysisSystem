@@ -122,7 +122,7 @@ public static class RobotSparkPlanner
         var retreat = RobotKinematics.Inverse(pose.Position - orientation * new Vec3(RetreatMillimeters, 0, 0), orientation, spark)!;
         steps.Add(new GraspStep(retreat, $"激发 退离 {RetreatMillimeters:0}mm", null, SampleAction.None));
         RobotGraspPlanner.AddStandby(steps, back, standby, "激发完成：已退离激发台，样品仍在夹爪中");
-        return new GraspSequence(steps, Mat3.Rz(placement.RotZDeg) * (orientation * new Vec3(1, 0, 0)), placement.ToWorld(pose.Position));
+        return new GraspSequence(steps, Mat3.Rz(placement.RotZDeg) * (orientation * new Vec3(1, 0, 0)));
     }
 
     /// <summary>激发位工具点（机器人坐标系）：样品中心水平对准夹具轴线，高度 = 台面 + <see cref="HoverHeight"/>。</summary>

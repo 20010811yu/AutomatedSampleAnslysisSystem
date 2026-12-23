@@ -254,44 +254,4 @@ public sealed class RobotMotionContinuityTests
             Assert.True(merged[^1].Name.StartsWith("待命位（", StringComparison.Ordinal), $"「{name}」末段应为回到待命位");
         }
     }
-
-    [Fact]
-    public void 各动作序列_目标点为对应工位作业点_取出放回为库位中心()
-    {
-        var scene = RobotSceneAssets.Current;
-        var placement = scene.Placement!;
-        var context = new CollisionContext(null, []);
-
-        // 取出/放回：目标点 = 库位中心（slots.json）
-        var pick = RobotGraspPlanner.PlanPick(scene.Slots["A13"], "A13", "A13", placement, RobotPoses.Home, context, scene.Slots)!;
-        var put = RobotGraspPlanner.PlanReturn(scene.Slots["B16"], "B16", "B16", placement, RobotPoses.Home, context, scene.Slots)!;
-        AssertVec3(scene.Slots["A13"], pick.TargetWorld, 1e-6);
-        AssertVec3(scene.Slots["B16"], put.TargetWorld, 1e-6);
-
-        // 各工位：目标点 = 规划器点位（工具点世界坐标）
-        var spark = RobotSparkPlanner.Plan(placement, RobotPoses.Home, context)!;
-        AssertVec3(new Vec3(RobotSparkPlanner.CenterWorld.X, RobotSparkPlanner.CenterWorld.Y, RobotSparkPlanner.SparkToolZ), spark.TargetWorld, 1e-6);
-
-        var archive = RobotArchivePlanner.Plan(RobotArchivePlanner.Box(2)!, placement, RobotPoses.Home, context)!;
-        AssertVec3(RobotArchivePlanner.ToolCenterWorld(RobotArchivePlanner.Box(2)!), archive.TargetWorld, 1e-6);
-
-        var waste = RobotWastePlanner.Plan(placement, RobotPoses.Home, context)!;
-        AssertVec3(RobotWastePlanner.ToolCenterWorld, waste.TargetWorld, 1e-6);
-
-        // 测厚 / 打标 / 视觉：目标点 = 悬停位工具点（世界坐标 = 点位 XY、按样品厚度折算的 Z）
-        var thickness = RobotThicknessPlanner.Plan(placement, RobotPoses.Home, context)!;
-        Assert.NotNull(thickness.TargetWorld);
-        var mark = RobotMarkPlanner.Plan(placement, RobotPoses.Home, context)!;
-        AssertVec3(new Vec3(RobotMarkPlanner.CenterWorld.X, RobotMarkPlanner.CenterWorld.Y, RobotMarkPlanner.MarkSurfaceZ - RobotMarkPlanner.SampleThickness / 2), mark.TargetWorld, 1e-6);
-        var vision = RobotVisionPlanner.Plan(placement, RobotPoses.Home, context)!;
-        AssertVec3(new Vec3(RobotVisionPlanner.CenterWorld.X, RobotVisionPlanner.CenterWorld.Y, RobotVisionPlanner.CaptureSurfaceZ - RobotVisionPlanner.SampleThickness / 2), vision.TargetWorld, 1e-6);
-    }
-
-    private static void AssertVec3(Vec3 expected, Vec3? actual, double tolerance)
-    {
-        Assert.NotNull(actual);
-        Assert.True(Math.Abs(expected.X - actual!.Value.X) <= tolerance && Math.Abs(expected.Y - actual.Value.Y) <= tolerance
-            && Math.Abs(expected.Z - actual.Value.Z) <= tolerance,
-            $"目标点 ({actual.Value.X},{actual.Value.Y},{actual.Value.Z}) 应为 ({expected.X},{expected.Y},{expected.Z})");
-    }
 }

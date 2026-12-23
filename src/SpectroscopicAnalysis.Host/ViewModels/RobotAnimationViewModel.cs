@@ -159,14 +159,6 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     [ObservableProperty]
     private RobotStandbyGroup? _activeStation;
 
-    /// <summary>当前指令的规划轨迹（世界坐标工具点序列，含起点当前位）：视口画细线；停止时清空、新指令替换、到位后保留供查看。</summary>
-    [ObservableProperty]
-    private Vec3[] _plannedToolPath = [];
-
-    /// <summary>当前指令的作业点（世界坐标；null = 无目标标记，如回原点）。视口画目标环与球。</summary>
-    [ObservableProperty]
-    private Vec3? _targetToolPoint;
-
     /// <summary>刷新货架库位占用状态（档案查询在后台线程；结果整体替换触发视口重渲染）。
     /// 手动进料位 <see cref="ManualFeedCode"/> 与进料带待夹取位 <see cref="FeedACode"/> / <see cref="FeedBCode"/> 不绑定样品档案，
     /// 恒记为常驻生产样（被夹爪携带时由视口按携带状态隐藏）。</summary>
@@ -229,12 +221,12 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     [RelayCommand]
     private Task FeedB() => GraspSlotAsync(FeedBCode, FeedBLabel);
 
-    /// <summary>回原点：运动到全零位。轨迹线画到原点位，无目标标记。</summary>
+    /// <summary>回原点：运动到全零位。</summary>
     [RelayCommand]
     private void MoveToHome()
     {
         ClearMotionQueue();
-        SetMotionVisuals(null, [RobotPoses.Home], null);
+        ActiveStation = null;
         MoveTo(RobotPoses.Home, "原点");
     }
 
@@ -248,7 +240,7 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     }
 
     /// <summary>各指令入口共用：立即停止当前运动并丢弃未执行的后续段（新指令自停止位置重新规划），
-    /// 同时清空活动工位与规划轨迹/目标标记（新指令规划成功后再置位）。</summary>
+    /// 同时清空活动工位（新指令规划成功后再置位）。</summary>
     private void CancelCurrentMotion()
     {
         lock (_motionLock)
@@ -259,8 +251,6 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
 
         IsMoving = false;
         ActiveStation = null;
-        PlannedToolPath = [];
-        TargetToolPoint = null;
     }
 
     /// <summary>
@@ -337,45 +327,11 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
         PlaySequence(sequence, RobotStandby.ForSlot(positionCode));
     }
 
-    /// <summary>启动一条指令序列（UI 线程）：先更新运动可视状态（活动工位 + 规划轨迹 + 目标点），再按段播放。</summary>
+    /// <summary>启动一条指令序列（UI 线程）：记录活动工位（视口把该工位的遮挡分件半透明），再按段播放。</summary>
     private void PlaySequence(GraspSequence sequence, RobotStandbyGroup? station)
     {
-        SetMotionVisuals(station, sequence.Steps.Select(s => s.Angles).ToList(), sequence.TargetWorld);
-        Play(sequence.Steps);
-    }
-
-    /// <summary>
-    /// 更新运动可视状态（UI 线程）：记录活动工位（视口把该工位的遮挡分件半透明），并由途经姿态正解出规划轨迹
-    /// （起点为当前显示位，终点为序列末位；世界坐标工具点序列）与目标点（视口画轨迹线与目标标记）。
-    /// 摆放位姿缺失时只清空轨迹与目标（不阻断运动）。
-    /// </summary>
-    private void SetMotionVisuals(RobotStandbyGroup? station, IReadOnlyList<double[]> poses, Vec3? target)
-    {
         ActiveStation = station;
-        var placement = RobotSceneAssets.Current.Placement;
-        if (placement is null)
-        {
-            PlannedToolPath = [];
-            TargetToolPoint = null;
-            return;
-        }
-
-        // 途经姿态可能大量重复（停留段/合并段）：跳过与上一点相同的角度，轨迹线不叠线段
-        var points = new List<Vec3> { placement.ToWorld(RobotKinematics.Forward(_displayAngles).Position) };
-        double[]? previous = null;
-        foreach (var pose in poses)
-        {
-            if (previous is not null && MaxDelta(previous, pose) < 1e-9)
-            {
-                continue;
-            }
-
-            points.Add(placement.ToWorld(RobotKinematics.Forward(pose).Position));
-            previous = pose;
-        }
-
-        PlannedToolPath = points.ToArray();
-        TargetToolPoint = target;
+        Play(sequence.Steps);
     }
 
     /// <summary>
@@ -425,8 +381,7 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
         return segments;
     }
 
-    /// <summary>停止运行：立即停止当前运动（停在当前位置，不再有后续动作）。清空活动工位与规划轨迹/目标标记，
-    /// 已走轨迹由视口保留至下一条指令。</summary>
+    /// <summary>停止运行：立即停止当前运动（停在当前位置，不再有后续动作）。清空活动工位（遮挡分件复原不透明）。</summary>
     [RelayCommand]
     private void StopMotion()
     {
@@ -439,8 +394,6 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
         CurrentActionText = "已停止";
         IsMoving = false;
         ActiveStation = null;
-        PlannedToolPath = [];
-        TargetToolPoint = null;
     }
 
     /// <summary>运动到单个目标（UI 线程调用；超限目标直接忽略）。</summary>
@@ -579,7 +532,7 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
 
                             CurrentActionText = arrivalText ?? $"已到位：{arrived}";
                             IsMoving = false;
-                            ActiveStation = null;   // 整条序列完成：活动工位半透明复原（规划轨迹与目标保留供查看）
+                            ActiveStation = null;   // 整条序列完成：活动工位半透明复原
                         }
                         else if (moving)
                         {

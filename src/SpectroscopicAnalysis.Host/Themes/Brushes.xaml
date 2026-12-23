@@ -61,10 +61,6 @@
     <SolidColorBrush x:Key="Brush.Robot.Conveyor" Color="{StaticResource Color.Robot.Conveyor}" />
     <SolidColorBrush x:Key="Brush.Robot.Zujian" Color="{StaticResource Color.Robot.Zujian}" />
     <SolidColorBrush x:Key="Brush.Robot.ProductionSample" Color="{StaticResource Color.Robot.ProductionSample}" />
-  <!-- 机器人三维运动可视化叠加层（轨迹线/目标标记，与 Colors.xaml Robot.Trajectory 段对应） -->
-  <SolidColorBrush x:Key="Brush.Robot.Trajectory.Planned" Color="{StaticResource Color.Robot.Trajectory.Planned}" />
-  <SolidColorBrush x:Key="Brush.Robot.Trajectory.Traveled" Color="{StaticResource Color.Robot.Trajectory.Traveled}" />
-  <SolidColorBrush x:Key="Brush.Robot.Target" Color="{StaticResource Color.Robot.Target}" />
 
     <!-- HandyControl 主题键覆盖（核心集；合并顺序保证覆盖生效） -->
     <SolidColorBrush x:Key="PrimaryBrush" Color="{StaticResource Color.Primary}" />

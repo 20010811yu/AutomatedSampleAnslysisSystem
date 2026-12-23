@@ -22,8 +22,7 @@ public sealed record GraspStep(double[] Angles, string Name, string? ArrivalText
 
 /// <summary>一次取出/放回的完整运动序列。</summary>
 /// <param name="ApproachWorld">所选进给方向（世界坐标水平单位向量）。</param>
-/// <param name="TargetWorld">本序列的作业点（世界坐标，库位中心或工位工具点）：三维视口据此画目标标记；无作业点（如回原点）为 null。</param>
-public sealed record GraspSequence(IReadOnlyList<GraspStep> Steps, Vec3 ApproachWorld, Vec3? TargetWorld = null);
+public sealed record GraspSequence(IReadOnlyList<GraspStep> Steps, Vec3 ApproachWorld);
 
 /// <summary>
 /// 货架库位抓取规划。
@@ -157,7 +156,7 @@ public static class RobotGraspPlanner
             AddLine(steps, core.Push, $"抓取 {label} 推进", $"抓取 {label} 抓取位", null, SampleAction.Attach);
             AddLine(steps, core.Pull, $"取出 {label}", $"取出 {label}", null, SampleAction.None);
             AddStandby(steps, back, standby, $"已取出：{label}");
-            return new GraspSequence(steps, core.Approach, slotWorld);
+            return new GraspSequence(steps, core.Approach);
         }
 
         return null;
@@ -185,7 +184,7 @@ public static class RobotGraspPlanner
                 continue;
             }
 
-            return BuildReturn(label, head, transit, core, standby, back, slotWorld);
+            return BuildReturn(label, head, transit, core, standby, back);
         }
 
         return null;
@@ -236,7 +235,7 @@ public static class RobotGraspPlanner
 
     /// <summary>组装放回序列步骤：到待命位 → 进场（末位即预放置位）→ 推入 → 松开 → 退出 → 回到待命位。</summary>
     private static GraspSequence BuildReturn(string label, IReadOnlyList<double[]> head, IReadOnlyList<double[]> transit,
-        GraspCore core, RobotStandby standby, IReadOnlyList<double[]> back, Vec3 slotWorld)
+        GraspCore core, RobotStandby standby, IReadOnlyList<double[]> back)
     {
         var steps = new List<GraspStep>();
         AddStandby(steps, head, standby, action: $"放回 {label}");
@@ -244,7 +243,7 @@ public static class RobotGraspPlanner
         AddLine(steps, core.Push, $"放回 {label} 推入", $"放回 {label} 放置位", null, SampleAction.Detach);
         AddLine(steps, core.Pull, $"放回 {label} 退出", $"放回 {label} 退出", null, SampleAction.None);
         AddStandby(steps, back, standby, $"已放回：{label}");
-        return new GraspSequence(steps, core.Approach, slotWorld);
+        return new GraspSequence(steps, core.Approach);
     }
 
     /// <summary>待命位路径记为运动段：段名为「待命位（组名）」，序列首段带动作名（「&lt;动作&gt;：待命位（组名）」，点击后即时可见要去哪个点位）；

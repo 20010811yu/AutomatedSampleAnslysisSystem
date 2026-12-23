@@ -70,8 +70,4 @@
     <Color x:Key="Color.Robot.SparkStand">#FF8C00</Color>
     <!-- 生产样（手动进料位 M01：CAD D55X8 下 SOLID，放在 fenxishebei-BASE-04-1 平板上；进料带待夹取位 CA/CB：传送带A/B 带面上的生产样；用户指定固定色） -->
     <Color x:Key="Color.Robot.ProductionSample">#B0C4DE</Color>
-    <!-- 机器人三维运动可视化（2026-12-23，叠加层标记专用，与结构件材质色区分）：规划轨迹淡蓝（未走）/ 已走轨迹琥珀（醒目）/ 目标点玫瑰（注意） -->
-    <Color x:Key="Color.Robot.Trajectory.Planned">#60A5FA</Color>
-    <Color x:Key="Color.Robot.Trajectory.Traveled">#F59E0B</Color>
-    <Color x:Key="Color.Robot.Target">#F43F5E</Color>
 </ResourceDictionary>

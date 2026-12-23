@@ -12,19 +12,6 @@
             <ModelVisual3D x:Name="RobotRoot" />
         </helix:HelixViewport3D>
 
-        <!-- 运动可视化叠加层（纯视觉，2026-12-23）：与主视口同一相机的透明视口，画在主场景之上——
-             规划轨迹细线 / 已走轨迹粗线 / 目标点圆环+球 / 工具点球，任何结构件都挡不住。
-             不参与命中测试（鼠标操作全部落到下层 Helix 视口）；相机与目标环朝向由代码后置随主视口逐帧同步 -->
-        <Viewport3D x:Name="OverlayViewport" IsHitTestVisible="False" ClipToBounds="True">
-            <helix:DefaultLights />
-            <ModelVisual3D x:Name="OverlayRoot" />
-            <helix:LinesVisual3D x:Name="PlannedLine" Thickness="1.5" />
-            <helix:LinesVisual3D x:Name="TraveledLine" Thickness="3" />
-            <helix:TorusVisual3D x:Name="TargetRing" TorusDiameter="130" TubeDiameter="10" ThetaDiv="48" />
-            <helix:SphereVisual3D x:Name="TargetBall" Radius="18" />
-            <helix:SphereVisual3D x:Name="ToolBall" Radius="12" />
-        </Viewport3D>
-
         <!-- 模型加载提示（首帧异步加载 STL 期间显示） -->
         <TextBlock x:Name="LoadingHint" HorizontalAlignment="Center" VerticalAlignment="Center"
                    Text="机器人模型加载中…" Style="{StaticResource Text.Caption}"

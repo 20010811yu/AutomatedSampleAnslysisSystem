@@ -118,7 +118,7 @@ public static class RobotVisionPlanner
         steps.Add(new GraspStep(retreat, $"视觉拍照 退离 {RetreatMillimeters:0}mm", null, SampleAction.None));
         RobotGraspPlanner.AddStandby(steps, back, standby, "视觉拍照完成：已退离视觉点位，样品仍在夹爪中");
         var toolDirection = Mat3.Rz(placement.RotZDeg) * (RobotKinematics.Forward(capture).Orientation * new Vec3(1, 0, 0));
-        return new GraspSequence(steps, toolDirection, placement.ToWorld(RobotKinematics.Forward(capture).Position));
+        return new GraspSequence(steps, toolDirection);
     }
 
     /// <summary>拍照位工具点（机器人坐标系）：样品中心水平对准方孔中心，高度 = 拍摄面（样品上表面）− 厚度/2。</summary>

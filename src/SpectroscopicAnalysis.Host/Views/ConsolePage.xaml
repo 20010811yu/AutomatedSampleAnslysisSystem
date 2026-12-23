@@ -404,7 +404,7 @@
                                   SelectedItem="{Binding Robot.SelectedSpeed}" />
                         <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,12,0"
                                    Foreground="{DynamicResource Brush.Text.Secondary}"
-                                   Text="左键旋转 · 滚轮缩放 · 淡蓝线规划轨迹 · 琥珀线已走轨迹 · 玫瑰环目标点" />
+                                   Text="左键旋转 · 滚轮缩放" />
                         <TextBlock Text="机器人三维监控" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
                     </DockPanel>
                     <WrapPanel Grid.Row="1" Margin="0,0,0,8">

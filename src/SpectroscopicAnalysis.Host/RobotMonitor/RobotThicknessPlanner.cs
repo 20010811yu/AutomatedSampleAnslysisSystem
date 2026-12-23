@@ -103,7 +103,7 @@ public static class RobotThicknessPlanner
         steps.Add(new GraspStep(hover, $"测厚 J6 回转 {RotateDegrees:0}°", null, SampleAction.None));
         RobotGraspPlanner.AddStandby(steps, back, standby, "测厚完成：已回转，样品仍在夹爪中");
         var toolDirection = Mat3.Rz(placement.RotZDeg) * (RobotKinematics.Forward(hover).Orientation * new Vec3(1, 0, 0));
-        return new GraspSequence(steps, toolDirection, placement.ToWorld(RobotKinematics.Forward(hover).Position));
+        return new GraspSequence(steps, toolDirection);
     }
 
     /// <summary>J6 加上 <paramref name="delta"/> 后的新关节角；超出 J6 限幅返回 null。</summary>
