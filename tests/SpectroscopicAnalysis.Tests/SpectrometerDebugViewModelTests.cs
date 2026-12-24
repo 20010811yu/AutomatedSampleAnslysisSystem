@@ -175,13 +175,13 @@ public sealed class SpectrometerDebugViewModelTests
 
         Assert.Equal(1, client.CallCounts[150]);
         var option = Assert.Single(vm.MethodOptions);
-        Assert.Equal("FE00", option.MethodId);
-        Assert.Equal(1, option.OffsetTypeId);
-        // 选中下拉项即回填入参
+        Assert.Equal(349, option.MethodId);
+        Assert.Equal(895, option.OffsetTypeId);
+        // 选中下拉项即回填入参（数字方法 ID 转字符串填入 110 入参框）
         vm.SelectedMethod = option;
-        Assert.Equal("FE00", vm.MethodId);
-        Assert.Equal(1, vm.OffsetTypeId);
-        Assert.Contains("\"MethodID\":\"FE00\"", vm.LastResponseJson);
+        Assert.Equal("349", vm.MethodId);
+        Assert.Equal(895, vm.OffsetTypeId);
+        Assert.Contains("\"MethodID\":349", vm.LastResponseJson);
     }
 
     [Fact]

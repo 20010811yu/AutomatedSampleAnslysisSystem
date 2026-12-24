@@ -99,33 +99,41 @@ public class GnrMessageTests
     }
 
     [Fact]
-    public void 方法信息响应_协议文档示例嵌套结构完整映射()
+    public void 方法信息响应_真机报文字段完整映射()
     {
+        // 2026-12-24 现场真机 150 响应节选（Cast Iron）：
+        // MethodID 为数字、偏移标样字段名带斜杠 Offset/TypeSTD、标准化时间为 LastStd、
+        // 元素 ID 字段名为 ID、参考强度为 Ref_Int、元素下含文档未记载的 Coeff 漂移校正系数
         var json = """
-            {"ID_COMMAND":150,"TIMESTAMP":"2026-11-18 14:30:23","AVAILABLEMETHODS":[
-              {"MethodName":"Fe Orientation","MethodID":"FE00",
-               "OffsetTypeSTD":[{"ID":1,"Name":"Offset 1"}],
-               "LastSTD":"2026-06-15 08:10:23",
-               "STDSamples":[{"Order":1,"Name":"RN14"},{"Order":2,"Name":"RN13"},{"Order":3,"Name":"RH18"}],
+            {"ID_COMMAND":150,"TIMESTAMP":"2026-12-24 09:28:15","AVAILABLEMETHODS":[
+              {"MethodName":"Cast Iron","MethodID":349,
+               "Offset/TypeSTD":[{"ID":895,"Name":"Cast Iron"}],
+               "LastStd":"2026-08-05 10:53:39",
+               "STDSamples":[{"Order":0,"Name":"RE12/375"},{"Order":3,"Name":"RG13/1080"}],
                "Elements":[
-                 {"ElementID":2,"Name":"Si","Samples":[{"Name":"RN13","RefIntensity":2.43},{"Name":"RH18","RefIntensity":1.09}]},
-                 {"ElementID":3,"Name":"C","Samples":[{"Name":"RN14","RefIntensity":1.81},{"Name":"RH18","RefIntensity":0.54}]}]}]}
+                 {"ID":6948,"Name":"C","Coeff":[-0.000610546264107149,1.033425920296474,0],
+                  "Samples":[{"Name":"RE12/375","Ref_Int":0.0155797644935178}]},
+                 {"ID":6949,"Name":"Si","Coeff":[-0.000610546264107149,1.033425920296474,0],
+                  "Samples":[{"Name":"RE12/375","Ref_Int":0.00454153773153533}]}]}]}
             """;
         var response = Deserialize<GnrMethodInfoResponse>(json);
 
         var method = Assert.Single(response.AvailableMethods);
-        Assert.Equal("Fe Orientation", method.MethodName);
-        Assert.Equal("FE00", method.MethodId);
-        Assert.Equal(new DateTime(2026, 6, 15, 8, 10, 23), method.LastStandardization);
+        Assert.Equal("Cast Iron", method.MethodName);
+        Assert.Equal(349, method.MethodId);
+        Assert.Equal(new DateTime(2026, 8, 5, 10, 53, 39), method.LastStandardization);
         var stdSample = Assert.Single(method.OffsetTypeStds);
-        Assert.Equal((1, "Offset 1"), (stdSample.Id, stdSample.Name));
-        Assert.Equal(3, method.StdSamples.Count);
+        Assert.Equal((895, "Cast Iron"), (stdSample.Id, stdSample.Name));
+        Assert.Equal(2, method.StdSamples.Count);
         Assert.Equal(2, method.Elements.Count);
 
-        var si = method.Elements[0];
-        Assert.Equal(("Si", 2), (si.Name, si.ElementId));
-        Assert.Equal(2.43, si.Samples[0].RefIntensity);
-        Assert.Equal("RH18", si.Samples[1].Name);
+        var si = method.Elements[1];
+        Assert.Equal(("Si", 6949), (si.Name, si.ElementId));
+        Assert.Equal(-0.000610546264107149, si.Coefficients[0]);
+        Assert.Equal(1.033425920296474, si.Coefficients[1]);
+        Assert.Equal(0, si.Coefficients[2]);
+        Assert.Equal(0.00454153773153533, si.Samples[0].RefIntensity);
+        Assert.Equal("RE12/375", si.Samples[0].Name);
     }
 
     [Fact]

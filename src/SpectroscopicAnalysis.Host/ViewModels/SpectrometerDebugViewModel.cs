@@ -346,7 +346,8 @@ public sealed partial class SpectrometerDebugViewModel : ObservableObject
         {
             return;
         }
-        MethodId = value.MethodId;
+        // 110 的 METHOD_ID 线格式尚未经真机报文确认，VM 侧保持字符串（下拉数字 ID 转字符串回填）
+        MethodId = value.MethodId.ToString();
         OffsetTypeId = value.OffsetTypeId;
     }
 
@@ -746,8 +747,8 @@ public sealed partial class SpectrometerDebugViewModel : ObservableObject
     };
 }
 
-/// <summary>150 响应的方法摘要（110 命令入参快捷选择用；VM 不返回 WPF 类型，纯数据记录）。</summary>
-public sealed record GnrMethodOption(string MethodId, string MethodName, int OffsetTypeId)
+/// <summary>150 响应的方法摘要（110 命令入参快捷选择用；VM 不返回 WPF 类型，纯数据记录）。MethodId 为真机数字方法 ID。</summary>
+public sealed record GnrMethodOption(int MethodId, string MethodName, int OffsetTypeId)
 {
     /// <summary>下拉显示文本（方法 ID + 名称）。</summary>
     public string Display => $"{MethodId}（{MethodName}）";

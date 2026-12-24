@@ -99,15 +99,26 @@ public sealed class FakeGnrOesClient : IGnrOesClient
     {
         Count(150);
         ThrowIfSet();
+        // 按真机 150 报文结构构造（MethodID 数字 + Offset/TypeSTD + 元素 ID/Ref_Int/Coeff）
         return Task.FromResult(new GnrMethodInfoResponse
         {
             AvailableMethods =
             [
                 new GnrMethodInfo
                 {
-                    MethodName = "Fe Orientation",
-                    MethodId = "FE00",
-                    OffsetTypeStds = [new GnrOffsetTypeStd { Id = 1, Name = "Offset 1" }],
+                    MethodName = "Cast Iron",
+                    MethodId = 349,
+                    OffsetTypeStds = [new GnrOffsetTypeStd { Id = 895, Name = "Cast Iron" }],
+                    Elements =
+                    [
+                        new GnrMethodElement
+                        {
+                            ElementId = 6948,
+                            Name = "C",
+                            Coefficients = [-0.000610546264107149, 1.033425920296474, 0],
+                            Samples = [new GnrElementSampleRef { Name = "RE12/375", RefIntensity = 0.0155797644935178 }],
+                        },
+                    ],
                 },
             ],
         });

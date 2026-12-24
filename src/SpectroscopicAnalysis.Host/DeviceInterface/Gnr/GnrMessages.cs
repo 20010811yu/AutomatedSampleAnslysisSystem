@@ -242,6 +242,9 @@ public sealed record GnrHomeResponseMessage
 }
 
 // ============ 150 METHOD_INFO_REQUEST ============
+// 字段名以 2026-12-24 现场真机报文为准（与协议 v1.3 文档示例有差异：
+// MethodID 为数字、偏移标样字段名带斜杠 Offset/TypeSTD、元素 ID 字段名为 ID、参考强度为 Ref_Int，
+// 且元素下多出文档未记载的 Coeff 漂移校正系数数组）。
 
 /// <summary>150 方法信息请求（上位机 → OES）。</summary>
 public sealed record GnrMethodInfoRequest
@@ -274,20 +277,20 @@ public sealed record GnrMethodInfoResponse
 /// <summary>150 响应中的单个方法信息。</summary>
 public sealed record GnrMethodInfo
 {
-    /// <summary>方法名称（如 "Fe Orientation"）。</summary>
+    /// <summary>方法名称（如 "Cast Iron"）。</summary>
     [JsonPropertyName("MethodName")]
     public string MethodName { get; init; } = string.Empty;
 
-    /// <summary>方法标识（如 "FE00"）。</summary>
+    /// <summary>方法标识（真机为数字 ID，如 349；文档示例的 "FE00" 字符串与实际不符）。</summary>
     [JsonPropertyName("MethodID")]
-    public string MethodId { get; init; } = string.Empty;
+    public int MethodId { get; init; }
 
-    /// <summary>偏移/类型标样列表（至少一个，可为不影响结果的中性标样）。</summary>
-    [JsonPropertyName("OffsetTypeSTD")]
+    /// <summary>偏移/类型标样列表（真机字段名为 Offset/TypeSTD；至少一个，可为不影响结果的中性标样）。</summary>
+    [JsonPropertyName("Offset/TypeSTD")]
     public IReadOnlyList<GnrOffsetTypeStd> OffsetTypeStds { get; init; } = [];
 
-    /// <summary>最近一次标准化时间。</summary>
-    [JsonPropertyName("LastSTD")]
+    /// <summary>最近一次标准化时间（真机字段名为 LastStd）。</summary>
+    [JsonPropertyName("LastStd")]
     public DateTime? LastStandardization { get; init; }
 
     /// <summary>标准化样品列表（按 Order 顺序）。</summary>
@@ -326,13 +329,17 @@ public sealed record GnrStdSample
 /// <summary>150 响应中的元素明细。</summary>
 public sealed record GnrMethodElement
 {
-    /// <summary>元素标识符（具体取值格式待与 GNR 确认——协议附录 B）。</summary>
-    [JsonPropertyName("ElementID")]
+    /// <summary>元素标识符（真机字段名为 ID，数字；文档示例的 ElementID 与实际不符）。</summary>
+    [JsonPropertyName("ID")]
     public int ElementId { get; init; }
 
     /// <summary>元素符号（如 "Si"）。</summary>
     [JsonPropertyName("Name")]
     public string Name { get; init; } = string.Empty;
+
+    /// <summary>漂移校正多项式系数（真机报文新增，文档未记载；实测为方法级——同一方法所有元素共用同一组系数，OES 在每个元素下重复下发）。</summary>
+    [JsonPropertyName("Coeff")]
+    public IReadOnlyList<double> Coefficients { get; init; } = [];
 
     /// <summary>该元素所用标准化样品明细（含参考强度）。</summary>
     [JsonPropertyName("Samples")]
@@ -346,8 +353,8 @@ public sealed record GnrElementSampleRef
     [JsonPropertyName("Name")]
     public string Name { get; init; } = string.Empty;
 
-    /// <summary>参考强度值。</summary>
-    [JsonPropertyName("RefIntensity")]
+    /// <summary>参考强度值（真机字段名为 Ref_Int；文档示例的 RefIntensity 与实际不符）。</summary>
+    [JsonPropertyName("Ref_Int")]
     public double RefIntensity { get; init; }
 }
 
