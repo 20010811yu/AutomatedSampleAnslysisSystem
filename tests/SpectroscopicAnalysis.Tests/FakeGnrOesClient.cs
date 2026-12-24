@@ -132,7 +132,7 @@ public sealed class FakeGnrOesClient : IGnrOesClient
         return Task.FromResult(new GnrAnalysisDataResponse
         {
             SampleCode = sampleCode,
-            MethodId = "FE00",
+            MethodId = 349,
             ElementCount = 1,
             SparkPointCount = 1,
             Elements =
@@ -156,7 +156,7 @@ public sealed class FakeGnrOesClient : IGnrOesClient
         return Task.FromResult(new GnrStdDataResponse
         {
             SampleCode = sampleCode,
-            MethodId = "FE00",
+            MethodId = 349,
             ElementCount = 1,
             SparkPointCount = 1,
             Elements =

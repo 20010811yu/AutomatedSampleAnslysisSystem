@@ -309,9 +309,9 @@ public sealed partial class SpectrometerDebugViewModel : ObservableObject
     [ObservableProperty]
     private string _sampleCode = string.Empty;
 
-    /// <summary>110 命令·方法 ID（可由 150 响应下拉快捷填充）。</summary>
+    /// <summary>110 命令·方法 ID（数字；可由 150 响应下拉快捷填充）。</summary>
     [ObservableProperty]
-    private string _methodId = string.Empty;
+    private int _methodId;
 
     /// <summary>110 命令·偏移/类型标样 ID（可由 150 响应下拉快捷填充）。</summary>
     [ObservableProperty]
@@ -346,8 +346,7 @@ public sealed partial class SpectrometerDebugViewModel : ObservableObject
         {
             return;
         }
-        // 110 的 METHOD_ID 线格式尚未经真机报文确认，VM 侧保持字符串（下拉数字 ID 转字符串回填）
-        MethodId = value.MethodId.ToString();
+        MethodId = value.MethodId;
         OffsetTypeId = value.OffsetTypeId;
     }
 

@@ -133,7 +133,7 @@ public sealed class SpectrometerDebugViewModelTests
         var client = new FakeGnrOesClient();
         var vm = Create(client: client);
         vm.SampleCode = "P20261118001";
-        vm.MethodId = "FE00";
+        vm.MethodId = 335;
         vm.OffsetTypeId = 1;
         vm.SelectedCycleType = GnrCycleType.Analysis;
 
@@ -142,7 +142,7 @@ public sealed class SpectrometerDebugViewModelTests
         var sent = client.LastCycleStart;
         Assert.NotNull(sent);
         Assert.Equal("P20261118001", sent.SampleCode);
-        Assert.Equal("FE00", sent.MethodId);
+        Assert.Equal(335, sent.MethodId);
         Assert.Equal(GnrCycleType.Analysis, sent.CycleType);
         Assert.Contains("\"TOT_SPARKS\":3", vm.LastResponseJson);
         Assert.Null(vm.LastError);
@@ -177,9 +177,9 @@ public sealed class SpectrometerDebugViewModelTests
         var option = Assert.Single(vm.MethodOptions);
         Assert.Equal(349, option.MethodId);
         Assert.Equal(895, option.OffsetTypeId);
-        // 选中下拉项即回填入参（数字方法 ID 转字符串填入 110 入参框）
+        // 选中下拉项即回填入参
         vm.SelectedMethod = option;
-        Assert.Equal("349", vm.MethodId);
+        Assert.Equal(349, vm.MethodId);
         Assert.Equal(895, vm.OffsetTypeId);
         Assert.Contains("\"MethodID\":349", vm.LastResponseJson);
     }
@@ -197,7 +197,7 @@ public sealed class SpectrometerDebugViewModelTests
         Assert.Equal(1, client.CallCounts[160]);
         Assert.Equal(1, client.CallCounts[161]);
         Assert.Equal("P001", client.LastResultSampleCode);
-        Assert.Contains("\"METHOD_ID\":\"FE00\"", vm.LastResponseJson);
+        Assert.Contains("\"METHOD_ID\":349", vm.LastResponseJson);
         Assert.Null(vm.LastError);
     }
 
@@ -220,7 +220,7 @@ public sealed class SpectrometerDebugViewModelTests
         var options = new GnrConnectionOptions { PollIntervalMs = 10 };
         var vm = Create(client: client, options: options);
         vm.SampleCode = "STD01";
-        vm.MethodId = "FE00";
+        vm.MethodId = 335;
 
         await vm.RunStandardizationFlowCommand.ExecuteAsync(null);
 
@@ -231,7 +231,7 @@ public sealed class SpectrometerDebugViewModelTests
         Assert.Equal("STD01", client.LastPositioned?.SampleCode);
         Assert.Equal(1, client.LastPositioned?.SparkIndex);
         Assert.Contains("完成", vm.FlowStatusText);
-        Assert.Contains("\"METHOD_ID\":\"FE00\"", vm.LastResponseJson);
+        Assert.Contains("\"METHOD_ID\":349", vm.LastResponseJson);
         Assert.Contains("\"SAMPLECODE\":\"STD01\"", vm.LastResponseJson);
         Assert.Null(vm.LastError);
     }
@@ -263,7 +263,7 @@ public sealed class SpectrometerDebugViewModelTests
         Assert.Equal(0, client.CallCounts.GetValueOrDefault(161));
         // 生产分析走 ID_CYCLE=1
         Assert.Equal(GnrCycleType.Analysis, client.LastCycleStart?.CycleType);
-        Assert.Contains("\"METHOD_ID\":\"FE00\"", vm.LastResponseJson);
+        Assert.Contains("\"METHOD_ID\":349", vm.LastResponseJson);
         Assert.Null(vm.LastError);
     }
 

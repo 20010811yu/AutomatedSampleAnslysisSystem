@@ -54,13 +54,14 @@ public class GnrMessageTests
         var json = Serialize(new GnrCycleStartRequest
         {
             SampleCode = "P20261118001",
-            MethodId = "FE00",
+            MethodId = 335,
             OffsetTypeId = 1,
             CycleType = GnrCycleType.Analysis,
         });
 
         Assert.Contains("\"ID_COMMAND\":110", json);
-        Assert.Contains("\"METHOD_ID\":\"FE00\"", json);
+        // 方法 ID 按数字下发（与真机 150 响应的数字 MethodID 一致）
+        Assert.Contains("\"METHOD_ID\":335,", json);
         Assert.Contains("\"OFFSET_TYPE_ID\":1", json);
         Assert.Contains("\"N_CYCLE\":0", json);
         Assert.Contains("\"ID_CYCLE\":1", json);
@@ -70,7 +71,7 @@ public class GnrMessageTests
     public void 启动流程响应_拒绝码映射()
     {
         var json = """
-            {"ID_COMMAND":110,"TIMESTAMP":"2026-11-18 10:30:00","SAMPLECODE":"","METHOD_ID":"FE00",
+            {"ID_COMMAND":110,"TIMESTAMP":"2026-11-18 10:30:00","SAMPLECODE":"","METHOD_ID":335,
              "OFFSET_TYPE_ID":1,"RESPONSE":4,"TOT_SPARKS":3,"TOT_SAMPLES":1}
             """;
         var response = Deserialize<GnrCycleStartResponseMessage>(json);
@@ -140,7 +141,7 @@ public class GnrMessageTests
     public void 分析数据响应_协议文档示例160完整映射()
     {
         var json = """
-            {"ID_COMMAND":160,"TIMESTAMP":"2026-11-18 14:30:23","SAMPLECODE":"P20261118001","METHOD_ID":"FE00",
+            {"ID_COMMAND":160,"TIMESTAMP":"2026-11-18 14:30:23","SAMPLECODE":"P20261118001","METHOD_ID":335,
              "N_ELEMENTS":2,"N_SPARK_POINTS":2,"OverallStatus":0,
              "Elements":[
                {"ElementID":2,"Name":"Si","Concentration":0.452,"Intensity":12580.15,"Unit":0,
@@ -153,7 +154,7 @@ public class GnrMessageTests
         var response = Deserialize<GnrAnalysisDataResponse>(json);
 
         Assert.Equal(GnrCommandIds.AnalysisDataRequest, response.IdCommand);
-        Assert.Equal("FE00", response.MethodId);
+        Assert.Equal(335, response.MethodId);
         Assert.Equal((2, 2), (response.ElementCount, response.SparkPointCount));
         Assert.Equal(GnrResultOverallStatus.Ok, response.OverallStatus);
 
@@ -174,7 +175,7 @@ public class GnrMessageTests
     public void 标准化数据响应_协议文档示例161完整映射()
     {
         var json = """
-            {"ID_COMMAND":161,"TIMESTAMP":"2026-11-18 14:30:23","SAMPLECODE":"P20261118001","METHOD_ID":"FE00",
+            {"ID_COMMAND":161,"TIMESTAMP":"2026-11-18 14:30:23","SAMPLECODE":"P20261118001","METHOD_ID":335,
              "N_ELEMENTS":2,"N_SPARK_POINTS":2,"OverallStatus":1,
              "Elements":[
                {"ElementID":2,"Name":"Si","RefIntensity":14310.21,"Intensity":12580.15,
@@ -199,7 +200,7 @@ public class GnrMessageTests
         {
             Timestamp = new DateTime(2026, 11, 18, 10, 30, 0), // 协议时间戳无毫秒位，须整秒保证往返相等
             SampleCode = "P20261118001",
-            MethodId = "FE00",
+            MethodId = 335,
             OffsetTypeId = 1,
             CycleCount = 1,
             CycleType = GnrCycleType.Standardization,

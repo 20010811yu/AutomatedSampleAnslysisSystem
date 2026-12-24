@@ -47,22 +47,22 @@ public class GnrOesClientTests
     {
         using var server = await MockGnrServer.StartAsync();
         server.ReplyFor[110] = """
-            {"ID_COMMAND":110,"TIMESTAMP":"2026-11-18 10:30:00","SAMPLECODE":"P001","METHOD_ID":"FE00","OFFSET_TYPE_ID":1,"RESPONSE":1,"TOT_SPARKS":3,"TOT_SAMPLES":1}
+            {"ID_COMMAND":110,"TIMESTAMP":"2026-11-18 10:30:00","SAMPLECODE":"P001","METHOD_ID":349,"OFFSET_TYPE_ID":1,"RESPONSE":1,"TOT_SPARKS":3,"TOT_SAMPLES":1}
             """;
         using var client = new GnrOesClient(FastOptions(Port: server.Port), new FakeErrorCollector());
 
         var response = await client.StartCycleAsync(new GnrCycleStartRequest
         {
             SampleCode = "P001",
-            MethodId = "FE00",
+            MethodId = 349,
             OffsetTypeId = 1,
             CycleType = GnrCycleType.Analysis,
         }, CancellationToken.None);
 
         Assert.Equal(GnrCycleStartResponse.Ok, response.Response);
         Assert.Equal(3, response.TotalSparks);
-        // 服务器收到了完整请求（含方法 ID 随命令下发）
-        Assert.Contains("FE00", server.LastRequest);
+        // 服务器收到了完整请求：方法 ID 随命令下发且为 JSON 数字（非字符串 "349"）
+        Assert.Contains("\"METHOD_ID\":349,", server.LastRequest);
     }
 
     [Fact]
@@ -70,13 +70,13 @@ public class GnrOesClientTests
     {
         using var server = await MockGnrServer.StartAsync();
         server.ReplyFor[110] = """
-            {"ID_COMMAND":110,"TIMESTAMP":"2026-11-18 10:30:00","SAMPLECODE":"P001","METHOD_ID":"XX","OFFSET_TYPE_ID":1,"RESPONSE":4,"TOT_SPARKS":0,"TOT_SAMPLES":0}
+            {"ID_COMMAND":110,"TIMESTAMP":"2026-11-18 10:30:00","SAMPLECODE":"P001","METHOD_ID":999,"OFFSET_TYPE_ID":1,"RESPONSE":4,"TOT_SPARKS":0,"TOT_SAMPLES":0}
             """;
         var errors = new FakeErrorCollector();
         using var client = new GnrOesClient(FastOptions(Port: server.Port), errors);
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            client.StartCycleAsync(new GnrCycleStartRequest { SampleCode = "P001", MethodId = "XX" }, CancellationToken.None));
+            client.StartCycleAsync(new GnrCycleStartRequest { SampleCode = "P001", MethodId = 999 }, CancellationToken.None));
 
         Assert.Contains(((int)ErrorCodes.GnrCommandRejected).ToString(), ex.Message);
         var record = Assert.Single(errors.Collected);

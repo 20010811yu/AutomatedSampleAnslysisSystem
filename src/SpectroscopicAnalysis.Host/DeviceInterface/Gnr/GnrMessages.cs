@@ -116,9 +116,13 @@ public sealed record GnrCycleStartRequest
     [JsonPropertyName("SAMPLECODE")]
     public string SampleCode { get; init; } = string.Empty;
 
-    /// <summary>方法 ID（可用 150 命令查询）。</summary>
+    /// <summary>
+    /// 方法 ID（可用 150 命令查询）。真机方法 ID 为数字（150 响应 "MethodID":335），按数字下发。
+    /// 2026-12-24 真机实测：字符串（"335"）与数字（349）两种形式发送，110 应答均只含 ID_COMMAND 与 TIMESTAMP、
+    /// 不含 RESPONSE——METHOD_ID 类型不是原因，110 应答缺 RESPONSE 的问题待与 GNR 确认。
+    /// </summary>
     [JsonPropertyName("METHOD_ID")]
-    public string MethodId { get; init; } = string.Empty;
+    public int MethodId { get; init; }
 
     /// <summary>偏移/类型标样 ID（可用 150 命令查询）。</summary>
     [JsonPropertyName("OFFSET_TYPE_ID")]
@@ -148,9 +152,9 @@ public sealed record GnrCycleStartResponseMessage
     [JsonPropertyName("SAMPLECODE")]
     public string SampleCode { get; init; } = string.Empty;
 
-    /// <summary>方法 ID。</summary>
+    /// <summary>方法 ID（数字——按 150 响应的数字 MethodID 推定；真机尚未返回过带此字段的 110/160/161 应答）。</summary>
     [JsonPropertyName("METHOD_ID")]
-    public string MethodId { get; init; } = string.Empty;
+    public int MethodId { get; init; }
 
     /// <summary>偏移/类型标样 ID。</summary>
     [JsonPropertyName("OFFSET_TYPE_ID")]
@@ -243,8 +247,8 @@ public sealed record GnrHomeResponseMessage
 
 // ============ 150 METHOD_INFO_REQUEST ============
 // 字段名以 2026-12-24 现场真机报文为准（与协议 v1.3 文档示例有差异：
-// MethodID 为数字、偏移标样字段名带斜杠 Offset/TypeSTD、元素 ID 字段名为 ID、参考强度为 Ref_Int，
-// 且元素下多出文档未记载的 Coeff 漂移校正系数数组）。
+// MethodID 为数字、偏移标样字段名带斜杠 Offset/TypeSTD、标准化时间为 LastStd、元素 ID 字段名为 ID、
+// 参考强度为 Ref_Int，且元素下多出文档未记载的 Coeff 漂移校正系数数组）。
 
 /// <summary>150 方法信息请求（上位机 → OES）。</summary>
 public sealed record GnrMethodInfoRequest
@@ -391,9 +395,9 @@ public sealed record GnrAnalysisDataResponse
     [JsonPropertyName("SAMPLECODE")]
     public string SampleCode { get; init; } = string.Empty;
 
-    /// <summary>方法 ID。</summary>
+    /// <summary>方法 ID（数字——按 150 响应的数字 MethodID 推定；真机尚未返回过带此字段的 110/160/161 应答）。</summary>
     [JsonPropertyName("METHOD_ID")]
-    public string MethodId { get; init; } = string.Empty;
+    public int MethodId { get; init; }
 
     /// <summary>本结果中的元素数量（与 Elements 数组长度一致）。</summary>
     [JsonPropertyName("N_ELEMENTS")]
@@ -489,9 +493,9 @@ public sealed record GnrStdDataResponse
     [JsonPropertyName("SAMPLECODE")]
     public string SampleCode { get; init; } = string.Empty;
 
-    /// <summary>方法 ID。</summary>
+    /// <summary>方法 ID（数字——按 150 响应的数字 MethodID 推定；真机尚未返回过带此字段的 110/160/161 应答）。</summary>
     [JsonPropertyName("METHOD_ID")]
-    public string MethodId { get; init; } = string.Empty;
+    public int MethodId { get; init; }
 
     /// <summary>本结果中的元素数量（与 Elements 数组长度一致）。</summary>
     [JsonPropertyName("N_ELEMENTS")]
