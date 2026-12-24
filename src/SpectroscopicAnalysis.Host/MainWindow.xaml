@@ -244,8 +244,20 @@
                                 <Ellipse Style="{StaticResource StatusDot}" Fill="{DynamicResource Brush.Status.Running}" />
                                 <TextBlock Text="SparkStandReady" Style="{StaticResource Text.Caption}" Margin="8,0,0,0" VerticalAlignment="Center" />
                             </StackPanel>
+                            <!-- GNR 光谱仪：100 命令心跳收到合法应答 = 在线(绿)，连续失败达阈值 = 离线(红) -->
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                <Ellipse Style="{StaticResource StatusDot}" Fill="{DynamicResource Brush.Status.Running}" />
+                                <Ellipse>
+                                    <Ellipse.Style>
+                                        <Style TargetType="Ellipse" BasedOn="{StaticResource StatusDot}">
+                                            <Setter Property="Fill" Value="{DynamicResource Brush.Status.Failed}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding SpectrometerOnline}" Value="True">
+                                                    <Setter Property="Fill" Value="{DynamicResource Brush.Status.Running}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Ellipse.Style>
+                                </Ellipse>
                                 <TextBlock Text="GNR 光谱仪" Style="{StaticResource Text.Caption}" Margin="8,0,0,0" VerticalAlignment="Center" />
                             </StackPanel>
                             <!-- 激光打标机：EzCad2 进程存活 = 在线(绿)，未启动/已退出 = 掉线(红) -->

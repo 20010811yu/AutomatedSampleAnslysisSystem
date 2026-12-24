@@ -36,7 +36,7 @@ public sealed class MainViewModelTests
         }
     }
 
-    private static MainViewModel CreateMain(FakeEzCad2Controller? ezCad2 = null)
+    private static MainViewModel CreateMain(FakeEzCad2Controller? ezCad2 = null, FakeGnrSpectrometerStatus? gnrStatus = null)
     {
         var controller = ezCad2 ?? new FakeEzCad2Controller();
         return new(        new ProductionMonitorViewModel(new FakeSctOperationLogRepository(), new FakeSampleRepository(), new FakeProductionSampleRepository(), new FakeSctStrategyEngine(), new FakeWorkflowOrchestrator(), new FakeUiDispatcher(), new FakeErrorCollector(), new FakeDialogService(), new FakeSampleRegistrationService(), new SampleDataChangeNotifier()),
@@ -54,7 +54,8 @@ public sealed class MainViewModelTests
         new SettingsViewModel(new FakeDeviceSettingsService(), new FakeConnectionTester(), new FakePlcMbInt16Access(), new FakeErrorCollector()),
         controller,
         new FakeSctStrategyEngine(),
-        new FakeUiDispatcher());
+        new FakeUiDispatcher(),
+        gnrStatus);
     }
 
     [Fact]
@@ -157,6 +158,21 @@ public sealed class MainViewModelTests
 
         ezCad2.SetOnline(false);
         Assert.False(main.LaserOnline);            // 退出后掉线
+    }
+
+    [Fact]
+    public void 光谱仪_初始与心跳翻转联动()
+    {
+        var gnrStatus = new FakeGnrSpectrometerStatus();
+        var main = CreateMain(gnrStatus: gnrStatus);
+
+        Assert.False(main.SpectrometerOnline);     // 启动初始离线（心跳尚无成功应答）
+
+        gnrStatus.SetOnline(true);
+        Assert.True(main.SpectrometerOnline);      // 心跳收到合法应答 → 在线
+
+        gnrStatus.SetOnline(false);
+        Assert.False(main.SpectrometerOnline);     // 连续失败达阈值 → 离线
     }
 
     [Fact]

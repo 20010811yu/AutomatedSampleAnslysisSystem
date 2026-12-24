@@ -49,6 +49,10 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private bool _laserOnline;
 
+    /// <summary>GNR 光谱仪在线状态（设备常驻栏状态点数据源）：100 命令心跳收到合法应答 = 在线，连续失败达阈值 = 离线。</summary>
+    [ObservableProperty]
+    private bool _spectrometerOnline;
+
     /// <summary>系统模式（任务清单第 7 节；启动默认手动模式；Emergency 仅急停链路使用，模式按钮不可直接进入）。</summary>
     [ObservableProperty]
     private Workflow.SystemMode _systemMode = Workflow.SystemMode.Manual;
@@ -81,7 +85,8 @@ public sealed partial class MainViewModel : ObservableObject
         SettingsViewModel settings,
         Vision.IEzCad2Controller ezCad2,
         SctStrategy.ISctStrategyEngine sctEngine,
-        Ui.IUiDispatcher ui)
+        Ui.IUiDispatcher ui,
+        DeviceInterface.Gnr.IGnrSpectrometerStatus? spectrometerStatus = null)
     {
         // 二级分组「主控台 · 生产监控」：生产监控（当前任务/KPI/任务队列）+ 主控台（运行日志/报警面板）
         var consoleGroup = new NavItem
@@ -122,6 +127,13 @@ public sealed partial class MainViewModel : ObservableObject
         // 激光打标机在线状态：初始取当前值；Exited 事件可能在任意线程，经 IUiDispatcher 切回 UI 线程
         LaserOnline = ezCad2.IsOnline;
         ezCad2.OnlineStateChanged += () => ui.Invoke(() => LaserOnline = ezCad2.IsOnline);
+
+        // GNR 光谱仪在线状态：初始取当前值；心跳翻转事件在心跳后台线程触发，经 IUiDispatcher 切回 UI 线程
+        if (spectrometerStatus is not null)
+        {
+            SpectrometerOnline = spectrometerStatus.IsOnline;
+            spectrometerStatus.OnlineStateChanged += (_, e) => ui.Invoke(() => SpectrometerOnline = e.IsOnline);
+        }
     }
 
     /// <summary>实时时钟刷新周期（秒；展示精度为分钟，1 秒节拍保证跨分即刻更新）。</summary>
