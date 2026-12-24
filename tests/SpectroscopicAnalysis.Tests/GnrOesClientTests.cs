@@ -20,7 +20,8 @@ public class GnrOesClientTests
         Host = "127.0.0.1",
         Port = Port, // 模拟服务器实际监听端口
         ConnectTimeoutMs = 2_000,
-        ReadWriteTimeoutMs = 500,
+        // 读超时 2s：模拟服务器回包走异步循环，全量并行负载下 500ms 偶发超时把正向用例打成 4011（2026-12-24）
+        ReadWriteTimeoutMs = 2_000,
         RetryCount = retryCount,
         ReconnectIntervalMs = 10,
         PollIntervalMs = 100,

@@ -1,6 +1,7 @@
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using SpectroscopicAnalysis.Host.Data.Models;
+using SpectroscopicAnalysis.Host.DeviceInterface.Gnr;
 using SpectroscopicAnalysis.Host.LoggingAlarm;
 using SpectroscopicAnalysis.Host.SampleManager;
 using SpectroscopicAnalysis.Host.SctStrategy;
@@ -21,14 +22,61 @@ public sealed class ConsoleViewModelTests
         SampleDataChangeNotifier? notifier = null,
         FakeFlowSettingsStore? flow = null,
         FakeDialogService? flowDialogs = null,
-        IArchiveCounterStore? archiveCounter = null)
+        IArchiveCounterStore? archiveCounter = null,
+        FakeGnrSpectrometerStatus? spectrometerStatus = null)
     {
         return new ConsoleViewModel(errors ?? new FakeErrorCollector(), new SystemLogCollector(),
             samples ?? new FakeSampleRepository(), production ?? new FakeProductionSampleRepository(),
             policy ?? new FakeSctPolicyStore(),
             new FakeUiDispatcher(), new LaserMarkingViewModel(new FakeLaserMarkingService(), new MainViewModelTests.FakeEzCad2Controller(), new FakeUiDispatcher()), new RobotAnimationViewModel(new FakeUiDispatcher(), new FakeSampleRepository(), new SampleDataChangeNotifier()),
             orchestrator ?? new FakeWorkflowOrchestrator(), notifier ?? new SampleDataChangeNotifier(),
-            flow, flowDialogs, archiveCounter);
+            flow, flowDialogs, archiveCounter, spectrometerStatus);
+    }
+
+    // ==================== GNR 光谱仪状态（三维监控卡：100 命令心跳联动） ====================
+
+    [Fact]
+    public void GNR状态_初始取心跳最近应答且逐次刷新()
+    {
+        var status = new FakeGnrSpectrometerStatus { IsOnline = true };
+        status.PublishStatus(new GnrStatusResponse
+        {
+            Status = GnrInstrumentStatus.Processing,
+            SampleCode = "SC-100",
+            SparkCount = 2,
+            TotalSparks = 3,
+        });
+        var vm = CreateVm(spectrometerStatus: status);
+
+        Assert.True(vm.SpectrometerOnline);                        // 初始在线取心跳当前值
+        Assert.Equal("处理中（火花激发）", vm.SpectrometerWorkStatus);
+        Assert.Equal("SC-100", vm.SpectrometerSampleCode);
+        Assert.Equal("2/3", vm.SpectrometerSparkProgress);
+
+        status.SetOnline(false);                                   // 心跳判离线 → 徽标数据源翻转
+        Assert.False(vm.SpectrometerOnline);
+
+        status.PublishStatus(new GnrStatusResponse                 // 新应答 → 三行值逐次刷新
+        {
+            Status = GnrInstrumentStatus.ReadyNewCycle,
+            SampleCode = "",
+            SparkCount = 3,
+            TotalSparks = 3,
+        });
+        Assert.Equal("就绪（可开始新流程）", vm.SpectrometerWorkStatus);
+        Assert.Equal("—", vm.SpectrometerSampleCode);              // 空样品编号保持 — 占位
+        Assert.Equal("3/3", vm.SpectrometerSparkProgress);
+    }
+
+    [Fact]
+    public void GNR状态_未注入状态源时保持离线占位()
+    {
+        var vm = CreateVm();
+
+        Assert.False(vm.SpectrometerOnline);
+        Assert.Equal("—", vm.SpectrometerWorkStatus);
+        Assert.Equal("—", vm.SpectrometerSampleCode);
+        Assert.Equal("—", vm.SpectrometerSparkProgress);
     }
 
     // ==================== 分析流程设置（主控台勾选） ====================

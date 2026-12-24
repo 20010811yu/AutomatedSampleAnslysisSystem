@@ -10,8 +10,9 @@ namespace SpectroscopicAnalysis.Host.DeviceInterface.Gnr;
 /// - 收到合法应答（<see cref="IGnrOesClient.GetStatusAsync"/> 不抛异常）= 在线；连续失败达
 ///   <see cref="GnrConnectionOptions.HeartbeatLostThreshold"/> 判离线，成功一次即恢复；
 /// - 报警不在此重复采集：单次失败已由 <see cref="GnrOesClient"/> 内部重试耗尽后走 4010/4011 错误链；
-/// - 状态翻转写全流程日志并触发 <see cref="IGnrSpectrometerStatus.OnlineStateChanged"/>
-///   （主界面状态点 / WorkflowOrchestrator 激发等待消费）。
+/// - 状态翻转写全流程日志并触发 <see cref="IGnrSpectrometerStatus.OnlineStateChanged"/>，
+///   每次成功应答触发 <see cref="IGnrSpectrometerStatus.StatusReceived"/>
+///   （主界面状态点 / 主控台三维监控 GNR 卡 / WorkflowOrchestrator 激发等待消费）。
 /// </summary>
 public sealed class GnrHeartbeatService : BackgroundService, IGnrSpectrometerStatus
 {
@@ -33,6 +34,9 @@ public sealed class GnrHeartbeatService : BackgroundService, IGnrSpectrometerSta
 
     /// <inheritdoc />
     public event EventHandler<GnrOnlineStateChangedEventArgs>? OnlineStateChanged;
+
+    /// <inheritdoc />
+    public event EventHandler<GnrStatusReceivedEventArgs>? StatusReceived;
 
     /// <summary>构造（DI 单例；随宿主启动为托管服务）。</summary>
     public GnrHeartbeatService(IGnrOesClient client, GnrConnectionOptions options, ISystemLogCollector systemLog)
@@ -76,11 +80,13 @@ public sealed class GnrHeartbeatService : BackgroundService, IGnrSpectrometerSta
         _systemLog.Log("光谱仪", "GNR 心跳停止");
     }
 
-    /// <summary>心跳成功：失败计数清零；由离线转在线时留痕并广播（启动后首次成功即上线）。</summary>
+    /// <summary>心跳成功：失败计数清零；每次应答广播 StatusReceived（界面仪器状态展示刷新）；
+    /// 由离线转在线时留痕并广播 OnlineStateChanged（启动后首次成功即上线）。</summary>
     private void OnHeartbeatSuccess(GnrStatusResponse response)
     {
         _consecutiveFailures = 0;
         LastStatus = response;
+        StatusReceived?.Invoke(this, new GnrStatusReceivedEventArgs(response));
         if (!_online)
         {
             _online = true;

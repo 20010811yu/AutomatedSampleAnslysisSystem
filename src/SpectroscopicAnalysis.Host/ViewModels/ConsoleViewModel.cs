@@ -96,7 +96,8 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
         RobotAnimationViewModel robotAnimation,
         IWorkflowOrchestrator orchestrator, ISampleDataChangeNotifier sampleDataChanged,
         Workflow.IFlowSettingsStore? flowSettings = null, Ui.IDialogService? dialogs = null,
-        Workflow.IArchiveCounterStore? archiveCounter = null)
+        Workflow.IArchiveCounterStore? archiveCounter = null,
+        DeviceInterface.Gnr.IGnrSpectrometerStatus? spectrometerStatus = null)
     {
         _errors = errors;
         _systemLog = systemLog;
@@ -118,6 +119,15 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
         errors.AlarmRaised += () => _ui.Invoke(RefreshAlarms);
         // 当前任务卡与任务队列执行中任务绑定：编排器状态变化（出队/阶段推进/完成）即时刷新
         orchestrator.StateChanged += (_, e) => _ui.Invoke(() => RefreshCurrentTask(e.Snapshot));
+        // GNR 光谱仪状态（三维监控卡右栏 GNR 卡）：初始取心跳最近应答；
+        // 翻转/应答事件在心跳后台线程触发，经 IUiDispatcher 切回 UI 线程
+        if (spectrometerStatus is not null)
+        {
+            SpectrometerOnline = spectrometerStatus.IsOnline;
+            ApplyGnrStatus(spectrometerStatus.LastStatus);
+            spectrometerStatus.OnlineStateChanged += (_, e) => _ui.Invoke(() => SpectrometerOnline = e.IsOnline);
+            spectrometerStatus.StatusReceived += (_, e) => _ui.Invoke(() => ApplyGnrStatus(e.Response));
+        }
         // 样品档案变更（含 SCT 页人工启停用）即时刷新货架，不再等 30 秒定时兜底（事件可能在任意线程）
         sampleDataChanged.SampleDataChanged += () => _ = Task.Run(RefreshRack);
         RefreshCurrentTask(orchestrator.Snapshot);
@@ -147,6 +157,37 @@ public sealed partial class ConsoleViewModel : ObservableObject, IPageLifecycle
 
         RefreshArchiveCounts();
     }
+
+    /// <summary>将最近一次 100 命令应答应用到 GNR 卡展示区（null = 尚无应答，保持 — 占位）。</summary>
+    private void ApplyGnrStatus(DeviceInterface.Gnr.GnrStatusResponse? response)
+    {
+        if (response is null)
+        {
+            return;
+        }
+
+        SpectrometerWorkStatus = GnrInstrumentTexts.DescribeStatus(response.Status);
+        SpectrometerSampleCode = string.IsNullOrEmpty(response.SampleCode) ? "—" : response.SampleCode;
+        SpectrometerSparkProgress = $"{response.SparkCount}/{response.TotalSparks}";
+    }
+
+    // ==================== GNR 光谱仪状态（三维监控卡右栏 GNR 卡：100 命令心跳实时联动） ====================
+
+    /// <summary>GNR 光谱仪在线状态（徽标在线/离线数据源；100 命令心跳连续失败达阈值判离线）。</summary>
+    [ObservableProperty]
+    private bool _spectrometerOnline;
+
+    /// <summary>GNR 仪器工作状态中文描述（最近一次 100 应答 ID_STATUS；尚无应答时 —）。</summary>
+    [ObservableProperty]
+    private string _spectrometerWorkStatus = "—";
+
+    /// <summary>GNR 当前样品编号（最近一次 100 应答 SAMPLECODE；尚无应答或为空时 —）。</summary>
+    [ObservableProperty]
+    private string _spectrometerSampleCode = "—";
+
+    /// <summary>GNR 激发进度（最近一次 100 应答 N_SPARK/TOT_SPARK；尚无应答时 —）。</summary>
+    [ObservableProperty]
+    private string _spectrometerSparkProgress = "—";
 
     // ==================== 分析流程设置（主控台勾选：保存后对下一个开始分析的任务生效） ====================
 

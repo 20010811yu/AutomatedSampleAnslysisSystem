@@ -6,6 +6,7 @@ using SpectroscopicAnalysis.Host.DeviceInterface;
 using SpectroscopicAnalysis.Host.DeviceInterface.Gnr;
 using SpectroscopicAnalysis.Host.DeviceInterface.Settings;
 using SpectroscopicAnalysis.Host.Ui;
+using static SpectroscopicAnalysis.Host.ViewModels.GnrInstrumentTexts;
 
 namespace SpectroscopicAnalysis.Host.ViewModels;
 
@@ -718,38 +719,7 @@ public sealed partial class SpectrometerDebugViewModel : ObservableObject
     /// <summary>流程状态文本更新（经 UI 调度器）。</summary>
     private void SetFlow(string text) => _ui.Invoke(() => FlowStatusText = text);
 
-    // ===== 枚举中文描述（协议表 1-1/1-2/1-3） =====
-
-    /// <summary>仪器状态中文描述。</summary>
-    private static string DescribeStatus(GnrInstrumentStatus status) => status switch
-    {
-        GnrInstrumentStatus.Invalid => "无效",
-        GnrInstrumentStatus.NotReady => "未就绪",
-        GnrInstrumentStatus.ReadyWaitingSample => "就绪（等待放置样品）",
-        GnrInstrumentStatus.Processing => "处理中（火花激发）",
-        GnrInstrumentStatus.ReadyNewCycle => "就绪（可开始新流程）",
-        _ => $"未知（{(int)status}）",
-    };
-
-    /// <summary>流程类型中文描述。</summary>
-    private static string DescribeCycleType(GnrCycleType cycle) => cycle switch
-    {
-        GnrCycleType.Undefined => "未定义",
-        GnrCycleType.Analysis => "分析",
-        GnrCycleType.Standardization => "标准化",
-        GnrCycleType.ControlCheck => "控样检查",
-        _ => $"未知（{(int)cycle}）",
-    };
-
-    /// <summary>错误信息中文描述。</summary>
-    private static string DescribeErrorInfo(GnrSparkErrorInfo error) => error switch
-    {
-        GnrSparkErrorInfo.Invalid => "无效",
-        GnrSparkErrorInfo.NoError => "无错误",
-        GnrSparkErrorInfo.SparkInterrupted => "火花激发中断",
-        GnrSparkErrorInfo.SparkAbnormal => "火花异常",
-        _ => $"未知（{(int)error}）",
-    };
+    // 枚举中文描述（协议表 1-1/1-2/1-3）：提取至 GnrInstrumentTexts（与主控台三维监控 GNR 卡共用），using static 引入
 }
 
 /// <summary>150 响应的方法摘要（110 命令入参快捷选择用；VM 不返回 WPF 类型，纯数据记录）。MethodId 为真机数字方法 ID。</summary>

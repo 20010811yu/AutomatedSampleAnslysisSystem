@@ -17,9 +17,22 @@ public sealed class GnrOnlineStateChangedEventArgs : EventArgs
     public string Reason { get; }
 }
 
+/// <summary>GNR 心跳收到应答事件参数（Response = 本次 100 命令应答，供界面刷新仪器状态展示）。</summary>
+public sealed class GnrStatusReceivedEventArgs : EventArgs
+{
+    /// <summary>构造（Response = 本次成功收到的 100 命令应答）。</summary>
+    public GnrStatusReceivedEventArgs(GnrStatusResponse response)
+    {
+        Response = response;
+    }
+
+    /// <summary>本次成功收到的 100 命令应答（ID_STATUS/SAMPLECODE/N_SPARK 等）。</summary>
+    public GnrStatusResponse Response { get; }
+}
+
 /// <summary>
 /// GNR 光谱仪在线状态视图（100 STATUS_REQUEST 心跳的产出，由 <see cref="GnrHeartbeatService"/> 维护）。
-/// 消费方（主界面状态点 / 流程编排激发等待）只读状态与订阅翻转，不感知轮询与重连细节。
+/// 消费方（主界面状态点 / 主控台三维监控 GNR 卡 / 流程编排激发等待）只读状态与订阅事件，不感知轮询与重连细节。
 /// </summary>
 public interface IGnrSpectrometerStatus
 {
@@ -31,4 +44,7 @@ public interface IGnrSpectrometerStatus
 
     /// <summary>在线状态翻转事件（仅翻转时触发一次；心跳后台线程触发，订阅方自行切线程）。</summary>
     event EventHandler<GnrOnlineStateChangedEventArgs>? OnlineStateChanged;
+
+    /// <summary>每次成功收到 100 命令应答时触发（含首次；心跳后台线程触发，订阅方自行切线程）。</summary>
+    event EventHandler<GnrStatusReceivedEventArgs>? StatusReceived;
 }
