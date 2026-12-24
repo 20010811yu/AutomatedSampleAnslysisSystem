@@ -447,12 +447,36 @@
                         <!-- 右栏：GNR 光谱仪 + 激光打标 + 归档计数，超高滚动 -->
                         <ScrollViewer Grid.Column="4" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <StackPanel>
-                                <!-- GNR 光谱仪（静态占位，真实协议 100 接入后联动） -->
+                                <!-- GNR 光谱仪（100 命令心跳实时联动：在线徽标 + 最近一次应答的工作状态/样品/激发进度） -->
                                 <Border Style="{StaticResource SubCard}">
                                     <StackPanel>
                                         <DockPanel Margin="0,0,0,8" LastChildFill="False">
-                                            <Border DockPanel.Dock="Right" Style="{StaticResource Badge.Base}" Background="{DynamicResource Brush.Badge.Running.Bg}">
-                                                <TextBlock Text="● 在线" Style="{StaticResource Text.Caption}" Foreground="{DynamicResource Brush.Status.Running}" />
+                                            <Border DockPanel.Dock="Right">
+                                                <Border.Style>
+                                                    <Style TargetType="Border" BasedOn="{StaticResource Badge.Base}">
+                                                        <Setter Property="Background" Value="{DynamicResource Brush.Badge.Failed.Bg}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding SpectrometerOnline}" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource Brush.Badge.Running.Bg}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <!-- 文案/前景随在线状态切换（默认离线红，在线绿；文案须由样式 Setter 提供——本地值优先级高于触发器会盖掉切换） -->
+                                                <TextBlock>
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Caption}">
+                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Status.Failed}" />
+                                                            <Setter Property="Text" Value="● 离线" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding SpectrometerOnline}" Value="True">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Status.Running}" />
+                                                                    <Setter Property="Text" Value="● 在线" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
                                             </Border>
                                             <TextBlock Text="GNR 光谱仪" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
                                         </DockPanel>
@@ -467,13 +491,13 @@
                                                 <RowDefinition Height="Auto" />
                                             </Grid.RowDefinitions>
                                             <TextBlock Grid.Row="0" Grid.Column="0" Text="工作状态" Style="{StaticResource Text.Caption}" Margin="0,0,16,4" />
-                                            <TextBlock Grid.Row="0" Grid.Column="1" Text="—" Style="{StaticResource Text.Base}" Margin="0,0,0,4" />
+                                            <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding SpectrometerWorkStatus}" Style="{StaticResource Text.Base}" Margin="0,0,0,4" />
                                             <TextBlock Grid.Row="1" Grid.Column="0" Text="当前样品" Style="{StaticResource Text.Caption}" Margin="0,0,16,4" />
-                                            <TextBlock Grid.Row="1" Grid.Column="1" Text="—" Style="{StaticResource Text.Base}" Margin="0,0,0,4" />
+                                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SpectrometerSampleCode}" Style="{StaticResource Text.Base}" Margin="0,0,0,4" />
                                             <TextBlock Grid.Row="2" Grid.Column="0" Text="最近激发" Style="{StaticResource Text.Caption}" Margin="0,0,16,0" />
-                                            <TextBlock Grid.Row="2" Grid.Column="1" Text="—" Style="{StaticResource Text.Base}" />
+                                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SpectrometerSparkProgress}" Style="{StaticResource Text.Base}" />
                                         </Grid>
-                                        <TextBlock Text="等待 GNR 协议（100 STATUS）接入后联动" Style="{StaticResource Text.Caption}" Margin="0,8,0,0" TextWrapping="Wrap" />
+                                        <TextBlock Text="状态经 100 命令心跳实时刷新；连续失败达阈值判离线" Style="{StaticResource Text.Caption}" Margin="0,8,0,0" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </Border>
 
@@ -571,6 +595,7 @@
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>
+
                 </Grid>
             </Border>
 
