@@ -29,6 +29,9 @@ public sealed class GnrConnectionOptions
     /// <summary>状态轮询（100 命令心跳）周期（毫秒；协议建议固定周期轮询）。</summary>
     public int PollIntervalMs { get; set; } = 1_000;
 
+    /// <summary>心跳连续失败次数阈值（全局心跳 100 命令连续失败达本次数判定光谱仪离线，成功一次即恢复在线）。</summary>
+    public int HeartbeatLostThreshold { get; set; } = 3;
+
     /// <summary>
     /// 启动时快速失败校验：端口/超时/重试越界抛 <see cref="InvalidOperationException"/>
     /// （携带错误码 <see cref="ErrorCodes.GnrConnectionConfigInvalid"/>，"Gnr" 前缀标明配置节上下文）。
@@ -49,6 +52,8 @@ public sealed class GnrConnectionOptions
             Throw($"ReconnectIntervalMs 须 >0（当前 {ReconnectIntervalMs}）");
         if (PollIntervalMs <= 0)
             Throw($"PollIntervalMs 须 >0（当前 {PollIntervalMs}）");
+        if (HeartbeatLostThreshold < 1)
+            Throw($"HeartbeatLostThreshold 须 ≥1（当前 {HeartbeatLostThreshold}）");
 
         void Throw(string detail) =>
             throw new InvalidOperationException(

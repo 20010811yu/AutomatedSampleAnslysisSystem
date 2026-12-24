@@ -77,6 +77,7 @@ public sealed class FakeDeviceSettingsService : IDeviceSettingsService
             RetryCount = _gnr.RetryCount,
             ReconnectIntervalMs = _gnr.ReconnectIntervalMs,
             PollIntervalMs = _gnr.PollIntervalMs,
+            HeartbeatLostThreshold = _gnr.HeartbeatLostThreshold,
         };
         return snapshot;
     }

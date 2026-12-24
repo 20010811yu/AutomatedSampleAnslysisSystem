@@ -109,12 +109,18 @@ public partial class App
                 plcConnectionOptions.Validate();
                 services.AddSingleton(plcConnectionOptions);
                 // GNR 光谱仪协议客户端（协议 v1.3：JSON over TCP；OES 为服务器；含独立通信日志 logs/gnr/）
-                // 独立于现有 StubDeviceGateway 的 ISpectrometer 注册——Workflow 编排接入前先经本客户端联调协议
+                // 独立于现有 StubDeviceGateway 的 ISpectrometer 注册——100 命令由下方 GnrHeartbeatService
+                // 全局心跳固定周期轮询（在线状态检测），其余命令经调试页联调
                 var gnrConnectionOptions = new DeviceInterface.Gnr.GnrConnectionOptions();
                 context.Configuration.GetSection("Gnr").Bind(gnrConnectionOptions);
                 gnrConnectionOptions.Validate();
                 services.AddSingleton(gnrConnectionOptions);
                 services.AddSingleton<DeviceInterface.Gnr.IGnrOesClient, DeviceInterface.Gnr.GnrOesClient>();
+                // GNR 光谱仪全局心跳（100 STATUS_REQUEST 固定周期轮询 = 在线状态检测；随宿主启动），
+                // 单实例双注册（托管服务 + IGnrSpectrometerStatus 状态视图）：主界面状态点与流程激发等待消费
+                services.AddSingleton<DeviceInterface.Gnr.GnrHeartbeatService>();
+                services.AddHostedService(sp => sp.GetRequiredService<DeviceInterface.Gnr.GnrHeartbeatService>());
+                services.AddSingleton<DeviceInterface.Gnr.IGnrSpectrometerStatus>(sp => sp.GetRequiredService<DeviceInterface.Gnr.GnrHeartbeatService>());
                 // ABB 机器人直连集中配置（TCP Socket + RAPID Socket；客户端后续接入时作构造注入；
                 // 非法值启动即快速失败并报错误码 4015）
                 var abbConnectionOptions = new DeviceInterface.Abb.AbbConnectionOptions();

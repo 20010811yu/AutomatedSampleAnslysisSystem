@@ -23,6 +23,7 @@ public class GnrConnectionOptionsTests
         Assert.Equal("127.0.0.1", options.Host);
         Assert.Equal(9000, options.Port);
         Assert.Equal(1000, options.PollIntervalMs);
+        Assert.Equal(3, options.HeartbeatLostThreshold);
     }
 
     [Theory]
@@ -41,6 +42,16 @@ public class GnrConnectionOptionsTests
     {
         var options = new GnrConnectionOptions { Host = "  " };
         Assert.Throws<InvalidOperationException>(options.Validate);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void 心跳离线阈值越界_校验抛出(int threshold)
+    {
+        var options = new GnrConnectionOptions { HeartbeatLostThreshold = threshold };
+        var ex = Assert.Throws<InvalidOperationException>(options.Validate);
+        Assert.Contains(((int)ErrorCodes.GnrConnectionConfigInvalid).ToString(), ex.Message);
     }
 
     [Theory]
@@ -73,6 +84,7 @@ public class GnrConnectionOptionsTests
                 ["Gnr:RetryCount"] = "2",
                 ["Gnr:ReconnectIntervalMs"] = "8000",
                 ["Gnr:PollIntervalMs"] = "2000",
+                ["Gnr:HeartbeatLostThreshold"] = "5",
             })
             .Build();
         var options = new GnrConnectionOptions();
@@ -85,6 +97,7 @@ public class GnrConnectionOptionsTests
         Assert.Equal(2, options.RetryCount);
         Assert.Equal(8000, options.ReconnectIntervalMs);
         Assert.Equal(2000, options.PollIntervalMs);
+        Assert.Equal(5, options.HeartbeatLostThreshold);
         options.Validate();
     }
 }

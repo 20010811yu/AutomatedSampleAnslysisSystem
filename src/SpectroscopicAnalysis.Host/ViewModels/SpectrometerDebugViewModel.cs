@@ -61,9 +61,13 @@ public sealed partial class SpectrometerDebugViewModel : ObservableObject
     [ObservableProperty]
     private int _gnrReconnectIntervalMs;
 
-    /// <summary>100 命令状态轮询周期（毫秒，同时是本页轮询开关的周期）。</summary>
+    /// <summary>100 命令状态轮询周期（毫秒，同时是本页轮询开关与全局心跳的周期）。</summary>
     [ObservableProperty]
     private int _gnrPollIntervalMs;
+
+    /// <summary>心跳连续失败次数阈值（全局心跳连续失败达本次数判定光谱仪离线）。</summary>
+    [ObservableProperty]
+    private int _gnrHeartbeatLostThreshold;
 
     /// <summary>GNR 测试连接结果文本（null 隐藏）。</summary>
     [ObservableProperty]
@@ -97,6 +101,7 @@ public sealed partial class SpectrometerDebugViewModel : ObservableObject
         GnrRetryCount = gnr.RetryCount;
         GnrReconnectIntervalMs = gnr.ReconnectIntervalMs;
         GnrPollIntervalMs = gnr.PollIntervalMs;
+        GnrHeartbeatLostThreshold = gnr.HeartbeatLostThreshold;
     }
 
     /// <summary>收集配置表单为 Options 对象（交由设置服务校验与写回）。</summary>
@@ -109,6 +114,7 @@ public sealed partial class SpectrometerDebugViewModel : ObservableObject
         RetryCount = GnrRetryCount,
         ReconnectIntervalMs = GnrReconnectIntervalMs,
         PollIntervalMs = GnrPollIntervalMs,
+        HeartbeatLostThreshold = GnrHeartbeatLostThreshold,
     };
 
     /// <summary>测试 GNR TCP 连通性（设备无关探测，不进报警错误链；结果写 GnrTestStatus）。</summary>

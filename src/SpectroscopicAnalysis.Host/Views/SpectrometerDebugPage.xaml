@@ -58,6 +58,7 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" Grid.Column="0" Text="重试上限" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,4,8,4" />
                             <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding GnrRetryCount, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center" Margin="0,4,0,4" />
@@ -65,6 +66,8 @@
                             <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding GnrReconnectIntervalMs, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center" Margin="0,4,0,4" />
                             <TextBlock Grid.Row="2" Grid.Column="0" Text="轮询周期(ms)" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,4,8,4" />
                             <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding GnrPollIntervalMs, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center" Margin="0,4,0,4" />
+                            <TextBlock Grid.Row="3" Grid.Column="0" Text="心跳离线阈值(次)" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,4,8,4" />
+                            <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding GnrHeartbeatLostThreshold, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center" Margin="0,4,0,4" />
                         </Grid>
                     </Grid>
 

@@ -223,6 +223,7 @@ public sealed class DeviceSettingsService : IDeviceSettingsService
         ["RetryCount"] = o.RetryCount,
         ["ReconnectIntervalMs"] = o.ReconnectIntervalMs,
         ["PollIntervalMs"] = o.PollIntervalMs,
+        ["HeartbeatLostThreshold"] = o.HeartbeatLostThreshold,
     };
 
     private static void CopyGnr(Gnr.GnrConnectionOptions from, Gnr.GnrConnectionOptions to)
@@ -234,6 +235,7 @@ public sealed class DeviceSettingsService : IDeviceSettingsService
         to.RetryCount = from.RetryCount;
         to.ReconnectIntervalMs = from.ReconnectIntervalMs;
         to.PollIntervalMs = from.PollIntervalMs;
+        to.HeartbeatLostThreshold = from.HeartbeatLostThreshold;
     }
 
     private static Gnr.GnrConnectionOptions CloneGnr(Gnr.GnrConnectionOptions o) => new()
@@ -245,6 +247,7 @@ public sealed class DeviceSettingsService : IDeviceSettingsService
         RetryCount = o.RetryCount,
         ReconnectIntervalMs = o.ReconnectIntervalMs,
         PollIntervalMs = o.PollIntervalMs,
+        HeartbeatLostThreshold = o.HeartbeatLostThreshold,
     };
 
     private static PlcConnectionOptions ClonePlc(PlcConnectionOptions o) => new()
