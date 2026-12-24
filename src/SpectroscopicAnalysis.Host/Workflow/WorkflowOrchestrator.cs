@@ -30,6 +30,7 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
     private readonly SampleManager.ISctSampleArchiveService? _archive;
     private readonly IFlowSettingsStore? _flowSettings;
     private readonly IArchiveCounterStore? _counter;
+    private readonly DeviceInterface.Gnr.IGnrSpectrometerStatus? _spectrometerStatus;
 
     private readonly object _gate = new();
     private readonly WorkflowLocks _locks = new();
@@ -83,7 +84,8 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
         Vision.ILaserMarkingService? marking = null,
         SampleManager.ISctSampleArchiveService? archive = null,
         IFlowSettingsStore? flowSettings = null,
-        IArchiveCounterStore? counter = null)
+        IArchiveCounterStore? counter = null,
+        DeviceInterface.Gnr.IGnrSpectrometerStatus? spectrometerStatus = null)
     {
         _engine = engine;
         _send = send;
@@ -104,6 +106,7 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
         _archive = archive;
         _flowSettings = flowSettings;
         _counter = counter;
+        _spectrometerStatus = spectrometerStatus;
     }
 
     /// <summary>样品是否为检查样孪生（自身 TypeStd 且 PairSampleId 指向 Control 样）——与引擎 IsControlTwin 同规则。</summary>
@@ -483,6 +486,55 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
         }
     }
 
+    /// <summary>
+    /// 激发前等待光谱仪在线（100 命令心跳在线状态；需求：光谱仪离线不干预激发以外步骤，
+    /// 激发环节暂停等待恢复后重新激发）。已在线或未注入状态源（单测/未注册）时立即返回；
+    /// 按 <see cref="WorkflowOptions.PollIntervalMs"/> 轮询，急停/停止经取消令牌立即退出。
+    /// </summary>
+    private async Task WaitSpectrometerOnlineAsync(SctTask task, CancellationToken ct)
+    {
+        if (_spectrometerStatus is null || _spectrometerStatus.IsOnline)
+        {
+            return;
+        }
+
+        var sampleId = task.SampleId ?? "Unknown";
+        _systemLog.Log(LogCategoryOf(task.TaskType), $"样品 {sampleId} 光谱仪离线，激发暂停，等待恢复在线…", "Warning");
+        while (!_spectrometerStatus.IsOnline)
+        {
+            await Task.Delay(_options.PollIntervalMs, ct);
+        }
+        _systemLog.Log(LogCategoryOf(task.TaskType), $"光谱仪恢复在线，样品 {sampleId} 继续激发");
+    }
+
+    /// <summary>
+    /// 带在线守卫的激发（须在已获取 SparkStand 锁的上下文调用）：激发失败且此刻光谱仪已离线时，
+    /// 暂停等待恢复在线后重新激发（覆盖断线导致的激发失败）；成功或与离线无关的失败
+    /// （仍在线时的业务失败）保持原路径返回——失败不自动重试（激发失败人工处理后重新分析）。
+    /// </summary>
+    private async Task<SparkResult> SparkWithOnlineGuardAsync(SctTask task, CancellationToken ct)
+    {
+        var sampleId = task.SampleId ?? "Unknown";
+        await WaitSpectrometerOnlineAsync(task, ct);
+        while (true)
+        {
+            await _spectrometer.TriggerSparkAsync(sampleId, ct);
+            var spark = await _spectrometer.ReadResultAsync(ct);
+            if (spark.Success || _spectrometerStatus is null || _spectrometerStatus.IsOnline)
+            {
+                return spark;
+            }
+
+            _systemLog.Log(LogCategoryOf(task.TaskType),
+                $"样品 {sampleId} 激发未完成且光谱仪离线，暂停等待恢复在线后重新激发", "Warning");
+            while (!_spectrometerStatus.IsOnline)
+            {
+                await Task.Delay(_options.PollIntervalMs, ct);
+            }
+            _systemLog.Log(LogCategoryOf(task.TaskType), $"光谱仪恢复在线，样品 {sampleId} 重新激发");
+        }
+    }
+
     /// <summary>生产任务：Registered→…→Completed（编排设计文档 §5；激发结果回喂引擎）。
     /// 开始时记录本次合金作为后续合金切换检测的"上一个生产样"基准。
     /// 可选步骤（测高/铣削/打标/归档）按任务开始时的流程设置快照执行，未勾选的步骤连状态一起跨过；
@@ -531,11 +583,9 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
             await WaitTaskDurationAsync(ct);
 
             await TransitionToAsync(TaskState.Analyzing, ct);
-            spark = await _locks.RunWithLockAsync(WorkflowLockName.SparkStand, _options.LockTimeoutMs, async () =>
-            {
-                await _spectrometer.TriggerSparkAsync(sampleId, ct);
-                return await _spectrometer.ReadResultAsync(ct);
-            }, ct);
+            await WaitSpectrometerOnlineAsync(task, ct);   // 锁外等待在线（避免等待期间占用激发台锁）
+            spark = await _locks.RunWithLockAsync(WorkflowLockName.SparkStand, _options.LockTimeoutMs,
+                () => SparkWithOnlineGuardAsync(task, ct), ct);
         }
         else
         {
@@ -785,11 +835,9 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
             await WaitTaskDurationAsync(ct);
 
             await EnterSubStateAsync(SctSubState.Analyzing, ct);
-            var spark = await _locks.RunWithLockAsync(WorkflowLockName.SparkStand, _options.LockTimeoutMs, async () =>
-            {
-                await _spectrometer.TriggerSparkAsync(sampleId, ct);
-                return await _spectrometer.ReadResultAsync(ct);
-            }, ct);
+            await WaitSpectrometerOnlineAsync(task, ct);   // 锁外等待在线（避免等待期间占用激发台锁）
+            var spark = await _locks.RunWithLockAsync(WorkflowLockName.SparkStand, _options.LockTimeoutMs,
+                () => SparkWithOnlineGuardAsync(task, ct), ct);
             if (spark.Success)
             {
                 PersistSparkUsage(sampleId);   // 激发成功：使用次数+1、上次使用时间落库（先于引擎回喂，阈值判定需最新次数）
@@ -874,11 +922,9 @@ public sealed class WorkflowOrchestrator : IWorkflowOrchestrator
         await WaitTaskDurationAsync(ct);
 
         await EnterSubStateAsync(SctSubState.Analyzing, ct);
-        var spark = await _locks.RunWithLockAsync(WorkflowLockName.SparkStand, _options.LockTimeoutMs, async () =>
-        {
-            await _spectrometer.TriggerSparkAsync(sampleId, ct);
-            return await _spectrometer.ReadResultAsync(ct);
-        }, ct);
+        await WaitSpectrometerOnlineAsync(task, ct);   // 锁外等待在线（避免等待期间占用激发台锁）
+        var spark = await _locks.RunWithLockAsync(WorkflowLockName.SparkStand, _options.LockTimeoutMs,
+            () => SparkWithOnlineGuardAsync(task, ct), ct);
         if (spark.Success)
         {
             PersistSparkUsage(sampleId);   // 激发成功：使用次数+1、上次使用时间落库（先于引擎回喂）

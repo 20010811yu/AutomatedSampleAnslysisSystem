@@ -49,6 +49,9 @@ public sealed class StubDeviceGateway :
     public List<(int IdCycle, string SampleId)> SentCycles { get; } = [];
     public List<string> MeasuredHeights { get; } = [];
 
+    /// <summary>激发触发记录（样品 ID，供测试断言激发是否下发/次数）。</summary>
+    public List<string> SparkTriggers { get; } = [];
+
     public StubDeviceGateway(IPlcCommLogger? commLog = null,
         LoggingAlarm.ISystemLogCollector? systemLog = null)
     {
@@ -98,6 +101,7 @@ public sealed class StubDeviceGateway :
     /// <inheritdoc />
     public Task TriggerSparkAsync(string sampleId, CancellationToken ct)
     {
+        SparkTriggers.Add(sampleId);   // 测试断言：激发是否下发/次数
         _systemLog?.Log("光谱仪", $"激发测量已触发（样品 {sampleId}）");   // 全流程日志：GNR 激发动作留痕
         return Task.CompletedTask;
     }

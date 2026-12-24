@@ -135,6 +135,33 @@ public sealed class WorkflowOrchestratorTests
         Assert.Contains(_gateway.SentCycles, c => c.IdCycle == 3 && c.SampleId == "CTL-001");
     }
 
+    // ==================== 光谱仪在线守卫（GNR 心跳联动） ====================
+
+    [Fact]
+    public async Task 光谱仪离线_激发暂停_恢复在线后补激发并完成任务()
+    {
+        _samples.Store.Add(MakeSample("SUS-001"));
+        var usageBefore = _samples.GetById("SUS-001")!.UsageCount;
+        var status = new FakeGnrSpectrometerStatus();       // 初始离线（心跳尚无成功应答）
+        var engine = new SctStrategyEngine(_policy, _samples, _logs, _errors);
+        var orchestrator = new WorkflowOrchestrator(
+            engine, _gateway, _gateway, _gateway, _gateway, _logs, _samples, _production, _errors,
+            new SystemLogCollector(), new SampleDataChangeNotifier(), FastOptions(), spectrometerStatus: status);
+        engine.SubmitTask(SctTaskType.Standardize, "SUS-001", "人工触发");
+
+        await orchestrator.StartAsync(CancellationToken.None);
+        await WaitUntilAsync(() => _gateway.SentCycles.Any(c => c.IdCycle == 2 && c.SampleId == "SUS-001"));
+        await Task.Delay(100);                              // 离线等待期：确认激发始终未下发
+        Assert.Empty(_gateway.SparkTriggers);               // 离线 → 激发暂停，其余步骤不受干预（取放已下发）
+
+        status.SetOnline(true);                             // 心跳恢复在线
+        await WaitUntilAsync(() => _gateway.SparkTriggers.Contains("SUS-001"));
+        await WaitUntilAsync(() => _samples.GetById("SUS-001")!.UsageCount == usageBefore + 1);
+        await orchestrator.StopAsync(CancellationToken.None);
+
+        Assert.Single(_gateway.SparkTriggers);              // 恢复后恰好补激发一次并走完后续流程
+    }
+
     // ==================== 测高任务 ====================
 
     [Fact]
