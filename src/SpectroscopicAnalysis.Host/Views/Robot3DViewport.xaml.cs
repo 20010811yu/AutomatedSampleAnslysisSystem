@@ -375,7 +375,8 @@ public partial class Robot3DViewport
     // ==================== 设计视角（rig.json camera + 自动取景） ====================
 
     /// <summary>按配置应用设计视角相机：自动取景 = 沿配置视线方向退到取景包围盒全部入画的距离（随窗口宽高比变化）；
-    /// 无 camera 配置时回退加入配置化视角前的内置相机。spacingScale 下场景绕注视点放大，取景距离同比放大。</summary>
+    /// 无 camera 配置时回退加入配置化视角前的内置相机。spacingScale 下场景绕注视点放大，取景距离同比放大。
+    /// camera.shiftUp：注视点沿画面竖直方向下移，整体结构在画面中处于中偏上位置。</summary>
     private void ApplyDesignCamera()
     {
         var camera = new PerspectiveCamera
@@ -396,9 +397,11 @@ public partial class Robot3DViewport
                 var aspect = Viewport.ActualWidth > 0 && Viewport.ActualHeight > 0
                     ? Viewport.ActualWidth / Viewport.ActualHeight
                     : 3.0;   // 尚未量出尺寸（首次加载）时按主控台卡片的典型宽高比取景
-                var distance = RobotViewpoint.FitDistance(min, max, look, options.FieldOfViewDegrees, aspect, options.MarginFraction) * spacing;
+                // 结构上移（camera.shiftUp）：注视点沿画面竖直方向下移，整个结构在画面中上移；取景距离按平移后的包围盒求，仍全部入画
+                var shift = -RobotViewpoint.ScreenUp(look) * (options.ShiftUpMm * spacing);
+                var distance = RobotViewpoint.FitDistance(min, max, look, options.FieldOfViewDegrees, aspect, options.MarginFraction, shift);
                 var center = new Point3D((min.X + max.X) / 2, (min.Y + max.Y) / 2, (min.Z + max.Z) / 2);
-                camera.Position = center - look * distance;
+                camera.Position = center + shift - look * distance;
                 camera.LookDirection = look * distance;
             }
             else

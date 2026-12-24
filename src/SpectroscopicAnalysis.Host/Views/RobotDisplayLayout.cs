@@ -198,6 +198,10 @@ public sealed record RobotCameraOptions
     /// <summary>取景安全余量（画面比例，0~0.5：视锥再缩窄该比例，包围盒离画面边缘留出空隙）。</summary>
     public double MarginFraction { get; init; } = 0.05;
 
+    /// <summary>结构上移量（mm，画面竖直方向，0 = 取景包围盒居中）：相机注视点沿画面竖直方向下移该距离，
+    /// 整个结构在画面中随之上移（取景距离按平移后的包围盒重算，结构仍全部入画）。</summary>
+    public double ShiftUpMm { get; init; }
+
     /// <summary>解析 rig.json 根节点 camera；无该节点返回 null（视口回退内置相机）。非法项告警后按缺省值。</summary>
     public static RobotCameraOptions? Parse(JsonElement root, Action<string>? warn = null)
     {
@@ -244,6 +248,13 @@ public sealed record RobotCameraOptions
             margin = 0.05;
         }
 
+        var shiftUp = ReadNumber(camera, "shiftUp", 0.0, warn);
+        if (shiftUp < 0)
+        {
+            warn?.Invoke($"rig.json camera.shiftUp={shiftUp} 须为非负数，按 0 处理");
+            shiftUp = 0.0;
+        }
+
         return new RobotCameraOptions
         {
             LookDirection = look,
@@ -253,6 +264,7 @@ public sealed record RobotCameraOptions
             FocusMin = focusMin,
             FocusMax = focusMax,
             MarginFraction = margin,
+            ShiftUpMm = shiftUp,
         };
     }
 
@@ -308,12 +320,31 @@ public sealed record RobotCameraOptions
 }
 
 /// <summary>设计视角取景数学（纯几何）：给定取景包围盒、视线方向与画面参数，求把包围盒全部角点收进视锥的相机距离。</summary>
-public static class RobotViewpoint
-{
-    /// <summary>求相机到取景中心的距离（mm）：沿 −<paramref name="lookDirection"/>（已单位化）退到包围盒 8 个角点
+    public static class RobotViewpoint
+    {
+    /// <summary>画面竖直向上的单位方向（<paramref name="lookDirection"/> 无需单位化）：与 <see cref="FitDistance"/> 的取景基一致。</summary>
+    public static Vector3D ScreenUp(Vector3D lookDirection)
+    {
+        var look = lookDirection;
+        look.Normalize();
+        var right = Vector3D.CrossProduct(look, new Vector3D(0, 0, 1));
+        if (right.Length < 1e-9)
+        {
+            right = new Vector3D(1, 0, 0);
+        }
+
+        right.Normalize();
+        var up = Vector3D.CrossProduct(right, look);
+        up.Normalize();
+        return up;
+    }
+
+    /// <summary>求相机到注视点的距离（mm）：沿 −<paramref name="lookDirection"/>（已单位化）退到包围盒 8 个角点
     /// 全部落入水平视场 <paramref name="fovDegrees"/> × 画面宽高比 <paramref name="aspect"/> 的视锥内（再按
-    /// <paramref name="marginFraction"/> 缩窄视锥留边）。视线与上方向须近似正交（WPF 相机会自行正交化，此处按正交处理）。</summary>
-    public static double FitDistance(Point3D focusMin, Point3D focusMax, Vector3D lookDirection, double fovDegrees, double aspect, double marginFraction)
+    /// <paramref name="marginFraction"/> 缩窄视锥留边）。视线与上方向须近似正交（WPF 相机会自行正交化，此处按正交处理）。
+    /// <paramref name="aimShift"/> = 注视点相对包围盒中心的偏移（缺省零 = 居中）。</summary>
+    public static double FitDistance(Point3D focusMin, Point3D focusMax, Vector3D lookDirection, double fovDegrees, double aspect, double marginFraction,
+        Vector3D aimShift = default)
     {
         var look = lookDirection;
         look.Normalize();
@@ -326,6 +357,7 @@ public static class RobotViewpoint
 
         right.Normalize();
         var up = Vector3D.CrossProduct(right, look);
+
 
         // WPF FieldOfView 为水平视场角；垂直半角按宽高比折算
         var keep = 1.0 - marginFraction;
@@ -340,9 +372,9 @@ public static class RobotViewpoint
                 (i & 1) == 0 ? focusMin.X : focusMax.X,
                 (i & 2) == 0 ? focusMin.Y : focusMax.Y,
                 (i & 4) == 0 ? focusMin.Z : focusMax.Z);
-            var v = corner - center;
+            var v = corner - center - aimShift;
 
-            // 相机在 center − d·look：角点深度 = d + v·look，要求 |v·right| ≤ 半水平·深度、|v·up| ≤ 半垂直·深度
+            // 相机在 center + aimShift − d·look：角点深度 = d + v·look，要求 |v·right| ≤ 半水平·深度、|v·up| ≤ 半垂直·深度
             var depth = Vector3D.DotProduct(v, look);
             var x = Math.Abs(Vector3D.DotProduct(v, right));
             var y = Math.Abs(Vector3D.DotProduct(v, up));

@@ -194,7 +194,8 @@ public sealed class RobotDisplayLayoutTests
             "fieldOfView": 42,
             "autoFit": true,
             "focus": { "min": [-112.5, -770.5, 0.0], "max": [2080.0, 335.0, 1121.5] },
-            "margin": 0.06
+            "margin": 0.06,
+            "shiftUp": 180.0
           }
         }
         """);
@@ -207,12 +208,14 @@ public sealed class RobotDisplayLayoutTests
         AssertPoint(new Vec3(-112.5, -770.5, 0), camera.FocusMin);
         AssertPoint(new Vec3(2080, 335, 1121.5), camera.FocusMax);
         Assert.Equal(0.06, camera.MarginFraction, 6);
+        Assert.Equal(180.0, camera.ShiftUpMm);
 
         // 非法项：零向量视线 / 越界视场角与余量 → 告警后按默认值
         using var bad = JsonDocument.Parse("""{"camera":{"lookDirection":[0,0,0],"fieldOfView":120,"margin":0.9}}""");
         var warnings = new List<string>();
         var fallback = RobotCameraOptions.Parse(bad.RootElement, warnings.Add);
         Assert.Equal(new Vector3D(3200, 3000, -1600), fallback!.LookDirection);
+        Assert.Equal(0.0, fallback.ShiftUpMm);
         Assert.Equal(42, fallback.FieldOfViewDegrees);
         Assert.Equal(0.05, fallback.MarginFraction, 6);
         Assert.Equal(3, warnings.Count);

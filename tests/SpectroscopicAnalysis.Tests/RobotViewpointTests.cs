@@ -96,4 +96,40 @@ public sealed class RobotViewpointTests
         Assert.True(conveyorX * spectrometerX < 0, $"传送带与光谱仪应在画面两侧（{conveyorX:F0} / {spectrometerX:F0}）");
         Assert.True(conveyorX < 0, "传送带应在画面左侧（设计视角）");
     }
+
+    [Theory]
+    [InlineData(3.0)]
+    [InlineData(1.5)]
+    public void 结构上移_注视点下移后包围盒仍全部入画_且中心位于画面中偏上(double aspect)
+    {
+        var look = Look;
+        look.Normalize();
+        var screenUp = RobotViewpoint.ScreenUp(look);
+        var shift = -screenUp * 180;
+        var distance = RobotViewpoint.FitDistance(FocusMin, FocusMax, Look, Fov, aspect, Margin, shift);
+        var center = new Point3D((FocusMin.X + FocusMax.X) / 2, (FocusMin.Y + FocusMax.Y) / 2, (FocusMin.Z + FocusMax.Z) / 2);
+        var eye = center + shift - look * distance;
+        var right = Vector3D.CrossProduct(look, new Vector3D(0, 0, 1));
+        right.Normalize();
+
+        // 注视点沿画面竖直方向下移 → 结构（取景包围盒）中心落在画面中心上方
+        var toCenter = center - eye;
+        var centerY = Vector3D.DotProduct(toCenter, screenUp) / Vector3D.DotProduct(toCenter, look);
+        Assert.True(centerY > 0, "结构中心应在画面中心上方");
+
+        // 结构仍全部入画：8 个角点都在视锥内
+        var halfHorizontal = Math.Tan(Fov * Math.PI / 360.0) * (1 - Margin);
+        var halfVertical = halfHorizontal / aspect;
+        for (var i = 0; i < 8; i++)
+        {
+            var corner = new Point3D(
+                (i & 1) == 0 ? FocusMin.X : FocusMax.X,
+                (i & 2) == 0 ? FocusMin.Y : FocusMax.Y,
+                (i & 4) == 0 ? FocusMin.Z : FocusMax.Z);
+            var v = corner - eye;
+            var depth = Vector3D.DotProduct(v, look);
+            Assert.True(Math.Abs(Vector3D.DotProduct(v, right)) <= halfHorizontal * depth + 1e-6, $"角点 {corner} 水平出画");
+            Assert.True(Math.Abs(Vector3D.DotProduct(v, screenUp)) <= halfVertical * depth + 1e-6, $"角点 {corner} 垂直出画");
+        }
+    }
 }

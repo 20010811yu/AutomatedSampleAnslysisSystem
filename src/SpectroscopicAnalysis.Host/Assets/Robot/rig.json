@@ -37,7 +37,9 @@
         1121.5
       ]
     },
-    "margin": 0.06
+    "margin": 0.06,
+    "comment": "shiftUp（2026-12-24）：整体结构上移量 mm（画面竖直方向）——注视点沿画面竖直方向下移该距离，结构在画面中处于中偏上位置；取景距离按平移后的包围盒重算，结构仍全部入画。0 = 居中",
+    "shiftUp": 180.0
   },
   "display": {
     "comment": "三维视口显示缩放（2026-12-22；仅影响 Robot3DViewport 的显示，不改变任何关节轴心、库位/工位点、规划与碰撞数据）。partScale：每个部件绕自身锚点等比放大——锚点即该部件必须保持不动的点位（关节部件=所属关节 pivot；gripper=工具中心点 TCP；库位样品=slots.json 的 center；带作业点的场景设备=分件 display.anchor；其余=网格包围盒中心）。spacingScale：整个场景（机器人+设备+样品）绕相机注视点等比放大，即所有点位之间的间距同比放大——点位不动的前提下结构间距只能这样整体放大（单独推远某台设备必然移动其作业点）。屏幕上部件尺寸×(partScale·spacingScale)、结构间距×spacingScale。两值缺省 1.0=与加入前显示完全一致；非正数按 1.0 处理。分件可加 display.scale 覆盖 partScale、display.anchor 覆盖默认锚点（分件自身坐标：机器人件为机器人坐标系、scene/ 件为世界坐标，mm）。带多个点位的整体件（scene_static / fenxi02 / conveyor_frame）等比缩放必然移动其上的点位，固定 scale=1.0 不随 partScale 放大。注意 partScale>1 时相邻连杆在关节处的重叠会增加（连杆在轴心处本就贴合）；固定相机按原包络取景，放大后边缘可能裁切，可滚轮缩放。ghostOpacity / 分件 display.ghost（2026-12-23）：执行某工位指令时把遮挡该工位的分件临时降为半透明（只改 Opacity，材质与颜色键不动，AGENTS.md 规则 13）——工位令牌=RobotStandbyGroup 枚举名（RackA/RackB/Feed/Archive/Camera/Thickness/Mark/Spark/Waste），清单由 RobotVisibilityTests 遮挡基线测量锁定",
@@ -207,7 +209,7 @@
       }
     },
     {
-      "comment": "传送带其余结构（fenxishebei-04-00 去掉两条传送带后的机架/横梁/滚筒/电机/传感器/挡料块等，84 实体，147064 面，2.0mm/0.5° 细分；总成末端 6 件 fenxishebei-04-001/-04-04/-04-05 及其镜像沿用既有排除项未导出）。浅灰（Brush.Robot.LightGray）。包围盒 (820.0,-153.0,335.0)-(2080.0,198.3,613.0)。2026-12-21 按包围盒删除进料带A/B 待夹取位置的生产样灰色副本（\\X2\\4EA754C1\\X0\\ 与其 Symmetry，4 块 400 面）：改由 slots/ca.stl、slots/cb.stl（库位 CA / CB，生产样色 Brush.Robot.ProductionSample）常驻显示并随夹爪运动",
+      "comment": "传送带其余结构（fenxishebei-04-00 去掉两条传送带后的机架/横梁/滚筒/电机/传感器/挡料块等，84 实体，原 147064 面，2026-12-24 删除末端两个悬空铰链后 144288 面，2.0mm/0.5° 细分；总成末端 6 件 fenxishebei-04-001/-04-04/-04-05 及其镜像沿用既有排除项未导出）。浅灰（Brush.Robot.LightGray）。包围盒 (820.0,-153.0,335.0)-(2080.0,198.3,527.0)。2026-12-24 删除传送带末端（进料口另一端）两个悬空铰链结构（各 1388 面、28×32×3.8 板件，原包围盒 (1945.0,-50.4,609.2)-(1973.0,-18.4,613.0) 与 (1945.0,96.4,609.2)-(1973.0,128.4,613.0)，悬在带面上方约 80mm 不与其他件相连；remove_components_from_scene.py 按连通块整体删除 2 块 2776 面，现 68 块 144288 面，ZMax 613.0→527.0）：2026-12-21 按包围盒删除进料带A/B 待夹取位置的生产样灰色副本（\\X2\\4EA754C1\\X0\\ 与其 Symmetry，4 块 400 面）：改由 slots/ca.stl、slots/cb.stl（库位 CA / CB，生产样色 Brush.Robot.ProductionSample）常驻显示并随夹爪运动",
       "file": "scene/conveyor_frame.stl",
       "joint": null,
       "display": {
