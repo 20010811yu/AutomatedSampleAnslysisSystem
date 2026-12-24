@@ -206,7 +206,7 @@
                          两栏 MinWidth 预留竖向滚动条宽度（货架 5 列架位号完整展示；归档计数两列方块下限）；MaxWidth 防宽屏占比失控 -->
                     <Grid Grid.Row="2">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="1*" MinWidth="306" MaxWidth="360" />
+                            <ColumnDefinition Width="1*" MinWidth="280" MaxWidth="330" />
                             <ColumnDefinition Width="12" />
                             <ColumnDefinition Width="3*" MinWidth="0" />
                             <ColumnDefinition Width="12" />
@@ -216,18 +216,16 @@
                         <!-- 左栏：货架A（5×5）+ 货架B（8×4），超高滚动 -->
                         <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <StackPanel>
-                                <!-- 货架A（5 行×5 列，占用=蓝底显示架位号，空闲=描边；示意外架位单独计数） -->
+                                <!-- 货架A（5 行×5 列，占用=蓝底显示架位号，空闲=描边） -->
                                 <Border Style="{StaticResource SubCard}">
                                     <StackPanel>
                                         <DockPanel Margin="0,0,0,8" LastChildFill="False">
-                                            <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Caption}" VerticalAlignment="Center"
-                                                       Text="{Binding RackOutOfRangeCount, StringFormat='范围外 {0} 位'}" ToolTip="示意范围外架位占用数" />
                                             <TextBlock Text="货架A（5×5）" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
                                         </DockPanel>
                                         <ItemsControl ItemsSource="{Binding RackRows}">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
-                                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                                         <TextBlock Text="{Binding RowLabel}" Style="{StaticResource Text.Caption}" Width="20"
                                                                    VerticalAlignment="Center" HorizontalAlignment="Center" />
                                                         <ItemsControl ItemsSource="{Binding Slots}">
@@ -238,7 +236,7 @@
                                                             </ItemsControl.ItemsPanel>
                                                             <ItemsControl.ItemTemplate>
                                                                 <DataTemplate>
-                                                                    <Border Margin="0,0,4,0" Padding="6,4" CornerRadius="4" BorderThickness="1" MinWidth="44"
+                                                                    <Border Margin="0,0,4,0" Padding="5,3" CornerRadius="4" BorderThickness="1" MinWidth="40"
                                                                             ToolTip="{Binding ToolTipText}">
                                                                         <Border.InputBindings>
                                                                             <!-- 点击有样品的库位：三维监控机器人夹爪前往抓取（空位由命令侧忽略） -->
@@ -325,26 +323,20 @@
                                                 <Border Style="{StaticResource RackLegendSwatch}" Background="{DynamicResource Brush.RackSlot.ManualDisabled.Bg}" />
                                                 <TextBlock Text="人工禁用" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
                                             </StackPanel>
-                                            <StackPanel Style="{StaticResource RackLegendItem}">
-                                                <Border Style="{StaticResource RackLegendSwatch}" Background="{DynamicResource Brush.Badge.Idle.Bg}" />
-                                                <TextBlock Text="空位" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
-                                            </StackPanel>
                                         </WrapPanel>
                                     </StackPanel>
                                 </Border>
 
-                                <!-- 货架B（SCT 样品货架，与货架A 同语义；编号 B01–B32，可用=蓝 / 需测高=黄 / 过薄=红 / 人工禁用=橙 / 灰=空位） -->
+                                <!-- 货架B（SCT 样品货架，与货架A 同语义；编号 B01–B32，可用=蓝 / 需测高=黄 / 过薄=红 / 人工禁用=橙） -->
                                 <Border Style="{StaticResource SubCard}" Margin="0,12,0,0">
                                     <StackPanel>
                                         <DockPanel Margin="0,0,0,8" LastChildFill="False">
-                                            <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Caption}" VerticalAlignment="Center"
-                                                       Text="{Binding RackBOutOfRangeCount, StringFormat='范围外 {0} 位'}" ToolTip="示意范围外架位占用数" />
                                             <TextBlock Text="货架B（8×4）" Style="{StaticResource Text.CardTitle}" VerticalAlignment="Center" />
                                         </DockPanel>
                                         <ItemsControl ItemsSource="{Binding RackBRows}">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
-                                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                                         <TextBlock Text="{Binding RowLabel}" Style="{StaticResource Text.Caption}" Width="20"
                                                                    VerticalAlignment="Center" HorizontalAlignment="Center" />
                                                         <ItemsControl ItemsSource="{Binding Slots}">
@@ -355,7 +347,7 @@
                                                             </ItemsControl.ItemsPanel>
                                                             <ItemsControl.ItemTemplate>
                                                                 <DataTemplate>
-                                                                    <Border Margin="0,0,4,0" Padding="6,4" CornerRadius="4" BorderThickness="1" MinWidth="44"
+                                                                    <Border Margin="0,0,4,0" Padding="5,3" CornerRadius="4" BorderThickness="1" MinWidth="40"
                                                                             ToolTip="{Binding ToolTipText}">
                                                                         <Border.InputBindings>
                                                                             <!-- 点击有样品的库位：三维监控机器人夹爪前往抓取（空位由命令侧忽略） -->
@@ -441,10 +433,6 @@
                                             <StackPanel Style="{StaticResource RackLegendItem}">
                                                 <Border Style="{StaticResource RackLegendSwatch}" Background="{DynamicResource Brush.RackSlot.ManualDisabled.Bg}" />
                                                 <TextBlock Text="人工禁用" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
-                                            </StackPanel>
-                                            <StackPanel Style="{StaticResource RackLegendItem}">
-                                                <Border Style="{StaticResource RackLegendSwatch}" Background="{DynamicResource Brush.Badge.Idle.Bg}" />
-                                                <TextBlock Text="空位" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
                                             </StackPanel>
                                         </WrapPanel>
                                     </StackPanel>
