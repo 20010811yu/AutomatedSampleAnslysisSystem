@@ -27,6 +27,9 @@ public sealed class SampleRegisterForm
     /// <summary>货架位置（SCT 样必填，全库唯一）。</summary>
     public string? RackPosition { get; set; }
 
+    /// <summary>进料位编码（仅生产样必填：M01 手动进料位 / CA 进料带A / CB 进料带B，见 ProductionFeedPosition）。</summary>
+    public string? FeedPosition { get; set; }
+
     /// <summary>初始厚度文本（SCT 样非必填；填了须 >0 且 > 最小厚度，留空则注册后强制先测高）。</summary>
     public string InitialThickness { get; set; } = string.Empty;
 

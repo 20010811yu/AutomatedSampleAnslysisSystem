@@ -219,6 +219,20 @@ public sealed class SampleRegistrationService : ISampleRegistrationService
             {
                 return "数量必须为不小于 1 的整数";
             }
+            // 进料位：生产样必选且取值合法（M01/CA/CB）；手动进料位一次只能放一块，数量 > 1 禁止
+            var feed = form.FeedPosition?.Trim();
+            if (string.IsNullOrWhiteSpace(feed))
+            {
+                return "请选择进料位";
+            }
+            if (!ProductionFeedPosition.All.Contains(feed, StringComparer.Ordinal))
+            {
+                return $"进料位取值无效：{feed}";
+            }
+            if (feed == ProductionFeedPosition.Manual && quantity > 1)
+            {
+                return "手动进料位一次只能放 1 块，数量须为 1";
+            }
             return ValidateAlloyGrade(form.AlloyType, requireSpecificRawGrade: false);
         }
 
@@ -345,7 +359,7 @@ public sealed class SampleRegistrationService : ISampleRegistrationService
     }
 
     /// <summary>生产样注册：按表单构造 ProductionSample（写 Production_Sample，无厚度/使用次数/架位字段）。
-    /// 编号由服务端自动生成传入；生产样不绑定架位（Production_Sample 无货架列）。</summary>
+    /// 编号由服务端自动生成传入；生产样不绑定架位（Production_Sample 无货架列），进料位随注册记录。</summary>
     private static ProductionSample BuildProductionSample(SampleRegisterForm form, string sampleId) => new()
     {
         SampleId = sampleId,
@@ -353,6 +367,7 @@ public sealed class SampleRegistrationService : ISampleRegistrationService
         AlloyType = form.AlloyType!.Trim(),             // 校验已确保非空
         AssociatedMethod = form.AnalysisMethod!.Trim(), // 校验已确保非空
         Diameter = double.Parse(form.Diameter.Trim()),  // 校验已确保 > 0
+        FeedPosition = form.FeedPosition!.Trim(),       // 校验已确保为合法进料位编码
         Status = ProductionStatus.Pending,
         CreatedTime = DateTime.Now,
     };

@@ -8,6 +8,31 @@ public static class ProductionStatus
     public const string Completed = "Completed";
 }
 
+/// <summary>生产样进料位编码（表 Production_Sample.FeedPosition；与三维监控进料放料位库位号同一套编码）。</summary>
+public static class ProductionFeedPosition
+{
+    /// <summary>手动进料位（三维监控 M01）。</summary>
+    public const string Manual = "M01";
+
+    /// <summary>进料带A 待夹取位（三维监控 CA）。</summary>
+    public const string BeltA = "CA";
+
+    /// <summary>进料带B 待夹取位（三维监控 CB）。</summary>
+    public const string BeltB = "CB";
+
+    /// <summary>全部合法进料位（注册校验用）。</summary>
+    public static readonly string[] All = [Manual, BeltA, BeltB];
+
+    /// <summary>进料位中文显示名（未知编码原样返回；空值由展示层处理为 "—"）。</summary>
+    public static string DisplayName(string code) => code switch
+    {
+        Manual => "手动进料位",
+        BeltA => "进料带A",
+        BeltB => "进料带B",
+        _ => code,
+    };
+}
+
 /// <summary>分析结果状态（Analysis_Result；与 SCT 操作日志结果状态一致）。</summary>
 public static class AnalysisResultStatus
 {
@@ -25,6 +50,8 @@ public sealed class ProductionSample
     public string? AssociatedMethod { get; set; }
     /// <summary>样品直径（mm；表级可空兼容存量数据，注册表单必填 > 0）。</summary>
     public double? Diameter { get; set; }
+    /// <summary>进料位编码（M01 手动进料位 / CA 进料带A / CB 进料带B；注册表单必填，存量行为 NULL 显示 "—"）。</summary>
+    public string? FeedPosition { get; set; }
     public string Status { get; set; } = ProductionStatus.Pending;
     public DateTime? CreatedTime { get; set; }
     public string? Remark { get; set; }

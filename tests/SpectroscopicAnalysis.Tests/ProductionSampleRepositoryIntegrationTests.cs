@@ -298,6 +298,7 @@ public sealed class ProductionSampleRepositoryIntegrationTests : IDisposable
         Assert.Equal(50.25, fromAll.Diameter);
         var fromPage = Assert.Single(_repo.GetPage(today, null, null, 20), p => p.SampleId == "P-DIA-1");
         Assert.Equal(50.25, fromPage.Diameter);
+        Assert.Null(fromAll.FeedPosition);      // 未写进料位读回 NULL
 
         // 存量旧库（含 RackPosition 列触发 MigrateDropProductionRackColumn 换位重建，且缺 Diameter 列）：
         // EnsureCreated 须在表重建之后补齐 Diameter 列，避免重建覆盖新列（Status 用新值避免叠加旧状态约束迁移）
@@ -331,6 +332,7 @@ public sealed class ProductionSampleRepositoryIntegrationTests : IDisposable
             var repo = new ProductionSampleRepository(legacyDb);
             var legacy = Assert.Single(repo.GetAll(), p => p.SampleId == "PRD-OLD-1");
             Assert.Null(legacy.Diameter);
+            Assert.Null(legacy.FeedPosition);       // 重建迁移后旧行补列保留 NULL
 
             repo.Insert(new ProductionSample
             {
@@ -338,11 +340,13 @@ public sealed class ProductionSampleRepositoryIntegrationTests : IDisposable
                 AlloyType = "铸造铝-ZL101-S",
                 AssociatedMethod = "GB/T 7999-A",
                 Diameter = 60.0,
+                FeedPosition = ProductionFeedPosition.Manual,
                 Status = ProductionStatus.Pending,
                 CreatedTime = today,
             });
             var inserted = Assert.Single(repo.GetAll(), p => p.SampleId == "PRD-NEW-1");
             Assert.Equal(60.0, inserted.Diameter);
+            Assert.Equal(ProductionFeedPosition.Manual, inserted.FeedPosition);     // 存量库补列后可写可读
         }
         finally
         {

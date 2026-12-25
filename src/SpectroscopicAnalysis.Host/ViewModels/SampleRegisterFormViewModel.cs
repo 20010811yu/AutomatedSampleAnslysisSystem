@@ -62,6 +62,12 @@ public sealed partial class SampleRegisterFormViewModel : ObservableObject
         "GB/T 7999-A", "GB/T 7999-B", "ASTM E1251-A", "ASTM E1251-B",
     };
 
+    /// <summary>进料位下拉选项（生产样注册必选；编码与三维监控进料放料位库位号一致：M01/CA/CB）。</summary>
+    public IReadOnlyList<SampleTypeOption> FeedPositionOptions { get; } =
+        ProductionFeedPosition.All
+            .Select(code => new SampleTypeOption(code, ProductionFeedPosition.DisplayName(code)))
+            .ToList();
+
     [ObservableProperty]
     private string _sampleId = string.Empty;
 
@@ -71,6 +77,10 @@ public sealed partial class SampleRegisterFormViewModel : ObservableObject
     /// <summary>分析方法（生产样注册必选；其余类型不显示）。</summary>
     [ObservableProperty]
     private string? _analysisMethod;
+
+    /// <summary>进料位（生产样注册必选；手动进料位一次只能放 1 块，其余类型不显示）。</summary>
+    [ObservableProperty]
+    private string? _feedPosition;
 
     /// <summary>当前样品类型是否需要关联牌号/铝锭类型（生产样/检查样/控样需要，标准样无需关联）。</summary>
     private static bool RequiresAlloyGrade(string sampleType) =>
@@ -175,6 +185,11 @@ public sealed partial class SampleRegisterFormViewModel : ObservableObject
         {
             SampleId = string.Empty;
         }
+        // 离开生产样时清空进料位选择（进料位仅生产样使用，避免残留带入其他类型）
+        if (value != Data.Models.SampleType.Production)
+        {
+            FeedPosition = null;
+        }
         // 切类型后已选架位若不在 SCT 编号空间（货架A A01–A25 + 货架B B01–B32）则清空，避免跨空间残留
         if (!string.IsNullOrEmpty(RackPosition) && !CurrentRackOptions.Contains(RackPosition, StringComparer.Ordinal))
         {
@@ -238,6 +253,9 @@ public sealed partial class SampleRegisterFormViewModel : ObservableObject
     private string? _analysisMethodError;
 
     [ObservableProperty]
+    private string? _feedPositionError;
+
+    [ObservableProperty]
     private string? _rackPositionError;
 
     [ObservableProperty]
@@ -287,6 +305,7 @@ public sealed partial class SampleRegisterFormViewModel : ObservableObject
     // 用户修改字段即清除对应错误提示（输入修正即时反馈）
     partial void OnSampleIdChanged(string value) => SampleIdError = null;
     partial void OnAnalysisMethodChanged(string? value) => AnalysisMethodError = null;
+    partial void OnFeedPositionChanged(string? value) => FeedPositionError = null;
     partial void OnRackPositionChanged(string? value) => RackPositionError = null;
     partial void OnQuantityChanged(string value) => QuantityError = null;
     partial void OnInitialThicknessChanged(string value) => ThicknessError = null;
@@ -375,6 +394,18 @@ public sealed partial class SampleRegisterFormViewModel : ObservableObject
             if (!int.TryParse(Quantity, out var quantity) || quantity < 1)
             {
                 QuantityError = "数量必须为不小于 1 的整数";
+                valid = false;
+            }
+            // 进料位：生产样必选；手动进料位一次只能放一块，数量 > 1 禁止
+            if (string.IsNullOrWhiteSpace(FeedPosition))
+            {
+                FeedPositionError = "请选择进料位";
+                valid = false;
+            }
+            else if (FeedPosition == ProductionFeedPosition.Manual
+                     && int.TryParse(Quantity, out var manualQty) && manualQty > 1)
+            {
+                FeedPositionError = "手动进料位一次只能放 1 块，数量须为 1";
                 valid = false;
             }
 
@@ -468,6 +499,7 @@ public sealed partial class SampleRegisterFormViewModel : ObservableObject
         RegisterAsTypeStdTwin = RegisterAsTypeStdTwin,
         Quantity = Quantity,
         RackPosition = RackPosition,
+        FeedPosition = FeedPosition,
         InitialThickness = InitialThickness,
         MinThickness = MinThickness,
         Diameter = Diameter,

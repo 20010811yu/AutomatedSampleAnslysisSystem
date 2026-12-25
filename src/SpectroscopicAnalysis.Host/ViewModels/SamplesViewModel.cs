@@ -53,6 +53,8 @@ public sealed class ProductionRowItem
     public required string MethodText { get; init; }
     /// <summary>样品直径展示（mm，空值显示 "—"）。</summary>
     public string DiameterText { get; init; } = "—";
+    /// <summary>进料位展示（中文标签，如 "进料带A"；存量/未记录为 NULL 显示 "—"）。</summary>
+    public string FeedPositionText { get; init; } = "—";
     /// <summary>原始状态枚举串（视图 DataTrigger 切换徽章颜色）。</summary>
     public required string Status { get; init; }
     public required string StatusText { get; init; }
@@ -935,7 +937,8 @@ public sealed partial class SamplesViewModel : ObservableObject, IPageLifecycle
         TypeDisplay = "生产样",
         AlloyTypeText = p.AlloyType ?? "—",
         ActiveText = "启用",
-        RackPositionText = "—",     // 生产样无架位（详情面板架位行仅 SCT 样显示）
+        // 生产样无架位：详情第 2 行（视图按 Kind 切「架位」/「进料位」标签）对生产样展示进料位
+        RackPositionText = p.FeedPositionText,
         MethodText = p.MethodText,
         DiameterText = p.DiameterText,
         ThicknessText = "—",
@@ -1377,6 +1380,7 @@ public sealed partial class SamplesViewModel : ObservableObject, IPageLifecycle
         AlloyType = p.AlloyType,
         MethodText = p.AssociatedMethod ?? "—",
         DiameterText = FormatDiameter(p.Diameter),
+        FeedPositionText = p.FeedPosition is null ? "—" : Data.Models.ProductionFeedPosition.DisplayName(p.FeedPosition),
         Status = p.Status,
         StatusText = p.Status == ProductionStatus.Completed
             ? "✓ 已完成"

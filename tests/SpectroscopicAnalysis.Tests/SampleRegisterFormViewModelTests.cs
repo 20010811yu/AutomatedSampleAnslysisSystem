@@ -34,13 +34,98 @@ public sealed class SampleRegisterFormViewModelTests
             return Task.FromResult<string?>(null);
         });
         vm.SampleId = "P-1";
-        
+
         await vm.ConfirmCommand.ExecuteAsync(null);
 
         Assert.False(submitted);                    // 字段级校验拦截，未走提交
         Assert.Equal("请选择分析方法", vm.AnalysisMethodError);
         Assert.Null(vm.RegisterError);
         Assert.False(vm.Confirmed);
+    }
+
+    [Fact]
+    public async Task Confirm_生产样缺进料位_就地提示且不提交()
+    {
+        var submitted = false;
+        var vm = new SampleRegisterFormViewModel(_ =>
+        {
+            submitted = true;
+            return Task.FromResult<string?>(null);
+        });
+        vm.AnalysisMethod = "GB/T 7999-A";
+        vm.SelectedGrade = "3003";                  // 通过牌号校验，仅缺进料位
+
+        await vm.ConfirmCommand.ExecuteAsync(null);
+
+        Assert.False(submitted);
+        Assert.Equal("请选择进料位", vm.FeedPositionError);
+    }
+
+    [Fact]
+    public async Task Confirm_生产样手动进料位数量大于1_就地提示且不提交()
+    {
+        var submitted = false;
+        var vm = new SampleRegisterFormViewModel(_ =>
+        {
+            submitted = true;
+            return Task.FromResult<string?>(null);
+        });
+        vm.AnalysisMethod = "GB/T 7999-A";
+        vm.SelectedGrade = "3003";
+        vm.FeedPosition = ProductionFeedPosition.Manual;
+        vm.Quantity = "2";                          // 手动位一次只能放 1 块
+
+        await vm.ConfirmCommand.ExecuteAsync(null);
+
+        Assert.False(submitted);
+        Assert.Equal("手动进料位一次只能放 1 块，数量须为 1", vm.FeedPositionError);
+    }
+
+    [Fact]
+    public async Task Confirm_生产样进料位齐全_提交成功()
+    {
+        var submitted = false;
+        var vm = new SampleRegisterFormViewModel(_ =>
+        {
+            submitted = true;
+            return Task.FromResult<string?>(null);
+        });
+        vm.AnalysisMethod = "GB/T 7999-A";
+        vm.SelectedGrade = "3003";
+        vm.FeedPosition = ProductionFeedPosition.BeltB;
+        vm.Quantity = "3";                          // 进料带允许多块
+        vm.Diameter = "50";
+
+        await vm.ConfirmCommand.ExecuteAsync(null);
+
+        Assert.True(submitted);
+        Assert.True(vm.Confirmed);
+        Assert.Null(vm.FeedPositionError);
+    }
+
+    [Fact]
+    public async Task Confirm_切换到SCT样_清空生产样进料位残留()
+    {
+        var vm = CreateVm();
+        vm.FeedPosition = ProductionFeedPosition.BeltA;
+
+        vm.SampleType = SampleType.SettingUp;       // 离开生产样
+
+        Assert.Null(vm.FeedPosition);
+    }
+
+    [Fact]
+    public void FeedPositionOptions_编码与三维监控进料位一致()
+    {
+        var vm = CreateVm();
+
+        Assert.Equal(
+        [
+            (ProductionFeedPosition.Manual, "手动进料位"),
+            (ProductionFeedPosition.BeltA, "进料带A"),
+            (ProductionFeedPosition.BeltB, "进料带B"),
+        ],
+        vm.FeedPositionOptions.Select(o => (o.Key, o.Display)).ToList());
     }
 
     [Fact]
@@ -160,6 +245,7 @@ public sealed class SampleRegisterFormViewModelTests
                 vm.AnalysisMethod = "GB/T 7999-A";
         vm.SelectedGrade = "3003";   // 生产样牌号必选（合成 AlloyType="纯铝-3003"）
         vm.Diameter = "50";
+        vm.FeedPosition = ProductionFeedPosition.BeltA;     // 生产样进料位必选
 
         await vm.ConfirmCommand.ExecuteAsync(null);
 
@@ -194,6 +280,7 @@ public sealed class SampleRegisterFormViewModelTests
                 vm.AnalysisMethod = "GB/T 7999-A";
         vm.SelectedGrade = "3003";   // 生产样牌号必选（合成 AlloyType="纯铝-3003"）
         vm.Diameter = "50";
+        vm.FeedPosition = ProductionFeedPosition.BeltA;     // 生产样进料位必选
         await vm.ConfirmCommand.ExecuteAsync(null);     // 成功 → Confirmed=true 通知
         vm.CancelCommand.Execute(null);                 // 取消 → Confirmed=false 通知
 
@@ -217,6 +304,7 @@ public sealed class SampleRegisterFormViewModelTests
         vm.SampleId = "P-RAW-1";
         vm.AnalysisMethod = "GB/T 7999-A";
         vm.Diameter = "50";
+        vm.FeedPosition = ProductionFeedPosition.BeltA;     // 生产样进料位必选
         var validate = vm.GetType().GetMethod("ValidateFields", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
         Assert.True((bool)validate.Invoke(vm, null)!);
         Assert.Null(vm.AlloyTypeError);
@@ -333,5 +421,14 @@ public sealed class SampleRegisterFormViewModelTests
         vm.Diameter = "52.5";
 
         Assert.Equal("52.5", vm.ToForm().Diameter);
+    }
+
+    [Fact]
+    public void ToForm_带出进料位()
+    {
+        var vm = CreateVm();
+        vm.FeedPosition = ProductionFeedPosition.BeltB;
+
+        Assert.Equal(ProductionFeedPosition.BeltB, vm.ToForm().FeedPosition);
     }
 }

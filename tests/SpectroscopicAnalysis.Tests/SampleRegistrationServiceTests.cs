@@ -23,6 +23,7 @@ public sealed class SampleRegistrationServiceTests
         AnalysisMethod = "GB/T 7999-A",
         AlloyType = alloy,
         Diameter = "50",
+        FeedPosition = ProductionFeedPosition.BeltA,    // 默认进料带A：批量数量不受手动位单块限制
     };
 
     private static SampleRegisterForm MakeSctForm(string type, string id = "SUS-001", string alloy = "") => new()
@@ -50,6 +51,7 @@ public sealed class SampleRegistrationServiceTests
         Assert.Equal(ProductionStatus.Pending, stored.Status);
         Assert.Equal("GB/T 7999-A", stored.AssociatedMethod);
         Assert.Equal("3003", stored.AlloyType);     // 生产样合金必填并落库
+        Assert.Equal(ProductionFeedPosition.BeltA, stored.FeedPosition);    // 进料位随注册落库
         Assert.Matches(@"^SP-\d{8}-001$", stored.SampleId);     // 编号自动生成（当日首个为 001）
         Assert.Single(_engine.Submitted);
         Assert.Equal(SctTaskType.Production, _engine.Submitted[0].TaskType);
@@ -87,6 +89,71 @@ public sealed class SampleRegistrationServiceTests
         Assert.Equal("请选择分析方法", error);
         Assert.Empty(_production.Store);
         Assert.Empty(_errors.Collected);        // 填写类错误仅 UI 提示，不写日志与报警面板
+    }
+
+    [Fact]
+    public async Task 生产样_缺进料位被拒且不进错误链()
+    {
+        var form = MakeProductionForm();
+        form.FeedPosition = null;
+
+        var error = await Create().RegisterAsync(form);
+
+        Assert.Equal("请选择进料位", error);
+        Assert.Empty(_production.Store);
+        Assert.Empty(_errors.Collected);
+    }
+
+    [Fact]
+    public async Task 生产样_进料位取值非法被拒()
+    {
+        var form = MakeProductionForm();
+        form.FeedPosition = "A01";      // 货架编码不是进料位
+
+        var error = await Create().RegisterAsync(form);
+
+        Assert.Contains("进料位取值无效", error);
+        Assert.Empty(_production.Store);
+    }
+
+    [Fact]
+    public async Task 生产样_手动进料位数量大于1被拒()
+    {
+        var form = MakeProductionForm();
+        form.FeedPosition = ProductionFeedPosition.Manual;
+        form.Quantity = "2";
+
+        var error = await Create().RegisterAsync(form);
+
+        Assert.Contains("手动进料位一次只能放 1 块", error);
+        Assert.Empty(_production.Store);
+    }
+
+    [Fact]
+    public async Task 生产样_进料带批量注册共用同一进料位()
+    {
+        var form = MakeProductionForm();
+        form.Quantity = "3";
+
+        var error = await Create().RegisterAsync(form);
+
+        Assert.Null(error);
+        Assert.Equal(3, _production.Store.Count);
+        Assert.All(_production.Store, s => Assert.Equal(ProductionFeedPosition.BeltA, s.FeedPosition));
+    }
+
+    [Fact]
+    public async Task 生产样_手动进料位数量为1可注册()
+    {
+        var form = MakeProductionForm();
+        form.FeedPosition = ProductionFeedPosition.Manual;
+        form.Quantity = "1";
+
+        var error = await Create().RegisterAsync(form);
+
+        Assert.Null(error);
+        var stored = Assert.Single(_production.Store);
+        Assert.Equal(ProductionFeedPosition.Manual, stored.FeedPosition);
     }
 
     [Fact]

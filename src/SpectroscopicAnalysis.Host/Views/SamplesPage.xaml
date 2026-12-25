@@ -1280,8 +1280,20 @@
                                         <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding Detail.TypeDisplay}" Style="{StaticResource DetailValue}" />
                                         <TextBlock Grid.Row="1" Grid.Column="0" Text="关联合金" Style="{StaticResource Text.Caption}" Margin="0,4" />
                                         <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Detail.AlloyTypeText}" Style="{StaticResource DetailValue}" />
-                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="架位" Style="{StaticResource SctOnlyCaption}" />
-                                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding Detail.RackPositionText}" Style="{StaticResource SctOnlyValue}" FontFamily="Consolas" />
+                                        <!-- 第 2 行：SCT 样=架位；生产样=进料位（无架位绑定，RackPositionText 承载进料位文案） -->
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Margin="0,4">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Caption}">
+                                                    <Setter Property="Text" Value="架位" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Detail.Kind}" Value="Production">
+                                                            <Setter Property="Text" Value="进料位" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding Detail.RackPositionText}" Style="{StaticResource DetailValue}" FontFamily="Consolas" />
                                         <TextBlock Grid.Row="3" Grid.Column="0" Text="关联方法" Style="{StaticResource Text.Caption}" Margin="0,4" />
                                         <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding Detail.MethodText}" Style="{StaticResource DetailValue}" />
                                         <TextBlock Grid.Row="4" Grid.Column="0" Text="直径 (mm)" Style="{StaticResource Text.Caption}" Margin="0,4" />

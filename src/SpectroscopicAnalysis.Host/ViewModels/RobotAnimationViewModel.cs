@@ -241,8 +241,9 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
         return result;
     }
 
-    /// <summary>手动进料位库位号（slots.json M01：放在 fenxishebei-BASE-04-1 平板上的生产样 SOLID）；进给方向与货架A 一致（世界 +X）。</summary>
-    public const string ManualFeedCode = "M01";
+    /// <summary>手动进料位库位号（slots.json M01：放在 fenxishebei-BASE-04-1 平板上的生产样 SOLID）；进给方向与货架A 一致（世界 +X）。
+    /// 编码与生产样档案进料位（ProductionFeedPosition.Manual）同一套，注册的进料位可直接对上位。</summary>
+    public const string ManualFeedCode = Data.Models.ProductionFeedPosition.Manual;
 
     /// <summary>手动进料位上的样品标签（动作文案用）。</summary>
     public const string ManualFeedLabel = "生产样";
@@ -255,10 +256,10 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     private Task ManualFeed() => GraspSlotAsync(ManualFeedCode, ManualFeedLabel);
 
     /// <summary>进料带A 待夹取位库位号（slots.json CA：传送带A 上的生产样，CAD 对象 \X2\4EA754C1\X0\）；进给方向与货架A 一致（世界 +X）。</summary>
-    public const string FeedACode = "CA";
+    public const string FeedACode = Data.Models.ProductionFeedPosition.BeltA;
 
     /// <summary>进料带B 待夹取位库位号（slots.json CB：传送带B 上的生产样，CAD 对象 Symmetry of \X2\4EA754C1\X0\，A 的镜像）。</summary>
-    public const string FeedBCode = "CB";
+    public const string FeedBCode = Data.Models.ProductionFeedPosition.BeltB;
 
     /// <summary>进料带待夹取位库位号（CA / CB）：占用由 PLC 进料有料标志实时驱动（有料=生产样）。</summary>
     public static readonly string[] FeedCodes = [FeedACode, FeedBCode];
