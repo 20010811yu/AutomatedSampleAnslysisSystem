@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpectroscopicAnalysis.Host.Data.Repositories;
+using SpectroscopicAnalysis.Host.DeviceInterface.Plc;
 using SpectroscopicAnalysis.Host.RobotMonitor;
 using SpectroscopicAnalysis.Host.SampleManager;
 using SpectroscopicAnalysis.Host.Ui;
@@ -102,19 +103,40 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
 
     private readonly Workflow.IArchiveCounterStore? _counter;
 
+    /// <summary>PLC 进料有料标志视图（null = 未注入：纯三维演示/单元测试，进料位保持常驻生产样的旧行为）。</summary>
+    private readonly IPlcFeedMaterialStatus? _feedMaterial;
+
+    /// <summary>最近一次 PLC 进料有料状态（null = 未知：未连接/读取失败，三处进料放料位不显示样品）；
+    /// 仅 UI 线程读写（PLC 事件经 IUiDispatcher 切换后赋值，档案刷新在 UI 线程赋值时取用），UI 线程内串行无竞争。</summary>
+    private PlcFeedMaterialState? _feedMaterialState;
+
     /// <param name="archive">归档处置服务（货架A/B 的 SCT 样放置到归档位 / 废料位后级联删除档案，操作日志保留）；
     /// null = 不处置档案（纯三维演示，放置只改三维状态）。</param>
     /// <param name="counter">归档/废料放置计数存储（放入归档盒/废料滑槽时对应目标 +1）；null = 不计数。</param>
+    /// <param name="feedMaterial">PLC 进料有料标志视图（连接成功后自动轮询 MB3016/3018/3020）；
+    /// null = 不接入（纯三维演示/单元测试），手动进料位与进料带待夹取位保持常驻生产样。</param>
     public RobotAnimationViewModel(IUiDispatcher ui, ISctSampleRepository samples,
         ISampleDataChangeNotifier sampleDataChanged, ISctSampleArchiveService? archive = null,
-        Workflow.IArchiveCounterStore? counter = null)
+        Workflow.IArchiveCounterStore? counter = null, IPlcFeedMaterialStatus? feedMaterial = null)
     {
         _ui = ui;
         _samples = samples;
         _sampleDataChanged = sampleDataChanged;
         _archive = archive;
         _counter = counter;
+        _feedMaterial = feedMaterial;
+        _feedMaterialState = feedMaterial?.Last;
         JointAngles = (double[])RobotPoses.Home.Clone();
+        if (feedMaterial is not null)
+        {
+            // 有料标志变化（PLC 客户端后台线程触发）：切 UI 线程记录并按最新标志重算三处进料放料位
+            feedMaterial.FeedMaterialChanged += (_, e) => _ui.Invoke(() =>
+            {
+                _feedMaterialState = e.State;
+                SlotStates = WithFeedSlots(SlotStates);
+            });
+        }
+
         StartTickTimer();
         RefreshSlotStates();
         sampleDataChanged.SampleDataChanged += () => _ = Task.Run(RefreshSlotStates);
@@ -161,7 +183,8 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
 
     /// <summary>刷新货架库位占用状态（档案查询在后台线程；结果整体替换触发视口重渲染）。
     /// 手动进料位 <see cref="ManualFeedCode"/> 与进料带待夹取位 <see cref="FeedACode"/> / <see cref="FeedBCode"/> 不绑定样品档案，
-    /// 恒记为常驻生产样（被夹爪携带时由视口按携带状态隐藏）。</summary>
+    /// 由 PLC 进料有料标志实时驱动（有料=常驻生产样，无料/未知=不显示）；在 UI 线程赋值时套用最新标志，
+    /// 后台刷新期间刚到的新标志不会被旧快照覆盖。未注入标志（纯三维演示）时保持常驻生产样。</summary>
     public void RefreshSlotStates()
     {
         var states = new Dictionary<string, string>();
@@ -176,13 +199,46 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
             states.TryAdd(s.RackPosition, state);
         }
 
-        states.TryAdd(ManualFeedCode, RackSlotItem.StateProduction);
-        foreach (var code in FeedCodes)
+        _ui.Invoke(() => SlotStates = WithFeedSlots(states));
+    }
+
+    /// <summary>按 PLC 进料有料标志重算三处进料放料位（手动进料位 <see cref="ManualFeedCode"/>、进料带A <see cref="FeedACode"/>、
+    /// 进料带B <see cref="FeedBCode"/>）的占用：有料=生产样（视口挂载样品），无料/未知（null）=不记（字典无该键，视口摘除隐藏）；
+    /// 其余货架库位原样保留。UI 线程调用（返回新字典整体替换触发视口重渲染）。</summary>
+    private Dictionary<string, string> WithFeedSlots(Dictionary<string, string> states)
+    {
+        var result = new Dictionary<string, string>(states);
+        result.Remove(ManualFeedCode);
+        result.Remove(FeedACode);
+        result.Remove(FeedBCode);
+
+        var state = _feedMaterialState;
+        if (_feedMaterial is null)
         {
-            states.TryAdd(code, RackSlotItem.StateProduction);
+            // 未接入 PLC 标志：保持既有常驻生产样（纯三维演示，下一件样品到位即可再次夹取）
+            result.TryAdd(ManualFeedCode, RackSlotItem.StateProduction);
+            result.TryAdd(FeedACode, RackSlotItem.StateProduction);
+            result.TryAdd(FeedBCode, RackSlotItem.StateProduction);
+        }
+        else if (state is not null)
+        {
+            if (state.ManualFeed)
+            {
+                result.TryAdd(ManualFeedCode, RackSlotItem.StateProduction);
+            }
+
+            if (state.FeedBeltA)
+            {
+                result.TryAdd(FeedACode, RackSlotItem.StateProduction);
+            }
+
+            if (state.FeedBeltB)
+            {
+                result.TryAdd(FeedBCode, RackSlotItem.StateProduction);
+            }
         }
 
-        _ui.Invoke(() => SlotStates = states);
+        return result;
     }
 
     /// <summary>手动进料位库位号（slots.json M01：放在 fenxishebei-BASE-04-1 平板上的生产样 SOLID）；进给方向与货架A 一致（世界 +X）。</summary>
@@ -204,7 +260,7 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     /// <summary>进料带B 待夹取位库位号（slots.json CB：传送带B 上的生产样，CAD 对象 Symmetry of \X2\4EA754C1\X0\，A 的镜像）。</summary>
     public const string FeedBCode = "CB";
 
-    /// <summary>进料带待夹取位库位号（CA / CB）：恒记为常驻生产样。</summary>
+    /// <summary>进料带待夹取位库位号（CA / CB）：占用由 PLC 进料有料标志实时驱动（有料=生产样）。</summary>
     public static readonly string[] FeedCodes = [FeedACode, FeedBCode];
 
     /// <summary>进料带A / B 上的样品标签（动作文案用）。</summary>
@@ -600,7 +656,8 @@ public sealed partial class RobotAnimationViewModel : ObservableObject, IPageLif
     /// 货架A/B 的库位须「先」从占用表移除「再」清除携带状态——视口在携带状态清除时会按占用表把样品挂回库位，
     /// 顺序颠倒会让已放入归档位的样品在原库位闪现；随后在后台线程经归档处置服务删除该 SCT 样档案（含级联的标准值/控制限，
     /// 操作日志保留），处置完成发布的样品数据变更会让货架示意图与本三维货架按档案现状再刷一轮。
-    /// 手动进料位 / 进料带待夹取位的生产样不绑定档案：只清除携带状态，仍记为常驻（下一件样品到位即可再次夹取）。
+    /// 手动进料位 / 进料带待夹取位的生产样不绑定档案：只清除携带状态，占用仍由 PLC 进料有料标志驱动
+    /// （标志仍报有料则原位重新显示，下一件样品到位即可再次夹取）。
     /// 最后按 <see cref="_placementTarget"/> 经计数存储 +1（各归档盒/废料滑槽当前盒内数，生产监控面板展示）。
     /// </summary>
     private void ReleaseCarriedSample()

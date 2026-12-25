@@ -618,6 +618,11 @@ public partial class Robot3DViewport
         return material;
     }
 
+    /// <summary>是否进料放料位（M01 手动进料位 / CA、CB 进料带待夹取位）：无料时不在库位占用表内，
+    /// 演示夹取的携带样品仍按生产样色显示（视觉回退，非业务判断）。</summary>
+    private static bool IsFeedSlot(string code) =>
+        code is RobotAnimationViewModel.ManualFeedCode or RobotAnimationViewModel.FeedACode or RobotAnimationViewModel.FeedBCode;
+
     // ==================== 携带中的样品（随 J6 运动） ====================
 
     /// <summary>
@@ -654,7 +659,10 @@ public partial class Robot3DViewport
             tail.Visual.Content = group;
         }
 
-        var material = _lastStates.TryGetValue(code, out var state) ? MaterialForSlotState(state) : MaterialForSlotState(string.Empty);
+        // 进料放料位（M01/CA/CB）无料时不在 SlotStates：演示夹取（按钮保持可用）的携带样品仍按生产样色显示，与有料时一致
+        var material = _lastStates.TryGetValue(code, out var state) ? MaterialForSlotState(state)
+            : IsFeedSlot(code) ? MaterialForSlotState(RackSlotItem.StateProduction)
+            : MaterialForSlotState(string.Empty);
         _carriedModel = new GeometryModel3D
         {
             Geometry = mesh,

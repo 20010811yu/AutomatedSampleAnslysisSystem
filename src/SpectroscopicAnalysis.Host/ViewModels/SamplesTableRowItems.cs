@@ -224,7 +224,7 @@ public sealed class RackSlotItem
     public const string StateNeedMeasure = "NeedMeasure";
     public const string StateDisabled = "Disabled";
     public const string StateManualDisabled = "ManualDisabled";
-    /// <summary>手动进料位（三维监控 M01）专用：常驻的生产样，固定生产样色。</summary>
+    /// <summary>手动进料位（三维监控 M01）与进料带待夹取位（CA/CB）专用：PLC 报有料时显示的生产样，固定生产样色。</summary>
     public const string StateProduction = "Production";
     /// <summary>分析样货架专用：待分析（黄）/ 已完成（绿）。</summary>
     public const string StatePending = "Pending";
