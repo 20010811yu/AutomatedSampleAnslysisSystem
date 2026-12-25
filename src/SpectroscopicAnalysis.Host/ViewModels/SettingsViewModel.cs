@@ -96,6 +96,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         MbMonitors = new ObservableCollection<PlcMonitorItem>(
             Enumerable.Range(0, MbMonitorRowCount).Select(_ => PlcMonitorItem.ForMb(mbInt16, monitorPollInterval))
                 .Append(PlcMonitorItem.ForMx(mxBool, monitorPollInterval)));
+        StartGripperLivePoll(); // 夹爪反馈框常驻实时刷新（设置页单例：随应用全程轮询）
         ReloadFromOptions();
     }
 
@@ -296,14 +297,22 @@ public sealed partial class SettingsViewModel : ObservableObject
     public ObservableCollection<PlcMonitorItem> MbMonitors { get; }
 
     // ===== 机器人夹爪手动控制（MB 地址由用户填写，经 IPlcMbInt16Access 下发 INT16：开/闭写入值取 plc-addresses.json）=====
-    // 点击开/闭后开始轮询夹爪反馈 AddrGripperFeedback（INT）：读到 2 为夹爪到位，读到 4 为夹爪故障（报警面板提示）；两者均停止轮询（只读）。
+    // 反馈框常驻实时刷新：构造即启动后台轮询夹爪反馈地址 AddrGripperFeedback（INT16），持续更新反馈框（只读）。
+    // 点开/闭后进入「等待反馈」：读到本动作对应的反馈值（开对应已打开，闭对应已夹紧）或故障值即提示并结束等待，
+    // 故障值另上报报警面板；其余取值（包括另一稳定状态，例如点开后夹爪仍处于已夹紧）说明动作尚未完成，继续等待。轮询本身不停止。
 
     /// <summary>夹爪反馈轮询间隔（与 PLC 既有轮询节奏同量级，避免占用 IO 串行化锁）。</summary>
     private static readonly TimeSpan GripperFeedbackPollInterval = TimeSpan.FromMilliseconds(200);
 
     private readonly TimeSpan _gripperPollInterval;
-    private CancellationTokenSource? _gripperListenCts;
-    private Task _gripperListenTask = Task.CompletedTask;
+
+    /// <summary>夹爪反馈常驻轮询取消源（设置页为单例，随应用全程轮询）。</summary>
+    private readonly CancellationTokenSource _gripperLiveCts = new();
+
+    /// <summary>等待中的动作反馈（null = 无待确认动作）；引用类型保证 UI 线程写入与轮询线程读取间的赋值原子。</summary>
+    private sealed record GripperPendingFeedback(short ExpectedValue, string Text);
+
+    private GripperPendingFeedback? _gripperPending;
 
     /// <summary>夹爪控制的 PLC 寄存器地址（MB 字节地址；开/闭写入值取 plc-addresses.json）。默认取 AddrGripperCommand，可在界面修改。</summary>
     [ObservableProperty]
@@ -312,15 +321,15 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>夹爪地址输入框提示（含当前默认地址与开/闭写入值，来自 plc-addresses.json）。</summary>
     public string GripperAddressToolTip => $"PLC 寄存器 MB 字节地址，默认 {PlcAddressTable.AddrGripperCommand}（INT 类型：开写 {PlcAddressTable.GripperOpenValue} / 闭写 {PlcAddressTable.GripperCloseValue}）";
 
-    /// <summary>夹爪反馈显示：从夹爪反馈地址读到的 INT 值（监听中尚未读到时为提示文字）。</summary>
+    /// <summary>夹爪反馈显示：夹爪反馈地址的实时 INT 值（常驻轮询刷新；读失败时为「读取失败」）。</summary>
     [ObservableProperty]
     private string _gripperFeedback = string.Empty;
 
-    /// <summary>夹爪反馈地址说明（当前生效地址，来自 plc-addresses.json）。</summary>
-    public string GripperFeedbackAddressInfo => $"{PlcAddressTable.AddrGripperFeedback}（INT）：2 表示到位，4 表示夹爪故障（报警）";
+    /// <summary>夹爪反馈地址说明（当前生效地址与各取值含义，来自 plc-addresses.json）。</summary>
+    public string GripperFeedbackAddressInfo => $"{PlcAddressTable.AddrGripperFeedback}（INT）：{PlcAddressTable.GripperOpenedValue} 已打开，{PlcAddressTable.GripperClampedValue} 已夹紧，{PlcAddressTable.GripperFaultValue} 故障报警";
 
-    /// <summary>夹爪反馈输入框提示（含当前生效反馈地址，来自 plc-addresses.json）。</summary>
-    public string GripperFeedbackToolTip => $"从 {PlcAddressTable.AddrGripperFeedback} 读取的 INT 值；读到 2 表示夹爪到位，读到 4 表示夹爪故障";
+    /// <summary>夹爪反馈输入框提示（含当前生效反馈地址与各取值含义，来自 plc-addresses.json）。</summary>
+    public string GripperFeedbackToolTip => $"从 {PlcAddressTable.AddrGripperFeedback} 读取的 INT 值；读到 {PlcAddressTable.GripperOpenedValue} 表示夹爪已打开，读到 {PlcAddressTable.GripperClampedValue} 表示夹爪已夹紧，读到 {PlcAddressTable.GripperFaultValue} 表示夹爪故障";
 
     /// <summary>夹爪控制结果提示（写入成功含地址、目标值与时间，失败含原因；监听结果亦在此展示）。</summary>
     [ObservableProperty]
@@ -332,16 +341,17 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>夹爪闭按钮文字（含当前生效写入值）。</summary>
     public string GripperCloseCaption => $"夹爪闭（={PlcAddressTable.GripperCloseValue}）";
 
-    /// <summary>夹爪开：向 GripperAddress 写 GripperOpenValue（INT16，来自 plc-addresses.json）。</summary>
+    /// <summary>夹爪开：向 GripperAddress 写 GripperOpenValue（INT16，来自 plc-addresses.json），随后等待反馈读到「已打开」值。</summary>
     [RelayCommand]
-    private Task GripperOpenAsync() => WriteGripperAsync(PlcAddressTable.GripperOpenValue, "开");
+    private Task GripperOpenAsync() => WriteGripperAsync(PlcAddressTable.GripperOpenValue, "开", PlcAddressTable.GripperOpenedValue, "已打开");
 
-    /// <summary>夹爪闭：向 GripperAddress 写 GripperCloseValue（INT16，来自 plc-addresses.json）。</summary>
+    /// <summary>夹爪闭：向 GripperAddress 写 GripperCloseValue（INT16，来自 plc-addresses.json），随后等待反馈读到「已夹紧」值。</summary>
     [RelayCommand]
-    private Task GripperCloseAsync() => WriteGripperAsync(PlcAddressTable.GripperCloseValue, "闭");
+    private Task GripperCloseAsync() => WriteGripperAsync(PlcAddressTable.GripperCloseValue, "闭", PlcAddressTable.GripperClampedValue, "已夹紧");
 
-    /// <summary>夹爪开/闭共用下发逻辑：地址未填写时就地提示，不发起 PLC 通讯；点击后开始监听夹爪反馈地址。</summary>
-    private async Task WriteGripperAsync(short value, string actionName)
+    /// <summary>夹爪开/闭共用下发逻辑：地址未填写时就地提示，不发起 PLC 通讯；点击后开始监听夹爪反馈地址，
+    /// 直到读到本动作对应的反馈值 expectedFeedback（如开→已打开 feedbackText）或故障值。</summary>
+    private async Task WriteGripperAsync(short value, string actionName, short expectedFeedback, string feedbackText)
     {
         if (IsBusy)
         {
@@ -371,23 +381,18 @@ public sealed partial class SettingsViewModel : ObservableObject
             IsBusy = false;
         }
 
-        // 无论写入成败，点击后即开始监听反馈（重新点击会重启监听）
-        StartGripperListening($"{GripperStatus}；正在监听 {PlcAddressTable.AddrGripperFeedback}…");
+        // 无论写入成败，都进入「等待反馈」状态（重新点击会重设等待目标）；反馈框本身常驻刷新，不依赖点击
+        _gripperPending = new GripperPendingFeedback(expectedFeedback, feedbackText);
+        GripperStatus += $"；等待反馈 {PlcAddressTable.AddrGripperFeedback} 变为 {expectedFeedback}（{feedbackText}）…";
     }
 
-    /// <summary>启动（或重启）夹爪反馈监听：取消上一轮轮询，起新一轮后台轮询。</summary>
-    private void StartGripperListening(string status)
-    {
-        _gripperListenCts?.Cancel();
-        _gripperListenCts = new CancellationTokenSource();
-        GripperFeedback = "监听中…";
-        GripperStatus = status;
-        _gripperListenTask = ListenGripperFeedbackAsync(_gripperListenCts.Token);
-    }
+    /// <summary>启动夹爪反馈常驻轮询：构造时调用一次，随设置页单例贯穿应用全程（反馈框实时刷新）。</summary>
+    private void StartGripperLivePoll() => _ = PollGripperFeedbackAsync(_gripperLiveCts.Token);
 
-    /// <summary>轮询夹爪反馈地址：读到 2 视为夹爪到位，读到 4 视为夹爪故障（上报报警面板）——两者均结束监听，
-    /// 每次点击最多产生一条报警；读失败仅更新提示并继续轮询。</summary>
-    private async Task ListenGripperFeedbackAsync(CancellationToken token)
+    /// <summary>常驻轮询夹爪反馈地址：每周期刷新反馈框；存在等待中的动作（_gripperPending）时，读到故障值上报报警、
+    /// 读到本动作对应值提示动作完成——两者均结束该次等待（每次点击最多一条报警）；其余取值继续等待；
+    /// 读失败仅更新反馈框（等待中才提示原因）并继续轮询。</summary>
+    private async Task PollGripperFeedbackAsync(CancellationToken token)
     {
         try
         {
@@ -405,25 +410,34 @@ public sealed partial class SettingsViewModel : ObservableObject
                 catch (Exception ex)
                 {
                     GripperFeedback = "读取失败";
-                    GripperStatus = $"读取 {PlcAddressTable.AddrGripperFeedback} 失败：{ex.Message}";
+                    if (_gripperPending != null)
+                    {
+                        GripperStatus = $"读取 {PlcAddressTable.AddrGripperFeedback} 失败：{ex.Message}";
+                    }
+
                     await Task.Delay(_gripperPollInterval, token);
                     continue;
                 }
 
                 GripperFeedback = value.ToString();
-                if (value == 4)
+                var pending = _gripperPending;
+                if (pending != null)
                 {
-                    // 夹爪故障：走报警链路（报警面板 + 运行日志），并停止监听
-                    _errors.Collect(ErrorCodes.PlcGripperFault,
-                        $"机器人夹爪故障：夹爪反馈 {PlcAddressTable.AddrGripperFeedback}=4");
-                    GripperStatus = $"机器人夹爪故障（{PlcAddressTable.AddrGripperFeedback}=4，{DateTime.Now:HH:mm:ss}），已停止监听";
-                    return;
-                }
-
-                if (value == 2)
-                {
-                    GripperStatus = $"夹爪到位（{PlcAddressTable.AddrGripperFeedback}={value}，{DateTime.Now:HH:mm:ss}），已停止监听";
-                    return;
+                    var faultValue = PlcAddressTable.GripperFaultValue;
+                    if (value == faultValue)
+                    {
+                        // 夹爪故障：走报警链路（报警面板 + 运行日志），并结束本次等待
+                        _gripperPending = null;
+                        _errors.Collect(ErrorCodes.PlcGripperFault,
+                            $"机器人夹爪故障：夹爪反馈 {PlcAddressTable.AddrGripperFeedback}={faultValue}");
+                        GripperStatus = $"机器人夹爪故障（{PlcAddressTable.AddrGripperFeedback}={faultValue}，{DateTime.Now:HH:mm:ss}），等待结束";
+                    }
+                    else if (value == pending.ExpectedValue)
+                    {
+                        // 动作完成：反馈到达本动作对应的稳定状态（开→已打开 / 闭→已夹紧），结束本次等待
+                        _gripperPending = null;
+                        GripperStatus = $"夹爪{pending.Text}（{PlcAddressTable.AddrGripperFeedback}={value}，{DateTime.Now:HH:mm:ss}），等待结束";
+                    }
                 }
 
                 await Task.Delay(_gripperPollInterval, token);
@@ -431,7 +445,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         catch (OperationCanceledException)
         {
-            // 被新一轮监听取消：正常结束
+            // 应用退出/停止轮询：正常结束
         }
     }
 }

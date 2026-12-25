@@ -6,7 +6,7 @@ using SpectroscopicAnalysis.Host.ViewModels;
 namespace SpectroscopicAnalysis.Tests;
 
 /// <summary>
-/// 设置页机器人夹爪手动控制单元测试：MB 地址与「开」「闭」写入值均取 PlcAddressTable（plc-addresses.json，默认地址 MB3003 / 开 4 / 闭 5），
+/// 设置页机器人夹爪手动控制单元测试：MB 地址与「开」「闭」写入值均取 PlcAddressTable（plc-addresses.json，默认地址 MB3012 / 开 4 / 闭 5），
 /// 地址为空时不发起写入，写入失败时状态栏展示原因且不中断后续操作。
 /// </summary>
 public sealed class SettingsGripperTests
@@ -57,7 +57,7 @@ public sealed class SettingsGripperTests
     }
 
     [Fact]
-    public async Task 地址默认MB3003_不修改即可直接下发()
+    public async Task 地址默认MB3012_不修改即可直接下发()
     {
         var (vm, writer) = CreateVm();
 
@@ -65,7 +65,7 @@ public sealed class SettingsGripperTests
 
         var write = Assert.Single(writer.Writes);
         Assert.Equal(PlcAddressTable.AddrGripperCommand, write.Address);
-        Assert.Equal("MB3003", write.Address);
+        Assert.Equal("MB3012", write.Address);
         Assert.Equal(PlcAddressTable.GripperOpenValue, write.Value);
     }
 
@@ -121,13 +121,17 @@ public sealed class SettingsGripperTests
 }
 
 /// <summary>
-/// 设置页夹爪反馈监听单元测试：点击夹爪开/闭后开始轮询 MB3012（INT）。
-/// 读到 2 为夹爪到位、读到 4 为夹爪故障（报警 4008 上报警面板），两者均停止轮询；其它值持续监听。
-/// 全程只读，不向 PLC 写入任何数据。
+/// 设置页夹爪反馈常驻刷新单元测试：构造即后台轮询夹爪反馈地址（plc-addresses.json，默认 MB3014），反馈框持续显示实时值。
+/// 反馈取值含义取 PlcAddressTable（默认 2 已打开 / 3 已夹紧 / 4 故障）：点「开」后等到「已打开」值提示并结束等待，
+/// 点「闭」后等到「已夹紧」值提示并结束等待；等待中读到故障值报警（4008 上报警面板）并结束等待；其它值（含另一稳定状态）继续等待。
+/// 轮询全程只读，不向 PLC 写入任何数据。
 /// </summary>
 public sealed class SettingsGripperFeedbackTests
 {
-    private static string Feedback => PlcAddressTable.AddrGripperFeedback; // plc-addresses.json 默认 MB3012
+    private static string Feedback => PlcAddressTable.AddrGripperFeedback; // plc-addresses.json 默认 MB3014
+    private static short Opened => PlcAddressTable.GripperOpenedValue; // 默认 2
+    private static short Clamped => PlcAddressTable.GripperClampedValue; // 默认 3
+    private static short Fault => PlcAddressTable.GripperFaultValue; // 默认 4
     private const string GripperAddress = "MB3010";
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(10);
 
@@ -165,39 +169,81 @@ public sealed class SettingsGripperFeedbackTests
     }
 
     [Fact]
-    public async Task 读到2_显示到位并停止监听_不报警不写PLC()
+    public async Task 点开后读到已打开值_提示已打开并结束等待_不报警不写PLC()
     {
         var ctx = CreateVm();
-        ctx.Writer.ReadValues[Feedback] = 2;
+        ctx.Writer.ReadValues[Feedback] = Opened;
 
         await ctx.Vm.GripperOpenCommand.ExecuteAsync(null);
 
-        await WaitForAsync(() => ctx.Vm.GripperStatus.Contains("夹爪到位"));
-        Assert.Equal("2", ctx.Vm.GripperFeedback);
+        await WaitForAsync(() => ctx.Vm.GripperStatus.Contains("夹爪已打开"));
+        Assert.Equal(Opened.ToString(), ctx.Vm.GripperFeedback);
         Assert.Empty(ctx.Errors.Collected);
 
         // 全程只有夹爪指令这一笔写入
         var write = Assert.Single(ctx.Writer.Writes);
         Assert.Equal((GripperAddress, PlcAddressTable.GripperOpenValue), write);
 
-        // 已停止监听：MB3012 改成 4（故障值）后界面与报警均不再变化
-        ctx.Writer.ReadValues[Feedback] = 4;
-        await Task.Delay(100);
-        Assert.Equal("2", ctx.Vm.GripperFeedback);
+        // 等待已结束：反馈框继续常驻刷新（改成故障值只更新显示，等待中才报警，故不产生新报警）
+        ctx.Writer.ReadValues[Feedback] = Fault;
+        await WaitForAsync(() => ctx.Vm.GripperFeedback == Fault.ToString());
         Assert.Empty(ctx.Errors.Collected);
         Assert.False(ctx.Vm.IsBusy);
     }
 
     [Fact]
-    public async Task 读到4_报警面板产生夹爪故障报警并停止监听()
+    public async Task 点闭后读到已夹紧值_提示已夹紧并结束等待()
     {
         var ctx = CreateVm();
-        ctx.Writer.ReadValues[Feedback] = 4;
+        ctx.Writer.ReadValues[Feedback] = Clamped;
+
+        await ctx.Vm.GripperCloseCommand.ExecuteAsync(null);
+
+        await WaitForAsync(() => ctx.Vm.GripperStatus.Contains("夹爪已夹紧"));
+        Assert.Equal(Clamped.ToString(), ctx.Vm.GripperFeedback);
+        Assert.Empty(ctx.Errors.Collected);
+
+        // 全程只有夹爪指令这一笔写入
+        var write = Assert.Single(ctx.Writer.Writes);
+        Assert.Equal((GripperAddress, PlcAddressTable.GripperCloseValue), write);
+
+        // 等待已结束：反馈框继续常驻刷新（改成故障值只更新显示，不产生新报警）
+        ctx.Writer.ReadValues[Feedback] = Fault;
+        await WaitForAsync(() => ctx.Vm.GripperFeedback == Fault.ToString());
+        Assert.Empty(ctx.Errors.Collected);
+    }
+
+    [Fact]
+    public async Task 点开后仍读到已夹紧值_视为尚未打开继续等待_读到已打开值后才提示()
+    {
+        var ctx = CreateVm();
+        ctx.Writer.ReadValues[Feedback] = Clamped; // 夹爪还处在夹紧状态，开爪动作尚未完成
+
+        await ctx.Vm.GripperOpenCommand.ExecuteAsync(null);
+
+        await Task.Delay(150);
+        Assert.Equal(Clamped.ToString(), ctx.Vm.GripperFeedback);
+        Assert.Contains("等待反馈", ctx.Vm.GripperStatus);
+        Assert.DoesNotContain("已夹紧", ctx.Vm.GripperStatus);
+        Assert.Empty(ctx.Errors.Collected);
+
+        // 夹爪打开完成：读到已打开值后提示并结束等待
+        ctx.Writer.ReadValues[Feedback] = Opened;
+        await WaitForAsync(() => ctx.Vm.GripperStatus.Contains("夹爪已打开"));
+        Assert.Equal(Opened.ToString(), ctx.Vm.GripperFeedback);
+        Assert.Empty(ctx.Errors.Collected);
+    }
+
+    [Fact]
+    public async Task 读到故障值_报警面板产生夹爪故障报警并停止监听()
+    {
+        var ctx = CreateVm();
+        ctx.Writer.ReadValues[Feedback] = Fault;
 
         await ctx.Vm.GripperCloseCommand.ExecuteAsync(null);
 
         await WaitForAsync(() => ctx.Vm.GripperStatus.Contains("夹爪故障"));
-        Assert.Equal("4", ctx.Vm.GripperFeedback);
+        Assert.Equal(Fault.ToString(), ctx.Vm.GripperFeedback);
 
         // 报警链路：错误码 4008，消息含反馈地址与故障值
         var alarm = Assert.Single(ctx.Errors.Collected);
@@ -205,15 +251,16 @@ public sealed class SettingsGripperFeedbackTests
         Assert.Equal(4008, alarm.Code);
         Assert.Contains("夹爪故障", alarm.Message);
         Assert.Contains(Feedback, alarm.Message);
+        Assert.Contains($"={Fault}", alarm.Message);
         Assert.Equal(1, ctx.Errors.UnacknowledgedCount);
 
         // 全程只有夹爪指令这一笔写入
         var write = Assert.Single(ctx.Writer.Writes);
         Assert.Equal((GripperAddress, PlcAddressTable.GripperCloseValue), write);
 
-        // 已停止监听：MB3012 改值后不再产生新报警
-        ctx.Writer.ReadValues[Feedback] = 4;
-        await Task.Delay(100);
+        // 等待已结束：反馈框继续常驻刷新（改成已夹紧值只更新显示，不再产生新报警）
+        ctx.Writer.ReadValues[Feedback] = Clamped;
+        await WaitForAsync(() => ctx.Vm.GripperFeedback == Clamped.ToString());
         Assert.Single(ctx.Errors.Collected);
         Assert.False(ctx.Vm.IsBusy);
     }
@@ -222,7 +269,7 @@ public sealed class SettingsGripperFeedbackTests
     public async Task 故障后再次点击且故障仍在_产生新报警()
     {
         var ctx = CreateVm();
-        ctx.Writer.ReadValues[Feedback] = 4;
+        ctx.Writer.ReadValues[Feedback] = Fault;
 
         await ctx.Vm.GripperOpenCommand.ExecuteAsync(null);
         await WaitForAsync(() => ctx.Errors.Collected.Count == 1);
@@ -238,9 +285,9 @@ public sealed class SettingsGripperFeedbackTests
     [Theory]
     [InlineData((short)0)]
     [InlineData((short)1)]
-    [InlineData((short)3)]
+    [InlineData((short)2)] // 已打开值：点「闭」后夹爪仍处于已打开，视为尚未夹紧
     [InlineData((short)5)]
-    public async Task 读到其它值_持续监听_到位后停止(short feedback)
+    public async Task 点闭后读到其它值_继续等待_读到已夹紧值后提示(short feedback)
     {
         var ctx = CreateVm();
         ctx.Writer.ReadValues[Feedback] = feedback;
@@ -249,13 +296,13 @@ public sealed class SettingsGripperFeedbackTests
 
         await Task.Delay(150);
         Assert.Equal(feedback.ToString(), ctx.Vm.GripperFeedback);
-        Assert.Contains("正在监听", ctx.Vm.GripperStatus);
+        Assert.Contains("等待反馈", ctx.Vm.GripperStatus);
         Assert.Empty(ctx.Errors.Collected);
 
-        // 值变为到位值 2 后停止监听，显示到位
-        ctx.Writer.ReadValues[Feedback] = 2;
-        await WaitForAsync(() => ctx.Vm.GripperStatus.Contains("夹爪到位"));
-        Assert.Equal("2", ctx.Vm.GripperFeedback);
+        // 值变为已夹紧值 3 后提示已夹紧并结束等待
+        ctx.Writer.ReadValues[Feedback] = Clamped;
+        await WaitForAsync(() => ctx.Vm.GripperStatus.Contains("夹爪已夹紧"));
+        Assert.Equal(Clamped.ToString(), ctx.Vm.GripperFeedback);
         Assert.Empty(ctx.Errors.Collected);
 
         // 仍然只有夹爪指令这一笔写入
@@ -264,34 +311,33 @@ public sealed class SettingsGripperFeedbackTests
     }
 
     [Fact]
-    public async Task 未点击按钮_不监听()
+    public async Task 未点击按钮_反馈框常驻显示实时值_不写PLC且故障值不报警()
     {
         var ctx = CreateVm();
-        ctx.Writer.ReadValues[Feedback] = 4;
+        ctx.Writer.ReadValues[Feedback] = Fault;
 
-        await Task.Delay(100);
+        await WaitForAsync(() => ctx.Vm.GripperFeedback == Fault.ToString());
+
+        Assert.Empty(ctx.Writer.Writes);    // 常驻轮询只读不写
+        Assert.Empty(ctx.Errors.Collected); // 未点击动作：读到故障值不报警（等待中才报警）
+    }
+
+    [Fact]
+    public async Task 地址为空_点击不写入_反馈框仍常驻刷新()
+    {
+        var ctx = CreateVm();
+        ctx.Vm.GripperAddress = "";
+        ctx.Writer.ReadValues[Feedback] = Opened;
+
+        await ctx.Vm.GripperOpenCommand.ExecuteAsync(null);
 
         Assert.Empty(ctx.Writer.Writes);
-        Assert.Equal(string.Empty, ctx.Vm.GripperFeedback);
+        await WaitForAsync(() => ctx.Vm.GripperFeedback == Opened.ToString()); // 常驻刷新不依赖点击
         Assert.Empty(ctx.Errors.Collected);
     }
 
     [Fact]
-    public async Task 地址为空_点击后不监听()
-    {
-        var ctx = CreateVm();
-        ctx.Vm.GripperAddress = "";
-        ctx.Writer.ReadValues[Feedback] = 2;
-
-        await ctx.Vm.GripperOpenCommand.ExecuteAsync(null);
-        await Task.Delay(100);
-
-        Assert.Empty(ctx.Writer.Writes);
-        Assert.Equal(string.Empty, ctx.Vm.GripperFeedback);
-    }
-
-    [Fact]
-    public async Task 写入失败_点击后仍开始监听()
+    public async Task 写入失败_点击后仍进入等待反馈()
     {
         var ctx = CreateVm();
         ctx.Writer.ThrowOnWrite = new InvalidOperationException("PLC 未连接");
@@ -299,9 +345,9 @@ public sealed class SettingsGripperFeedbackTests
 
         await ctx.Vm.GripperOpenCommand.ExecuteAsync(null);
 
-        // 夹爪指令写失败，但反馈仍在被轮询并显示
+        // 夹爪指令写失败，但反馈框仍常驻刷新、状态栏进入等待反馈
         await WaitForAsync(() => ctx.Vm.GripperFeedback == "1");
-        Assert.Contains("正在监听", ctx.Vm.GripperStatus);
+        Assert.Contains("等待反馈", ctx.Vm.GripperStatus);
         Assert.False(ctx.Vm.IsBusy);
     }
 
@@ -313,31 +359,31 @@ public sealed class SettingsGripperFeedbackTests
 
         await ctx.Vm.GripperCloseCommand.ExecuteAsync(null);
 
-        await WaitForAsync(() => ctx.Vm.GripperStatus.Contains("读取 MB3012 失败"));
+        await WaitForAsync(() => ctx.Vm.GripperStatus.Contains($"读取 {Feedback} 失败"));
         Assert.Equal("读取失败", ctx.Vm.GripperFeedback);
 
-        // 故障排除后继续轮询并正常处理到位值
+        // 故障排除后继续轮询并正常处理本动作对应的「已夹紧」值
         ctx.Writer.ThrowOnRead = null;
-        ctx.Writer.ReadValues[Feedback] = 2;
-        await WaitForAsync(() => ctx.Vm.GripperStatus.Contains("夹爪到位"));
-        Assert.Equal("2", ctx.Vm.GripperFeedback);
+        ctx.Writer.ReadValues[Feedback] = Clamped;
+        await WaitForAsync(() => ctx.Vm.GripperStatus.Contains("夹爪已夹紧"));
+        Assert.Equal(Clamped.ToString(), ctx.Vm.GripperFeedback);
     }
 
     [Fact]
-    public async Task 再次点击_重启监听()
+    public async Task 再次点击_重设等待反馈目标()
     {
         var ctx = CreateVm();
-        ctx.Writer.ReadValues[Feedback] = 2;
+        ctx.Writer.ReadValues[Feedback] = Opened;
 
-        // 第一轮：到位后停止
+        // 第一次点击：点开读到已打开值后提示并结束等待
         await ctx.Vm.GripperOpenCommand.ExecuteAsync(null);
-        await WaitForAsync(() => ctx.Vm.GripperStatus.Contains("夹爪到位"));
+        await WaitForAsync(() => ctx.Vm.GripperStatus.Contains("夹爪已打开"));
 
-        // 第二次点击：重新开始监听，此时值不是 2/4 则持续监听
+        // 第二次点击：重设等待目标（已夹紧），此时值不是已夹紧值/故障值则继续等待
         ctx.Writer.ReadValues[Feedback] = 1;
         await ctx.Vm.GripperCloseCommand.ExecuteAsync(null);
         await WaitForAsync(() => ctx.Vm.GripperFeedback == "1");
-        Assert.Contains("正在监听", ctx.Vm.GripperStatus);
+        Assert.Contains("等待反馈", ctx.Vm.GripperStatus);
 
         Assert.Equal(new[] { PlcAddressTable.GripperOpenValue, PlcAddressTable.GripperCloseValue }, ctx.Writer.Writes.Select(w => w.Value).ToArray());
     }

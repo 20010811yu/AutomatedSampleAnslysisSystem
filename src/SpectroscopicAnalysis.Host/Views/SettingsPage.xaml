@@ -92,7 +92,9 @@
                                        VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap" MaxWidth="220" />
                         </StackPanel>
 
-                        <!-- 夹爪反馈：只读显示从夹爪反馈地址（plc-addresses.json）读到的 INT；读到 2 为夹爪到位，读到 4 为夹爪故障并在报警面板提示（点击夹爪开/闭后开始监听） -->
+                        <!-- 夹爪反馈：常驻实时刷新（构造即后台轮询反馈地址，plc-addresses.json），显示实时 INT 值；
+                             点开/闭后状态栏等待本动作对应值（默认 2 已打开 / 3 已夹紧），等待中读到故障值（默认 4）在报警面板提示 -->
+
                         <StackPanel Grid.Row="5" Orientation="Horizontal" Margin="0,8,0,0">
                             <TextBlock Text="夹爪反馈" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,8,0" />
                             <TextBox Text="{Binding GripperFeedback}" Width="110" IsReadOnly="True" IsTabStop="False"
