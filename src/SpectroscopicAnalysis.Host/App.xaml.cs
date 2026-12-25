@@ -158,6 +158,8 @@ public partial class App
                 services.AddSingleton<DeviceInterface.Plc.IPlcMbInt16Access>(sp => sp.GetRequiredService<DeviceInterface.Plc.InovancePlcClient>());
                 // PLC 线圈读取（设置页地址监听 MX 位，BOOL 类型）
                 services.AddSingleton<DeviceInterface.Plc.IPlcMxBoolAccess>(sp => sp.GetRequiredService<DeviceInterface.Plc.InovancePlcClient>());
+                // PLC 进料位/进料带有料标志视图（连接成功后自动轮询 MB3016/3018/3020，变化经事件驱动三维监控进料放料位样品显示）
+                services.AddSingleton<DeviceInterface.Plc.IPlcFeedMaterialStatus>(sp => sp.GetRequiredService<DeviceInterface.Plc.InovancePlcClient>());
                 services.AddSingleton<Workflow.IWorkflowOrchestrator, Workflow.WorkflowOrchestrator>();
                 // 主控台分析流程设置（config/flow_settings.json；任务开始分析前由编排器读取快照）
                 services.AddSingleton<Workflow.IFlowSettingsStore, Workflow.JsonFlowSettingsStore>();

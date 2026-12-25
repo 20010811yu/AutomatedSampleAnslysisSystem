@@ -43,6 +43,10 @@ public sealed class PlcConnectionOptions
     /// <summary>系统状态位轮询周期（毫秒；MX1000.1，1=系统正常）。</summary>
     public int StatusPollIntervalMs { get; set; } = 1_000;
 
+    /// <summary>进料位/进料带有料标志轮询周期（毫秒；MB3016 手动进料位 / MB3018 进料带B / MB3020 进料带A，
+    /// 读到有料值 1 驱动三维监控对应放料位显示样品）。</summary>
+    public int FeedMaterialPollIntervalMs { get; set; } = 200;
+
     /// <summary>心跳连续失败次数阈值（连续写失败达本次数触发 HeartbeatLost，错误码 4007）。</summary>
     public int HeartbeatLostThreshold { get; set; } = 3;
 
@@ -68,6 +72,8 @@ public sealed class PlcConnectionOptions
             Throw($"HeartbeatIntervalMs 须 >0（当前 {HeartbeatIntervalMs}）");
         if (StatusPollIntervalMs <= 0)
             Throw($"StatusPollIntervalMs 须 >0（当前 {StatusPollIntervalMs}）");
+        if (FeedMaterialPollIntervalMs <= 0)
+            Throw($"FeedMaterialPollIntervalMs 须 >0（当前 {FeedMaterialPollIntervalMs}）");
         if (HeartbeatLostThreshold < 1)
             Throw($"HeartbeatLostThreshold 须 ≥1（当前 {HeartbeatLostThreshold}）");
 

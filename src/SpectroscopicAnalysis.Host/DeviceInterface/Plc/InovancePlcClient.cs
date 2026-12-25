@@ -16,8 +16,11 @@ namespace SpectroscopicAnalysis.Host.DeviceInterface.Plc;
 /// - 系统状态 MX1000.1（线圈，功能码 01）：周期读轮询 + 变化检测，1=系统正常，变化触发 <see cref="IPlcSystemStatus.SystemStatusChanged"/>。
 /// - 在线状态：连接成功=在线，心跳连续写失败达阈值或通信异常=离线，恢复/重连成功回在线，翻转触发 <see cref="IPlcConnectionStatus.ConnectionStateChanged"/>。
 /// - 断线按 <see cref="PlcConnectionOptions.ReconnectIntervalMs"/> 自动重连；MX 地址换算与偏移见 <see cref="MxAddressParser"/>。
+/// - 进料有料标志 MB3016/MB3018/MB3020（MB 区 INT16，功能码 03，地址取 PlcAddressTable 可改）：连接成功后按
+///   <see cref="PlcConnectionOptions.FeedMaterialPollIntervalMs"/> 轮询 + 变化检测，读到有料值=有料，变化触发
+///   <see cref="IPlcFeedMaterialStatus.FeedMaterialChanged"/>（离线/读取失败置未知），驱动三维监控进料放料位样品显示。
 /// </summary>
-public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSystemStatus, IPlcConnectionStatus, IPlcCoilWriter, IPlcMbInt16Access, IPlcMxBoolAccess
+public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSystemStatus, IPlcConnectionStatus, IPlcCoilWriter, IPlcMbInt16Access, IPlcMxBoolAccess, IPlcFeedMaterialStatus
 {
     private readonly PlcConnectionOptions _options;
     private readonly IPlcCommLogger _commLog;
@@ -49,14 +52,26 @@ public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSyste
     /// <inheritdoc />
     public event EventHandler<PlcConnectionStateChangedEventArgs>? ConnectionStateChanged;
 
+    /// <inheritdoc />
+    public event EventHandler<PlcFeedMaterialEventArgs>? FeedMaterialChanged;
+
     /// <summary>最近一次系统状态（变化检测基准；启动期 null 不触发事件）。</summary>
     private bool? _lastSystemStatus;
+
+    /// <summary>最近一次进料有料状态（变化检测基准；null = 未知，未知期间不重复触发事件）。</summary>
+    private PlcFeedMaterialState? _lastFeedMaterial;
+
+    /// <summary>进料有料标志读失败已报警标志（同一故障期只报一次 4006；读成功后复位重新武装）。</summary>
+    private bool _feedMaterialFaultRaised;
 
     /// <summary>当前在线状态（启动初始离线；仅翻转时触发 ConnectionStateChanged）。</summary>
     private bool _isOnline;
 
     /// <inheritdoc />
     public bool IsOnline => _isOnline;
+
+    /// <inheritdoc />
+    public PlcFeedMaterialState? Last => _lastFeedMaterial;
 
     /// <summary>更新在线状态：仅翻转时触发 ConnectionStateChanged（reason 面向日志/展示）。</summary>
     private void SetOnline(bool online, string reason)
@@ -68,6 +83,12 @@ public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSyste
 
         _isOnline = online;
         _systemLog.Log("PLC连接", $"PLC {(online ? "上线" : "离线")}：{reason}", online ? "Information" : "Warning");
+        if (!online)
+        {
+            // 离线：进料有料状态置未知（三维监控按无料隐藏三处样品；恢复读到标志后再按值显示）
+            SetFeedMaterialUnknown($"PLC 离线：{reason}");
+        }
+
         ConnectionStateChanged?.Invoke(this, new PlcConnectionStateChangedEventArgs(online, reason));
     }
 
@@ -156,16 +177,18 @@ public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSyste
             $"[{ErrorCodes.PlcConnectFailed}] 汇川 PLC 建连失败（重试 {_options.RetryCount} 次耗尽）：{_options.Host}:{_options.Port}");
     }
 
-    /// <summary>轮询主循环：心跳写 MX1000.0 + 系统状态读 MX1000.1（各按独立周期，共用 IO 锁）。</summary>
+    /// <summary>轮询主循环：心跳写 MX1000.0 + 系统状态读 MX1000.1 + 进料有料标志读（各按独立周期，共用 IO 锁）。</summary>
     private async Task RunPollLoopAsync(CancellationToken ct)
     {
         var lastHeartbeat = DateTime.MinValue;
         var lastStatusPoll = DateTime.MinValue;
+        var lastFeedMaterialPoll = DateTime.MinValue;
         while (!ct.IsCancellationRequested && _master is not null)
         {
             var now = DateTime.UtcNow;
             var heartbeatDue = (now - lastHeartbeat).TotalMilliseconds >= _options.HeartbeatIntervalMs;
             var statusDue = (now - lastStatusPoll).TotalMilliseconds >= _options.StatusPollIntervalMs;
+            var feedMaterialDue = (now - lastFeedMaterialPoll).TotalMilliseconds >= _options.FeedMaterialPollIntervalMs;
 
             if (heartbeatDue)
             {
@@ -176,6 +199,15 @@ public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSyste
             {
                 lastStatusPoll = now;
                 await PollSystemStatusAsync(ct);
+            }
+            if (feedMaterialDue)
+            {
+                lastFeedMaterialPoll = now;
+                // 心跳连续失败期间跳过：同一断链故障期无须再压 IO 锁（离线转未知已由 SetOnline 置位）
+                if (_heartbeatFailures == 0)
+                {
+                    await PollFeedMaterialAsync(ct);
+                }
             }
 
             // 20ms 粒度休眠（周期均 ≥100ms，误差可忽略；保证停机令牌及时响应）
@@ -263,6 +295,107 @@ public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSyste
             _commLog.Log(PlcCommDirection.Receive, PlcAddressTable.AddrSafety, $"系统状态读取失败：{ex.Message}");
             _errorCollector.Collect(ErrorCodes.PlcConnectFailed, $"系统状态位 MX1000.1 读取失败：{ex.Message}", exception: ex);
         }
+    }
+
+    /// <summary>轮询进料位/进料带有料标志（手动进料位/进料带B/进料带A，地址取 PlcAddressTable）：
+    /// 首次读到与读到的值变化时记通信日志并触发 FeedMaterialChanged；读失败置未知并进错误链
+    /// （同一故障期只报一次 4006，不中断轮询，交由重连机制兜底）。</summary>
+    private async Task PollFeedMaterialAsync(CancellationToken ct)
+    {
+        try
+        {
+            var state = await ReadFeedMaterialStateAsync(ct);
+            _feedMaterialFaultRaised = false; // 读成功：重新武装故障报警（同一故障期只报一次）
+            if (_lastFeedMaterial is null || _lastFeedMaterial != state)
+            {
+                _lastFeedMaterial = state;
+                _commLog.Log(PlcCommDirection.Receive, PlcAddressTable.AddrFeedMaterialManual,
+                    $"进料有料标志：手动进料位={(state.ManualFeed ? 1 : 0)} 进料带A={(state.FeedBeltA ? 1 : 0)} 进料带B={(state.FeedBeltB ? 1 : 0)}（有料值 {PlcAddressTable.FeedMaterialPresentValue}）");
+                _systemLog.Log("PLC连接",
+                    $"进料有料标志变化：手动进料位{(state.ManualFeed ? "有料" : "无料")}、进料带A{(state.FeedBeltA ? "有料" : "无料")}、进料带B{(state.FeedBeltB ? "有料" : "无料")}");
+                FeedMaterialChanged?.Invoke(this, new PlcFeedMaterialEventArgs(state));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            SetFeedMaterialUnknown($"进料有料标志读取失败：{ex.Message}", ex);
+        }
+    }
+
+    /// <summary>进料有料状态置未知：只在「已知 → 未知」翻转时触发一次事件（重复失败不再打扰消费方）；
+    /// 同一故障期只进一次错误链（4006）。离线路径由 SetOnline 调用（ex 为 null，不再重复报建连类报警）。</summary>
+    private void SetFeedMaterialUnknown(string reason, Exception? ex = null)
+    {
+        var wasKnown = _lastFeedMaterial is not null;
+        _lastFeedMaterial = null;
+        if (wasKnown)
+        {
+            FeedMaterialChanged?.Invoke(this, new PlcFeedMaterialEventArgs(null));
+        }
+
+        if (!_feedMaterialFaultRaised && ex is not null)
+        {
+            _feedMaterialFaultRaised = true;
+            _commLog.Log(PlcCommDirection.Receive, PlcAddressTable.AddrFeedMaterialManual, $"进料有料标志读取失败：{ex.Message}");
+            _errorCollector.Collect(ErrorCodes.PlcConnectFailed, $"{reason}（三维监控进料放料位按无料显示，恢复后自动更新）", exception: ex);
+        }
+    }
+
+    /// <summary>读进料有料标志（内部按 IO 锁串行化）：三个地址均为偶数 MB 且协议寄存器连续时合并为一帧
+    /// 功能码 03（默认 MB3016/3018/3020 → 寄存器 1508..1510），否则逐地址读。</summary>
+    private async Task<PlcFeedMaterialState> ReadFeedMaterialStateAsync(CancellationToken ct)
+    {
+        await _ioGate.WaitAsync(ct);
+        try
+        {
+            var master = _master ?? throw new InvalidOperationException("PLC 未连接，无法读取");
+            return await ReadFeedMaterialCoreAsync(master);
+        }
+        finally
+        {
+            _ioGate.Release();
+        }
+    }
+
+    /// <summary>读进料有料标志核心（调用方须已持有 IO 锁）：读到 <see cref="PlcAddressTable.FeedMaterialPresentValue"/> 记有料。</summary>
+    private async Task<PlcFeedMaterialState> ReadFeedMaterialCoreAsync(IModbusMaster master)
+    {
+        var manual = ParseMb(PlcAddressTable.AddrFeedMaterialManual);
+        var beltA = ParseMb(PlcAddressTable.AddrFeedMaterialBeltA);
+        var beltB = ParseMb(PlcAddressTable.AddrFeedMaterialBeltB);
+        var present = PlcAddressTable.FeedMaterialPresentValue;
+
+        // 相邻偶地址：一帧批量读（占锁时间=单帧超时，缩短与心跳/状态轮询的相互等待）
+        if (TryPlanContiguousBatch(manual, beltA, beltB) is { } batch)
+        {
+            var block = await master.ReadHoldingRegistersAsync(_options.UnitId, (ushort)batch.StartRegister, (ushort)batch.Count);
+            bool Present(int register) => (short)block[register - batch.StartRegister] == present;
+            return new PlcFeedMaterialState(Present(manual.Register), Present(beltA.Register), Present(beltB.Register));
+        }
+
+        // 地址不相邻或含奇地址：逐地址读（与 ReadInt16Async 同规则）
+        return new PlcFeedMaterialState(
+            ReadMbInt16(master, manual) == present,
+            ReadMbInt16(master, beltA) == present,
+            ReadMbInt16(master, beltB) == present);
+    }
+
+    /// <summary>尝试把若干 MB 槽位规划为一次连续保持寄存器批量读（功能码 03 一帧）：
+    /// 全部为偶地址且协议寄存器连续时返回（起始寄存器, 个数），否则返回 null（调用方逐地址读）。纯函数，供单元测试。</summary>
+    public static (int StartRegister, int Count)? TryPlanContiguousBatch(params (int Register, int ByteInWord)[] slots)
+    {
+        if (slots.Length == 0 || slots.Any(s => s.ByteInWord != 0))
+        {
+            return null;
+        }
+
+        var start = slots.Min(s => s.Register);
+        var end = slots.Max(s => s.Register);
+        return end - start == slots.Length - 1 ? (start, slots.Length) : null;
     }
 
     /// <inheritdoc />
@@ -408,23 +541,12 @@ public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSyste
     /// 奇数地址跨两个寄存器：MB 地址处低字节、MB+1 处高字节。</summary>
     public async Task<short> ReadInt16Async(string mbAddress, CancellationToken cancellationToken = default)
     {
-        var (register, byteInWord) = ParseMb(mbAddress);
+        var slot = ParseMb(mbAddress);
         await _ioGate.WaitAsync(cancellationToken);
         try
         {
             var master = _master ?? throw new InvalidOperationException("PLC 未连接，无法读取");
-            short result;
-            if (byteInWord == 0)
-            {
-                result = (short)ReadHoldingRegister(master, register);
-            }
-            else
-            {
-                var a = ReadHoldingRegister(master, register);
-                var b = ReadHoldingRegister(master, register + 1);
-                result = (short)(((a >> 8) & 0xFF) | ((b & 0xFF) << 8));
-            }
-
+            var result = ReadMbInt16(master, slot);
             _commLog.Log(PlcCommDirection.Receive, mbAddress, $"INT16 读取={result}");
             return result;
         }
@@ -432,6 +554,20 @@ public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSyste
         {
             _ioGate.Release();
         }
+    }
+
+    /// <summary>读单个 MB 槽位的 INT16（调用方须已持有 IO 锁）：偶地址取整个寄存器；
+    /// 奇地址跨两个寄存器：MB 地址处低字节、MB+1 处高字节。</summary>
+    private short ReadMbInt16(IModbusMaster master, (int Register, int ByteInWord) slot)
+    {
+        if (slot.ByteInWord == 0)
+        {
+            return (short)ReadHoldingRegister(master, slot.Register);
+        }
+
+        var a = ReadHoldingRegister(master, slot.Register);
+        var b = ReadHoldingRegister(master, slot.Register + 1);
+        return (short)(((a >> 8) & 0xFF) | ((b & 0xFF) << 8));
     }
 
     /// <summary>解析 MB 字节地址 → (协议寄存器, 目标字节在寄存器内的序号 0/1)。EVO521 实测规则：寄存器 = MB ÷ 2。</summary>

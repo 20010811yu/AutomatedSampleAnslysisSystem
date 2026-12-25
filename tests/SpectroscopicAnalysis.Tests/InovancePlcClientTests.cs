@@ -22,6 +22,12 @@ public class InovancePlcClientTests
     /// <summary>最近一次写单线圈（功能码 05）请求帧——心跳与状态读交替到达，单独留存防覆盖。</summary>
     private byte[]? _lastWriteRequest;
 
+    /// <summary>最近一次读保持寄存器（功能码 03）请求帧——进料有料标志轮询用，单独留存供帧字段断言。</summary>
+    private byte[]? _lastReadRequest;
+
+    /// <summary>置真后功能码 03 一律回异常应答（模拟进料有料标志读取失败；心跳写线圈不受影响）。</summary>
+    private volatile bool _failReadHolding;
+
     /// <summary>读线圈应答返回的数据字节（测试用例控制 MX1000.1 值）。</summary>
     private byte _readCoilData = 0x01;
 
@@ -112,17 +118,25 @@ public class InovancePlcClientTests
                 }
                 else if (funcCode == 0x03) // 读保持寄存器：按请求个数返回从站寄存器表（缺省 0）
                 {
-                    var start = (buffer[8] << 8) | buffer[9];
-                    var count = (buffer[10] << 8) | buffer[11];
-                    var data = new byte[count * 2];
-                    for (var i = 0; i < count; i++)
+                    _lastReadRequest = buffer.Take(len).ToArray();
+                    if (_failReadHolding)
                     {
-                        var v = Registers.TryGetValue(start + i, out var r) ? r : (ushort)0;
-                        data[i * 2] = (byte)(v >> 8);
-                        data[i * 2 + 1] = (byte)(v & 0xFF);
+                        response = [(byte)(funcCode | 0x80), 0x02]; // 异常应答（非法数据地址）：模拟读取失败
                     }
+                    else
+                    {
+                        var start = (buffer[8] << 8) | buffer[9];
+                        var count = (buffer[10] << 8) | buffer[11];
+                        var data = new byte[count * 2];
+                        for (var i = 0; i < count; i++)
+                        {
+                            var v = Registers.TryGetValue(start + i, out var r) ? r : (ushort)0;
+                            data[i * 2] = (byte)(v >> 8);
+                            data[i * 2 + 1] = (byte)(v & 0xFF);
+                        }
 
-                    response = new byte[] { 0x03, (byte)data.Length }.Concat(data).ToArray();
+                        response = new byte[] { 0x03, (byte)data.Length }.Concat(data).ToArray();
+                    }
                 }
                 else if (funcCode == 0x06) // 写单寄存器：记录请求帧并更新从站寄存器表，应答回显 PDU
                 {
@@ -172,6 +186,7 @@ public class InovancePlcClientTests
         AddressOffset = offset,
         HeartbeatIntervalMs = 60,      // 测试快速节拍
         StatusPollIntervalMs = 60,
+        FeedMaterialPollIntervalMs = 60, // 进料有料标志轮询测试同样快速节拍
         HeartbeatLostThreshold = threshold,
     };
 
@@ -316,6 +331,9 @@ public class InovancePlcClientTests
             var client = CreateClient(options, errors);
             var flips = new List<bool>();
             client.ConnectionStateChanged += (_, e) => flips.Add(e.IsOnline);
+            // 进料有料标志随连接轮询：先等到首个已知状态，再验证离线转未知
+            var feedStates = new System.Collections.Concurrent.ConcurrentQueue<PlcFeedMaterialState?>();
+            client.FeedMaterialChanged += (_, e) => feedStates.Enqueue(e.State);
             using var cts = new CancellationTokenSource();
             var runTask = client.StartAsync(cts.Token);
 
@@ -323,12 +341,119 @@ public class InovancePlcClientTests
             await WaitForAsync(errors, () => _lastWriteRequest is not null);
             Assert.True(client.IsOnline);    // Modbus TCP 连接成功 → 在线
             Assert.Equal(new[] { true }, flips);
+            await WaitForAsync(errors, () => !feedStates.IsEmpty, timeoutMs: 10000);
+            Assert.NotNull(client.Last);
 
             // 从站静默（不回帧，TCP 保持）：心跳连续写失败达阈值 → 判离线
+            // （客户端先 Collect 报警后触发 ConnectionStateChanged：以离线翻转为等待条件，避免两步之间的竞态）
             _slaveSilent = true;
-            await WaitForAsync(errors, () => errors.Collected.Any(c => c.Code == ErrorCodes.PlcHeartbeatLost), timeoutMs: 10000);
+            await WaitForAsync(errors, () => flips.Count >= 2, timeoutMs: 10000);
             Assert.False(client.IsOnline);
             Assert.Equal(new[] { true, false }, flips);
+            // 离线：进料有料状态置未知（事件携带 null，三维监控按无料隐藏三处样品）
+            await WaitForAsync(errors, () => feedStates.Any(s => s is null), timeoutMs: 10000);
+            Assert.Null(client.Last);
+
+            cts.Cancel();
+            await Task.WhenAny(runTask, Task.Delay(2000));
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    [Fact]
+    public void 进料有料标志批量读规划_相邻偶地址合为一帧_其余逐地址()
+    {
+        // 默认现场地址 MB3016/3018/3020 → 协议寄存器 1508/1509/1510：连续偶地址合为一帧
+        var plan = InovancePlcClient.TryPlanContiguousBatch((1508, 0), (1509, 0), (1510, 0));
+        Assert.Equal(1508, plan?.StartRegister);
+        Assert.Equal(3, plan?.Count);
+        // 不相邻 / 含奇地址 / 空槽位：逐地址读
+        Assert.Null(InovancePlcClient.TryPlanContiguousBatch((1508, 0), (1509, 0), (1560, 0)));
+        Assert.Null(InovancePlcClient.TryPlanContiguousBatch((1507, 1), (1508, 0), (1509, 0)));
+        Assert.Null(InovancePlcClient.TryPlanContiguousBatch());
+    }
+
+    [Fact]
+    public async Task 进料有料标志_相邻偶地址一帧批量读_值映射与变化触发()
+    {
+        var (listener, port) = StartSlave();
+        try
+        {
+            // MB3016→寄存器1508（手动进料位）/ MB3018→1509（进料带B）/ MB3020→1510（进料带A）
+            Registers[1508] = 1;
+            Registers[1509] = 0;
+            Registers[1510] = 1;
+            var errors = new FakeErrorCollector();
+            var client = CreateClient(CreateOptions(port), errors);
+            var states = new System.Collections.Concurrent.ConcurrentQueue<PlcFeedMaterialState?>();
+            client.FeedMaterialChanged += (_, e) => states.Enqueue(e.State);
+            using var cts = new CancellationTokenSource();
+            var runTask = client.StartAsync(cts.Token);
+
+            // 首读：三个相邻偶地址合并为一帧功能码 03（起始 1508、个数 3）；读到的值按「有料值 1」映射
+            await WaitForAsync(errors, () => states.Count > 0, timeoutMs: 10000);
+            Assert.NotNull(_lastReadRequest);
+            Assert.Equal(0x03, _lastReadRequest![7]);
+            Assert.Equal((ushort)1508, (ushort)((_lastReadRequest[8] << 8) | _lastReadRequest[9]));
+            Assert.Equal((ushort)3, (ushort)((_lastReadRequest[10] << 8) | _lastReadRequest[11]));
+            _ = Assert.Single(states);
+            Assert.Equal(new PlcFeedMaterialState(ManualFeed: true, FeedBeltA: true, FeedBeltB: false), states.First());
+            Assert.Equal(new PlcFeedMaterialState(true, true, false), client.Last);
+
+            // 变化：进料带B（MB3018）无料→有料 → 新事件；数值不变期间不触发
+            Registers[1509] = 1;
+            await WaitForAsync(errors, () => states.Count == 2, timeoutMs: 10000);
+            Assert.Equal(new PlcFeedMaterialState(true, true, true), states.Last());
+            await Task.Delay(200);
+            Assert.Equal(2, states.Count);
+            Assert.DoesNotContain(errors.Collected, c => c.Code == ErrorCodes.PlcConnectFailed);
+
+            cts.Cancel();
+            await Task.WhenAny(runTask, Task.Delay(2000));
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    [Fact]
+    public async Task 进料有料标志_读失败置未知_同一故障期只报一次4006_恢复后重新触发()
+    {
+        var (listener, port) = StartSlave();
+        try
+        {
+            _failReadHolding = true; // 功能码 03 一律异常应答：进料标志持续读失败（心跳写线圈/状态读线圈不受影响）
+            var errors = new FakeErrorCollector();
+            var client = CreateClient(CreateOptions(port), errors);
+            var states = new System.Collections.Concurrent.ConcurrentQueue<PlcFeedMaterialState?>();
+            client.FeedMaterialChanged += (_, e) => states.Enqueue(e.State);
+            using var cts = new CancellationTokenSource();
+            var runTask = client.StartAsync(cts.Token);
+
+            // 故障期：从未读到过（未知）→ 不触发事件；同一故障期只报一次 4006
+            await WaitForAsync(errors, () => errors.Collected.Any(c => c.Code == ErrorCodes.PlcConnectFailed), timeoutMs: 10000);
+            await Task.Delay(300); // 再经历多个失败周期
+            Assert.Empty(states);
+            Assert.Null(client.Last);
+            Assert.Equal(1, errors.Collected.Count(c => c.Code == ErrorCodes.PlcConnectFailed));
+
+            // 恢复：读到全 0 → 首个已知状态事件
+            _failReadHolding = false;
+            await WaitForAsync(errors, () => states.Count == 1, timeoutMs: 10000);
+            Assert.Equal(new PlcFeedMaterialState(false, false, false), states.First());
+            Assert.NotNull(client.Last);
+
+            // 再次故障：已知 → 未知，触发 null 事件，新故障期再报一次 4006
+            _failReadHolding = true;
+            await WaitForAsync(errors, () => states.Count == 2, timeoutMs: 10000);
+            Assert.Null(states.Last());
+            Assert.Null(client.Last);
+            await Task.Delay(300);
+            Assert.Equal(2, errors.Collected.Count(c => c.Code == ErrorCodes.PlcConnectFailed));
 
             cts.Cancel();
             await Task.WhenAny(runTask, Task.Delay(2000));

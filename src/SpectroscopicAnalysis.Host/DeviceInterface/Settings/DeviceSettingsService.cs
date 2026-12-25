@@ -175,6 +175,7 @@ public sealed class DeviceSettingsService : IDeviceSettingsService
         ["HeartbeatIntervalMs"] = o.HeartbeatIntervalMs,
         ["StatusPollIntervalMs"] = o.StatusPollIntervalMs,
         ["HeartbeatLostThreshold"] = o.HeartbeatLostThreshold,
+        ["FeedMaterialPollIntervalMs"] = o.FeedMaterialPollIntervalMs,
     };
 
     private static JsonObject ToNode(Abb.AbbConnectionOptions o) => new()
@@ -201,6 +202,7 @@ public sealed class DeviceSettingsService : IDeviceSettingsService
         to.HeartbeatIntervalMs = from.HeartbeatIntervalMs;
         to.StatusPollIntervalMs = from.StatusPollIntervalMs;
         to.HeartbeatLostThreshold = from.HeartbeatLostThreshold;
+        to.FeedMaterialPollIntervalMs = from.FeedMaterialPollIntervalMs;
     }
 
     private static void CopyAbb(Abb.AbbConnectionOptions from, Abb.AbbConnectionOptions to)
@@ -263,6 +265,7 @@ public sealed class DeviceSettingsService : IDeviceSettingsService
         HeartbeatIntervalMs = o.HeartbeatIntervalMs,
         StatusPollIntervalMs = o.StatusPollIntervalMs,
         HeartbeatLostThreshold = o.HeartbeatLostThreshold,
+        FeedMaterialPollIntervalMs = o.FeedMaterialPollIntervalMs,
     };
 
     private static Abb.AbbConnectionOptions CloneAbb(Abb.AbbConnectionOptions o) => new()

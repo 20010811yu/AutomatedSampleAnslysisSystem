@@ -65,6 +65,7 @@ public class PlcAddressTableTests
             PlcAddressTable.AddrSafety, PlcAddressTable.AddrHeartbeat,
             PlcAddressTable.AddrCameraLight,
             PlcAddressTable.AddrGripperCommand, PlcAddressTable.AddrGripperFeedback,
+            PlcAddressTable.AddrFeedMaterialManual, PlcAddressTable.AddrFeedMaterialBeltB, PlcAddressTable.AddrFeedMaterialBeltA,
         }.ToHashSet(), addresses);
         // 网关日志埋点引用的常量必须来自同一单一来源
         Assert.Equal("命令寄存器 4xxxx（待现场确认）", PlcAddressTable.AddrCommand);
@@ -73,14 +74,23 @@ public class PlcAddressTableTests
         Assert.Equal("MX1000.1", PlcAddressTable.AddrSafety);
         // 相机灯控制位（设置页手动开/关）
         Assert.Equal("MB3008", PlcAddressTable.AddrCameraLight); // 相机灯控制位已迁移到 MB 区（INT，1=亮/0=灭）
-        // 机器人夹爪（设置页手动开/闭 + 反馈监听）：现场地址 MB3003 指令 / MB3012 反馈
-        Assert.Equal("MB3003", PlcAddressTable.AddrGripperCommand);
-        Assert.Equal("MB3012", PlcAddressTable.AddrGripperFeedback);
+        // 机器人夹爪（设置页手动开/闭 + 反馈监听）：现场地址 MB3012 指令 / MB3014 反馈
+        Assert.Equal("MB3012", PlcAddressTable.AddrGripperCommand);
+        Assert.Equal("MB3014", PlcAddressTable.AddrGripperFeedback);
         // 发送数据默认值（INT16）：相机灯开/关、夹爪开/闭（plc-addresses.json 对应数据字段可覆盖）
         Assert.Equal((short)1, PlcAddressTable.CameraLightOnValue);
         Assert.Equal((short)0, PlcAddressTable.CameraLightOffValue);
         Assert.Equal((short)4, PlcAddressTable.GripperOpenValue);
         Assert.Equal((short)5, PlcAddressTable.GripperCloseValue);
+        // 夹爪反馈取值默认值（INT16）：2 已打开 / 3 已夹紧 / 4 故障（文件 GripperFeedback 对象可覆盖）
+        Assert.Equal((short)2, PlcAddressTable.GripperOpenedValue);
+        Assert.Equal((short)3, PlcAddressTable.GripperClampedValue);
+        Assert.Equal((short)4, PlcAddressTable.GripperFaultValue);
+        // 进料位/进料带有料标志（三维监控 M01/CA/CB 显示驱动）：现场地址 MB3016 手动 / MB3018 进料带B / MB3020 进料带A，有料值 1
+        Assert.Equal("MB3016", PlcAddressTable.AddrFeedMaterialManual);
+        Assert.Equal("MB3018", PlcAddressTable.AddrFeedMaterialBeltB);
+        Assert.Equal("MB3020", PlcAddressTable.AddrFeedMaterialBeltA);
+        Assert.Equal((short)1, PlcAddressTable.FeedMaterialPresentValue);
         Assert.DoesNotContain("（", PlcAddressTable.AddrHeartbeat);
     }
 
@@ -160,13 +170,13 @@ public class PlcAddressTableTests
     }
 
     [Fact]
-    public void ParseConfig_发送数据跟随地址_对象形式解析地址与INT16数据()
+    public void ParseConfig_收发数据跟随地址_对象形式解析地址与INT16数据()
     {
         var config = PlcAddressTable.ParseConfig("""
             {
               "CameraLight": { "Address": "MB3018", "OnValue": 9, "OffValue": -1 },
               "GripperCommand": { "Address": "MB3020", "OpenValue": 7, "CloseValue": 8 },
-              "GripperFeedback": "MB3022"
+              "GripperFeedback": { "Address": "MB3022", "OpenedValue": 12, "ClampedValue": 13, "FaultValue": 14 }
             }
             """);
 
@@ -176,13 +186,17 @@ public class PlcAddressTableTests
         Assert.Equal("MB3020", config.GripperCommand);
         Assert.Equal((short)7, config.GripperOpenValue);
         Assert.Equal((short)8, config.GripperCloseValue);
-        Assert.Equal("MB3022", config.GripperFeedback); // 字符串简写：仅地址
+        // 夹爪反馈：取值含义同样以字段跟随在地址后侧
+        Assert.Equal("MB3022", config.GripperFeedback);
+        Assert.Equal((short)12, config.GripperOpenedValue);
+        Assert.Equal((short)13, config.GripperClampedValue);
+        Assert.Equal((short)14, config.GripperFaultValue);
     }
 
     [Fact]
-    public void ParseConfig_字符串简写仅改地址_发送数据保持默认()
+    public void ParseConfig_字符串简写仅改地址_收发数据保持默认()
     {
-        var config = PlcAddressTable.ParseConfig("""{ "CameraLight": "MB3018", "GripperCommand": "MB3020" }""");
+        var config = PlcAddressTable.ParseConfig("""{ "CameraLight": "MB3018", "GripperCommand": "MB3020", "GripperFeedback": "MB3022" }""");
 
         Assert.Equal("MB3018", config.CameraLight);
         Assert.Null(config.CameraLightOnValue); // 未指定数据字段 = null = 应用时保持默认值
@@ -190,6 +204,10 @@ public class PlcAddressTableTests
         Assert.Equal("MB3020", config.GripperCommand);
         Assert.Null(config.GripperOpenValue);
         Assert.Null(config.GripperCloseValue);
+        Assert.Equal("MB3022", config.GripperFeedback);
+        Assert.Null(config.GripperOpenedValue);
+        Assert.Null(config.GripperClampedValue);
+        Assert.Null(config.GripperFaultValue);
     }
 
     [Fact]
@@ -198,7 +216,8 @@ public class PlcAddressTableTests
         var config = PlcAddressTable.ParseConfig("""
             {
               "CameraLight": { "Address": "MB3018", "OnValue": 40000, "OffValue": "abc" },
-              "GripperCommand": { "Address": "MB3020", "OpenValue": "6", "CloseValue": 3.5 }
+              "GripperCommand": { "Address": "MB3020", "OpenValue": "6", "CloseValue": 3.5 },
+              "GripperFeedback": { "Address": "MB3022", "OpenedValue": -40000, "ClampedValue": "3", "FaultValue": true }
             }
             """);
 
@@ -207,6 +226,45 @@ public class PlcAddressTableTests
         Assert.Null(config.CameraLightOffValue);
         Assert.Null(config.GripperCloseValue);
         Assert.Equal((short)6, config.GripperOpenValue); // 数字字符串 "6" 按不变文化解析为 6
+        // 反馈取值同受 INT16 约束：-40000 越界、true 非数字 → null；数字字符串 "3" 解析为 3
+        Assert.Null(config.GripperOpenedValue);
+        Assert.Equal((short)3, config.GripperClampedValue);
+        Assert.Null(config.GripperFaultValue);
+    }
+
+    [Fact]
+    public void ParseConfig_进料有料标志_对象形式解析地址与有料值()
+    {
+        var config = PlcAddressTable.ParseConfig("""
+            {
+              "FeedMaterialManual": { "Address": "MB3016", "PresentValue": 2 },
+              "FeedMaterialBeltB": "MB3018",
+              "FeedMaterialBeltA": { "Address": "MB3120" }
+            }
+            """);
+
+        Assert.Equal("MB3016", config.FeedMaterialManual);
+        Assert.Equal("MB3018", config.FeedMaterialBeltB);
+        Assert.Equal("MB3120", config.FeedMaterialBeltA);
+        // 有料值跟随任一进料标志条目（三者共用同一语义）；字符串简写/未指定 = null = 应用时保持默认
+        Assert.Equal((short)2, config.FeedMaterialPresentValue);
+    }
+
+    [Fact]
+    public void ParseConfig_进料有料标志_留空回退默认()
+    {
+        var config = PlcAddressTable.ParseConfig("""
+            {
+              "FeedMaterialManual": "  ",
+              "FeedMaterialBeltB": "",
+              "FeedMaterialBeltA": { "Address": "  " }
+            }
+            """);
+
+        Assert.Null(config.FeedMaterialManual);
+        Assert.Null(config.FeedMaterialBeltB);
+        Assert.Null(config.FeedMaterialBeltA);
+        Assert.Null(config.FeedMaterialPresentValue);
     }
 
     private static IReadOnlyList<(string Address, string Direction, string Description)> Entries() =>

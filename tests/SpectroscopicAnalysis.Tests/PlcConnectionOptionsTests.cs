@@ -69,6 +69,7 @@ public class PlcConnectionOptionsTests
                 ["Plc:ReadWriteTimeoutMs"] = "3000",
                 ["Plc:RetryCount"] = "2",
                 ["Plc:ReconnectIntervalMs"] = "8000",
+                ["Plc:FeedMaterialPollIntervalMs"] = "300",
             })
             .Build();
         var options = new PlcConnectionOptions();
@@ -80,6 +81,7 @@ public class PlcConnectionOptionsTests
         Assert.Equal(3000, options.ReadWriteTimeoutMs);
         Assert.Equal(2, options.RetryCount);
         Assert.Equal(8000, options.ReconnectIntervalMs);
+        Assert.Equal(300, options.FeedMaterialPollIntervalMs);
         options.Validate();
     }
 
@@ -91,6 +93,7 @@ public class PlcConnectionOptionsTests
         Assert.Equal(0, options.AddressOffset);
         Assert.Equal(1000, options.HeartbeatIntervalMs);
         Assert.Equal(1000, options.StatusPollIntervalMs);
+        Assert.Equal(200, options.FeedMaterialPollIntervalMs);
         Assert.Equal(3, options.HeartbeatLostThreshold);
         options.Validate();
     }
@@ -102,6 +105,16 @@ public class PlcConnectionOptionsTests
         var ex = Assert.Throws<InvalidOperationException>(() =>
             new PlcConnectionOptions { HeartbeatIntervalMs = heartbeatIntervalMs }.Validate());
         Assert.Contains("HeartbeatIntervalMs", ex.Message);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-100)]
+    public void 进料有料标志轮询周期非正数_校验抛出(int feedMaterialPollIntervalMs)
+    {
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            new PlcConnectionOptions { FeedMaterialPollIntervalMs = feedMaterialPollIntervalMs }.Validate());
+        Assert.Contains("FeedMaterialPollIntervalMs", ex.Message);
     }
 
     [Fact]

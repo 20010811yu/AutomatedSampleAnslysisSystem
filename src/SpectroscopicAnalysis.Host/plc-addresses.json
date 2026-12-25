@@ -5,6 +5,7 @@
   // 各地址的数据含义见程序运行后生成的 logs/plc/地址数据表.csv。
   //
   // 【发送数据】向 PLC 写入业务数据的条目写成对象：数据字段跟随在 Address 后侧，改发送值直接改对应数据字段。
+  // 【反馈数据】只读条目的取值含义同样以字段跟随在 Address 后侧（如夹爪反馈 OpenedValue / ClampedValue / FaultValue）。
   // 数据类型为 INT16：必须是 -32768..32767 的整数（数字或加引号的数字字符串均可），越界或非数字回退默认值。
 
   // 心跳位（MX 线圈区，功能码 05，上位机每周期自动翻转 0/1，无业务数据；默认 MX1000.0）
@@ -20,15 +21,42 @@
     "OffValue": 0
   },
 
-  // 机器人夹爪控制（MB 区 INT16，设置页手动按钮：开爪写 OpenValue / 闭爪写 CloseValue；默认地址 MB3003、开 4 / 闭 5）
+  // 机器人夹爪控制（MB 区 INT16，设置页手动按钮：开爪写 OpenValue / 闭爪写 CloseValue；默认地址 MB3012、开 4 / 闭 5）
   "GripperCommand": {
-    "Address": "MB3003",
+    "Address": "MB3012",
     "OpenValue": 4,
     "CloseValue": 5
   },
 
-  // 机器人夹爪反馈（MB 区 INT，只读，读到 2=夹爪到位 / 4=夹爪故障并报警；默认 MB3012）
-  "GripperFeedback": "MB3012",
+  // 机器人夹爪反馈（MB 区 INT16，只读；默认地址 MB3014、2 已打开 / 3 已夹紧 / 4 故障）：
+  //   读到 OpenedValue = 夹爪已打开（点「开」后等到此值才提示已打开）
+  //   读到 ClampedValue = 夹爪已夹紧（点「闭」后等到此值才提示已夹紧）
+  //   读到 FaultValue = 夹爪故障，报警面板提示（报警 4008）并停止监听
+  //   其余取值（含另一稳定状态，如点「开」后仍读到「已夹紧」）说明动作尚未完成，继续监听
+  "GripperFeedback": {
+    "Address": "MB3014",
+    "OpenedValue": 2,
+    "ClampedValue": 3,
+    "FaultValue": 4
+  },
+
+  // 进料位/进料带有料标志（MB 区 INT16，只读；PLC 连接成功后自动实时轮询，驱动主控台三维监控进料放料位样品显示）：
+  //   FeedMaterialManual → 手动进料位（三维监控 M01）、FeedMaterialBeltA → 进料带A（CA）、FeedMaterialBeltB → 进料带B（CB）
+  //   读到 PresentValue 表示有料（显示样品），其余取值表示无料（不显示）；
+  //   未连接 / 离线 / 读取失败期间状态未知，三处同样不显示（恢复读到标志后按值显示）
+  //   （默认地址 MB3016 / MB3018 / MB3020，有料值 1 / 无料值 0）
+  "FeedMaterialManual": {
+    "Address": "MB3016",
+    "PresentValue": 1
+  },
+  "FeedMaterialBeltB": {
+    "Address": "MB3018",
+    "PresentValue": 1
+  },
+  "FeedMaterialBeltA": {
+    "Address": "MB3020",
+    "PresentValue": 1
+  },
 
   // 循环任务/测高命令寄存器（待现场确认，当前未接入真实链路；留空=程序内占位。
   // 接入后命令字/样品编号/抓取高度等结构化发送数据同样以字段形式跟随在 Address 后侧扩展）
