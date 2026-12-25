@@ -16,7 +16,7 @@ public sealed class SettingsGripperTests
     private static (SettingsViewModel Vm, FakePlcMbInt16Access Writer) CreateVm()
     {
         var writer = new FakePlcMbInt16Access();
-        var vm = new SettingsViewModel(new FakeDeviceSettingsService(), new FakeConnectionTester(), writer, new FakeErrorCollector());
+        var vm = new SettingsViewModel(new FakeDeviceSettingsService(), new FakeConnectionTester(), writer, new FakeErrorCollector(), new FakePlcMxBoolAccess());
         return (vm, writer);
     }
 
@@ -142,7 +142,7 @@ public sealed class SettingsGripperFeedbackTests
     {
         var writer = new FakePlcMbInt16Access();
         var errors = new FakeErrorCollector();
-        var vm = new SettingsViewModel(new FakeDeviceSettingsService(), new FakeConnectionTester(), writer, errors, PollInterval)
+        var vm = new SettingsViewModel(new FakeDeviceSettingsService(), new FakeConnectionTester(), writer, errors, new FakePlcMxBoolAccess(), PollInterval)
         {
             GripperAddress = GripperAddress,
         };

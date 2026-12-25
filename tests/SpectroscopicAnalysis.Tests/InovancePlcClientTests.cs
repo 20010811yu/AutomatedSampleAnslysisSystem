@@ -38,6 +38,9 @@ public class InovancePlcClientTests
     /// <summary>被“PLC 程序驱动”的寄存器：从站忽略上位机写入，用于模拟回读不一致。</summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, byte> _forcedRegisters = new();
 
+    /// <summary>从站静默开关（在线状态用例）：置真后收帧不回（TCP 保持），模拟 PLC 无响应 → 上位机写超时。</summary>
+    private volatile bool _slaveSilent;
+
     private System.Collections.Concurrent.ConcurrentDictionary<int, byte> ForcedRegisters => _forcedRegisters;
 
     /// <summary>启动模拟从站并等待客户端建连，返回可直接调用的客户端（调用方负责 Stop/Cancel）。</summary>
@@ -93,6 +96,10 @@ public class InovancePlcClientTests
                     if (funcCode == 0x05)
                     {
                         _lastWriteRequest = buffer.Take(len).ToArray();
+                    }
+                    if (_slaveSilent)
+                    {
+                        continue; // 静默：记录请求但不回帧
                     }
                     byte[] response;
                 if (funcCode == 0x05) // 写单线圈：应答 PDU=功能码+地址(2)+值(2)
@@ -247,6 +254,37 @@ public class InovancePlcClientTests
     }
 
     [Fact]
+    public async Task 读线圈_按MX地址读BOOL并叠加偏移()
+    {
+        var (listener, port) = StartSlave();
+        try
+        {
+            var errors = new FakeErrorCollector();
+            var client = CreateClient(CreateOptions(port, offset: 2), errors);
+            using var cts = new CancellationTokenSource();
+            var runTask = client.StartAsync(cts.Token);
+            await WaitForAsync(errors, () => _lastWriteRequest is not null);
+
+            // MX200.6 + 偏移 2 → 功能码 01，线圈协议地址 3208（字.位语义：200×16+6+2）；从站数据字节 bit0=1 → true
+            _readCoilData = 0x01;
+            Assert.True(await client.ReadBoolAsync("MX200.6", CancellationToken.None));
+            Assert.Equal(0x01, _lastRequest![7]);
+            Assert.Equal((ushort)3208, (ushort)((_lastRequest[8] << 8) | _lastRequest[9]));
+
+            // 从站改为 0 → 读回 false
+            _readCoilData = 0x00;
+            Assert.False(await client.ReadBoolAsync("MX200.6", CancellationToken.None));
+
+            cts.Cancel();
+            await Task.WhenAny(runTask, Task.Delay(2000));
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    [Fact]
     public async Task 建连重试耗尽_报4006并按重连间隔持续尝试()
     {
         // 无监听端口：建连必失败
@@ -259,8 +297,46 @@ public class InovancePlcClientTests
         // 主循环不崩溃：重连持续进行，错误链收到 4006（建连耗尽）
         await WaitForAsync(errors, () => errors.Collected.Any(c => c.Code == ErrorCodes.PlcConnectFailed), timeoutMs: 10000);
 
+        Assert.False(client.IsOnline);   // 建连未成功，保持离线
+
         cts.Cancel();
         await Task.WhenAny(runTask, Task.Delay(2000));
+    }
+
+    [Fact]
+    public async Task 在线状态_连接成功转在线_心跳失联转离线()
+    {
+        var (listener, port) = StartSlave();
+        try
+        {
+            var errors = new FakeErrorCollector();
+            // 短读写超时 + 低丢失阈值：从站静默后快速判定心跳丢失
+            var options = CreateOptions(port, threshold: 2);
+            options.ReadWriteTimeoutMs = 150;
+            var client = CreateClient(options, errors);
+            var flips = new List<bool>();
+            client.ConnectionStateChanged += (_, e) => flips.Add(e.IsOnline);
+            using var cts = new CancellationTokenSource();
+            var runTask = client.StartAsync(cts.Token);
+
+            Assert.False(client.IsOnline);   // 启动初始离线
+            await WaitForAsync(errors, () => _lastWriteRequest is not null);
+            Assert.True(client.IsOnline);    // Modbus TCP 连接成功 → 在线
+            Assert.Equal(new[] { true }, flips);
+
+            // 从站静默（不回帧，TCP 保持）：心跳连续写失败达阈值 → 判离线
+            _slaveSilent = true;
+            await WaitForAsync(errors, () => errors.Collected.Any(c => c.Code == ErrorCodes.PlcHeartbeatLost), timeoutMs: 10000);
+            Assert.False(client.IsOnline);
+            Assert.Equal(new[] { true, false }, flips);
+
+            cts.Cancel();
+            await Task.WhenAny(runTask, Task.Delay(2000));
+        }
+        finally
+        {
+            listener.Stop();
+        }
     }
 
     [Fact]

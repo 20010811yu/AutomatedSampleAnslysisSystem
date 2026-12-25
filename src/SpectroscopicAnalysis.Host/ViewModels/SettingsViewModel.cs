@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using System.Collections.ObjectModel;
 using SpectroscopicAnalysis.Host.DeviceInterface;
 using SpectroscopicAnalysis.Host.DeviceInterface.Abb;
 using SpectroscopicAnalysis.Host.DeviceInterface.Plc;
@@ -84,13 +85,17 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     partial void OnIsBusyChanged(bool value) => OnPropertyChanged(nameof(IsNotBusy));
 
-    public SettingsViewModel(IDeviceSettingsService settingsService, IConnectionTester connectionTester, IPlcMbInt16Access mbInt16, IErrorCollector errors, TimeSpan? gripperFeedbackPollInterval = null)
+    public SettingsViewModel(IDeviceSettingsService settingsService, IConnectionTester connectionTester, IPlcMbInt16Access mbInt16, IErrorCollector errors, IPlcMxBoolAccess mxBool, TimeSpan? gripperFeedbackPollInterval = null, TimeSpan? mbMonitorPollInterval = null)
     {
         _settingsService = settingsService;
         _connectionTester = connectionTester;
         _mbInt16 = mbInt16;
         _errors = errors;
         _gripperPollInterval = gripperFeedbackPollInterval ?? GripperFeedbackPollInterval;
+        var monitorPollInterval = mbMonitorPollInterval ?? MbMonitorPollInterval;
+        MbMonitors = new ObservableCollection<PlcMonitorItem>(
+            Enumerable.Range(0, MbMonitorRowCount).Select(_ => PlcMonitorItem.ForMb(mbInt16, monitorPollInterval))
+                .Append(PlcMonitorItem.ForMx(mxBool, monitorPollInterval)));
         ReloadFromOptions();
     }
 
@@ -278,6 +283,17 @@ public sealed partial class SettingsViewModel : ObservableObject
             IsBusy = false;
         }
     }
+
+    // ===== PLC 地址实时监听：三行 MB 地址（INT）+ 一行 MX 地址（BOOL），每行地址输入框 + 数值显示框 + 监听按钮（只读轮询，逻辑在 PlcMonitorItem）=====
+
+    /// <summary>地址监听行数（与界面行数一致）。</summary>
+    private const int MbMonitorRowCount = 3;
+
+    /// <summary>地址监听轮询间隔（与夹爪反馈监听同量级，避免占用 IO 串行化锁）。</summary>
+    private static readonly TimeSpan MbMonitorPollInterval = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>地址监听行集合：前 MbMonitorRowCount 行为 MB（INT），末行为 MX（BOOL）。</summary>
+    public ObservableCollection<PlcMonitorItem> MbMonitors { get; }
 
     // ===== 机器人夹爪手动控制（MB 地址由用户填写，经 IPlcMbInt16Access 下发 INT16：开/闭写入值取 plc-addresses.json）=====
     // 点击开/闭后开始轮询夹爪反馈 AddrGripperFeedback（INT）：读到 2 为夹爪到位，读到 4 为夹爪故障（报警面板提示）；两者均停止轮询（只读）。

@@ -22,6 +22,7 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
                         <StackPanel Grid.Row="0">
@@ -99,6 +100,25 @@
                                      ToolTip="{Binding GripperFeedbackToolTip}" />
                             <TextBlock Text="{Binding GripperFeedbackAddressInfo}" Style="{StaticResource Text.Caption}"
                                        VerticalAlignment="Center" Margin="12,0,0,0" />
+                        </StackPanel>
+
+                        <!-- PLC 地址实时监听：三行 MB 地址（INT）+ 一行 MX 地址（BOOL），每行地址输入框 + 数值显示框 + 监听按钮（点击后只读轮询该地址，再次点击停止） -->
+                        <StackPanel Grid.Row="6" Margin="0,12,0,0">
+                            <TextBlock Text="地址监听（MB 地址 → INT 数值 / MX 地址 → BOOL 数值 1|0）" Style="{StaticResource Text.Caption}" Margin="0,0,0,4" />
+                            <ItemsControl ItemsSource="{Binding MbMonitors}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal" Margin="0,4,0,4">
+                                            <TextBox Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" Width="110" IsEnabled="{Binding IsAddressEditable}"
+                                                     VerticalAlignment="Center" ToolTip="{Binding AddressToolTip}" />
+                                            <TextBox Text="{Binding Value}" Width="110" IsReadOnly="True" IsTabStop="False" Margin="8,0,0,0"
+                                                     VerticalAlignment="Center" Background="Transparent" />
+                                            <Button Content="{Binding ListenCaption}" Command="{Binding ToggleListenCommand}"
+                                                    Style="{StaticResource PrimaryBtn}" Margin="8,0,0,0" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </StackPanel>
                     </Grid>
                 </Border>

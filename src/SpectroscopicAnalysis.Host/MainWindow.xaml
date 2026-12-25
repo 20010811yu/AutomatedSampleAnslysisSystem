@@ -81,8 +81,20 @@
 
                 <!-- 右侧状态/操作组（右对齐） -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- PLC：Modbus TCP 连接成功=在线(绿)，心跳丢失/通信异常=离线(红)，随实际连接状态翻转 -->
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
-                        <Ellipse Style="{StaticResource StatusDot}" Fill="{DynamicResource Brush.Status.Running}" />
+                        <Ellipse>
+                            <Ellipse.Style>
+                                <Style TargetType="Ellipse" BasedOn="{StaticResource StatusDot}">
+                                    <Setter Property="Fill" Value="{DynamicResource Brush.Status.Failed}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding PlcOnline}" Value="True">
+                                            <Setter Property="Fill" Value="{DynamicResource Brush.Status.Running}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Ellipse.Style>
+                        </Ellipse>
                         <TextBlock Text="PLC" Style="{StaticResource Text.Caption}" Margin="6,0,0,0" VerticalAlignment="Center" />
                     </StackPanel>
                     <TextBlock Text="{Binding ClockText}" FontFamily="Consolas" VerticalAlignment="Center" Margin="0,0,16,0"

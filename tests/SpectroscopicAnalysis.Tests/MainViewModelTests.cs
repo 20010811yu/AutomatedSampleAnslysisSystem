@@ -36,7 +36,23 @@ public sealed class MainViewModelTests
         }
     }
 
-    private static MainViewModel CreateMain(FakeEzCad2Controller? ezCad2 = null, FakeGnrSpectrometerStatus? gnrStatus = null)
+    /// <summary>PLC 在线状态假件：在线状态可控，用于验证顶栏 PLC 状态点数据源联动。</summary>
+    internal sealed class FakePlcConnectionStatus : SpectroscopicAnalysis.Host.DeviceInterface.Plc.IPlcConnectionStatus
+    {
+        public bool IsOnline { get; set; }
+
+        public event EventHandler<SpectroscopicAnalysis.Host.DeviceInterface.Plc.PlcConnectionStateChangedEventArgs>? ConnectionStateChanged;
+
+        /// <summary>测试辅助：切换在线状态并广播翻转事件（模拟连接成功/心跳丢失）。</summary>
+        internal void SetOnline(bool online)
+        {
+            IsOnline = online;
+            ConnectionStateChanged?.Invoke(this, new SpectroscopicAnalysis.Host.DeviceInterface.Plc.PlcConnectionStateChangedEventArgs(online, online ? "测试上线" : "测试离线"));
+        }
+    }
+
+    private static MainViewModel CreateMain(FakeEzCad2Controller? ezCad2 = null, FakeGnrSpectrometerStatus? gnrStatus = null,
+        FakePlcConnectionStatus? plcStatus = null)
     {
         var controller = ezCad2 ?? new FakeEzCad2Controller();
         return new(        new ProductionMonitorViewModel(new FakeSctOperationLogRepository(), new FakeSampleRepository(), new FakeProductionSampleRepository(), new FakeSctStrategyEngine(), new FakeWorkflowOrchestrator(), new FakeUiDispatcher(), new FakeErrorCollector(), new FakeDialogService(), new FakeSampleRegistrationService(), new SampleDataChangeNotifier()),
@@ -51,11 +67,12 @@ public sealed class MainViewModelTests
         new DebugViewModel(
             new SpectrometerDebugViewModel(new FakeGnrOesClient(), new FakeDeviceSettingsService(), new FakeConnectionTester(), new GnrConnectionOptions(), new FakeUiDispatcher()),
             new AbbRobotDebugViewModel(new FakeAbbRobotServer(), new FakeDeviceSettingsService(), new SpectroscopicAnalysis.Host.DeviceInterface.Abb.AbbConnectionOptions(), new FakeUiDispatcher())),
-        new SettingsViewModel(new FakeDeviceSettingsService(), new FakeConnectionTester(), new FakePlcMbInt16Access(), new FakeErrorCollector()),
+        new SettingsViewModel(new FakeDeviceSettingsService(), new FakeConnectionTester(), new FakePlcMbInt16Access(), new FakeErrorCollector(), new FakePlcMxBoolAccess()),
         controller,
         new FakeSctStrategyEngine(),
         new FakeUiDispatcher(),
-        gnrStatus);
+        gnrStatus,
+        plcStatus);
     }
 
     [Fact]
@@ -176,6 +193,21 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
+    public void PLC_初始与连接翻转联动()
+    {
+        var plcStatus = new FakePlcConnectionStatus();
+        var main = CreateMain(plcStatus: plcStatus);
+
+        Assert.False(main.PlcOnline);              // 启动初始离线（连接尚未建立）
+
+        plcStatus.SetOnline(true);
+        Assert.True(main.PlcOnline);               // Modbus TCP 连接成功 → 在线
+
+        plcStatus.SetOnline(false);
+        Assert.False(main.PlcOnline);              // 心跳丢失/通信异常 → 离线
+    }
+
+    [Fact]
     public void 系统模式_启动默认手动且激活态正确()
     {
         var main = CreateMain();
@@ -207,7 +239,7 @@ public sealed class MainViewModelTests
             new DebugViewModel(
                 new SpectrometerDebugViewModel(new FakeGnrOesClient(), new FakeDeviceSettingsService(), new FakeConnectionTester(), new GnrConnectionOptions(), new FakeUiDispatcher()),
                 new AbbRobotDebugViewModel(new FakeAbbRobotServer(), new FakeDeviceSettingsService(), new SpectroscopicAnalysis.Host.DeviceInterface.Abb.AbbConnectionOptions(), new FakeUiDispatcher())),
-            new SettingsViewModel(new FakeDeviceSettingsService(), new FakeConnectionTester(), new FakePlcMbInt16Access(), new FakeErrorCollector()),
+            new SettingsViewModel(new FakeDeviceSettingsService(), new FakeConnectionTester(), new FakePlcMbInt16Access(), new FakeErrorCollector(), new FakePlcMxBoolAccess()),
             controller,
             engine,
             new FakeUiDispatcher());

@@ -53,6 +53,10 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private bool _spectrometerOnline;
 
+    /// <summary>PLC 在线状态（顶栏状态点数据源）：Modbus TCP 连接成功 = 在线，心跳连续写失败达阈值或通信异常 = 离线。</summary>
+    [ObservableProperty]
+    private bool _plcOnline;
+
     /// <summary>系统模式（任务清单第 7 节；启动默认手动模式；Emergency 仅急停链路使用，模式按钮不可直接进入）。</summary>
     [ObservableProperty]
     private Workflow.SystemMode _systemMode = Workflow.SystemMode.Manual;
@@ -86,7 +90,8 @@ public sealed partial class MainViewModel : ObservableObject
         Vision.IEzCad2Controller ezCad2,
         SctStrategy.ISctStrategyEngine sctEngine,
         Ui.IUiDispatcher ui,
-        DeviceInterface.Gnr.IGnrSpectrometerStatus? spectrometerStatus = null)
+        DeviceInterface.Gnr.IGnrSpectrometerStatus? spectrometerStatus = null,
+        DeviceInterface.Plc.IPlcConnectionStatus? plcStatus = null)
     {
         // 二级分组「主控台 · 生产监控」：生产监控（当前任务/KPI/任务队列）+ 主控台（运行日志/报警面板）
         var consoleGroup = new NavItem
@@ -133,6 +138,13 @@ public sealed partial class MainViewModel : ObservableObject
         {
             SpectrometerOnline = spectrometerStatus.IsOnline;
             spectrometerStatus.OnlineStateChanged += (_, e) => ui.Invoke(() => SpectrometerOnline = e.IsOnline);
+        }
+
+        // PLC 在线状态：初始取当前值；连接/心跳翻转事件在 PLC 客户端后台线程触发，经 IUiDispatcher 切回 UI 线程
+        if (plcStatus is not null)
+        {
+            PlcOnline = plcStatus.IsOnline;
+            plcStatus.ConnectionStateChanged += (_, e) => ui.Invoke(() => PlcOnline = e.IsOnline);
         }
     }
 

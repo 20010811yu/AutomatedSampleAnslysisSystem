@@ -15,7 +15,7 @@ public sealed class SettingsCameraLightTests
     private static (SettingsViewModel Vm, FakePlcMbInt16Access Writer) CreateVm()
     {
         var writer = new FakePlcMbInt16Access();
-        var vm = new SettingsViewModel(new FakeDeviceSettingsService(), new FakeConnectionTester(), writer, new FakeErrorCollector());
+        var vm = new SettingsViewModel(new FakeDeviceSettingsService(), new FakeConnectionTester(), writer, new FakeErrorCollector(), new FakePlcMxBoolAccess());
         return (vm, writer);
     }
 

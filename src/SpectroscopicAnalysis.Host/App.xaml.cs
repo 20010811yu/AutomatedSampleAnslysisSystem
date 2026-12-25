@@ -151,9 +151,13 @@ public partial class App
                 services.AddSingleton<DeviceInterface.Plc.InovancePlcClient>();
                 services.AddHostedService(sp => sp.GetRequiredService<DeviceInterface.Plc.InovancePlcClient>());
                 services.AddSingleton<DeviceInterface.Plc.IPlcSystemStatus>(sp => sp.GetRequiredService<DeviceInterface.Plc.InovancePlcClient>());
+                // PLC 在线状态视图（连接成功=在线 / 心跳丢失或通信异常=离线）：主界面顶栏状态点消费
+                services.AddSingleton<DeviceInterface.Plc.IPlcConnectionStatus>(sp => sp.GetRequiredService<DeviceInterface.Plc.InovancePlcClient>());
                 // PLC 线圈写入 + MB 区 INT16 读写（设置页相机灯手动控制，地址见 plc-addresses.json；与心跳/轮询共用同一连接与 IO 串行化）
                 services.AddSingleton<DeviceInterface.Plc.IPlcCoilWriter>(sp => sp.GetRequiredService<DeviceInterface.Plc.InovancePlcClient>());
                 services.AddSingleton<DeviceInterface.Plc.IPlcMbInt16Access>(sp => sp.GetRequiredService<DeviceInterface.Plc.InovancePlcClient>());
+                // PLC 线圈读取（设置页地址监听 MX 位，BOOL 类型）
+                services.AddSingleton<DeviceInterface.Plc.IPlcMxBoolAccess>(sp => sp.GetRequiredService<DeviceInterface.Plc.InovancePlcClient>());
                 services.AddSingleton<Workflow.IWorkflowOrchestrator, Workflow.WorkflowOrchestrator>();
                 // 主控台分析流程设置（config/flow_settings.json；任务开始分析前由编排器读取快照）
                 services.AddSingleton<Workflow.IFlowSettingsStore, Workflow.JsonFlowSettingsStore>();

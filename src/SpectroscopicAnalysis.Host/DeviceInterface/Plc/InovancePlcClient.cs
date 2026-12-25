@@ -10,13 +10,14 @@ using SpectroscopicAnalysis.Host.LoggingAlarm;
 namespace SpectroscopicAnalysis.Host.DeviceInterface.Plc;
 
 /// <summary>
-/// 汇川 PLC Modbus TCP 真实客户端（本期范围：心跳 + 系统状态；任务下发/状态/安全/光谱仪仍走 StubDeviceGateway）。
+/// 汇川 PLC Modbus TCP 真实客户端（本期范围：心跳 + 系统状态 + 在线状态；任务下发/状态/安全/光谱仪仍走 StubDeviceGateway）。
 /// - 心跳 MX1000.0（线圈，功能码 05）：上位机每 <see cref="PlcConnectionOptions.HeartbeatIntervalMs"/> 翻转一次写，PLC 监测上位机存活；
 ///   连续写失败达 <see cref="PlcConnectionOptions.HeartbeatLostThreshold"/> 触发 <see cref="IHeartbeat.HeartbeatLost"/>（错误码 4007）。
 /// - 系统状态 MX1000.1（线圈，功能码 01）：周期读轮询 + 变化检测，1=系统正常，变化触发 <see cref="IPlcSystemStatus.SystemStatusChanged"/>。
+/// - 在线状态：连接成功=在线，心跳连续写失败达阈值或通信异常=离线，恢复/重连成功回在线，翻转触发 <see cref="IPlcConnectionStatus.ConnectionStateChanged"/>。
 /// - 断线按 <see cref="PlcConnectionOptions.ReconnectIntervalMs"/> 自动重连；MX 地址换算与偏移见 <see cref="MxAddressParser"/>。
 /// </summary>
-public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSystemStatus, IPlcCoilWriter, IPlcMbInt16Access
+public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSystemStatus, IPlcConnectionStatus, IPlcCoilWriter, IPlcMbInt16Access, IPlcMxBoolAccess
 {
     private readonly PlcConnectionOptions _options;
     private readonly IPlcCommLogger _commLog;
@@ -45,8 +46,30 @@ public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSyste
     /// <inheritdoc />
     public event EventHandler<PlcSystemStatusEventArgs>? SystemStatusChanged;
 
+    /// <inheritdoc />
+    public event EventHandler<PlcConnectionStateChangedEventArgs>? ConnectionStateChanged;
+
     /// <summary>最近一次系统状态（变化检测基准；启动期 null 不触发事件）。</summary>
     private bool? _lastSystemStatus;
+
+    /// <summary>当前在线状态（启动初始离线；仅翻转时触发 ConnectionStateChanged）。</summary>
+    private bool _isOnline;
+
+    /// <inheritdoc />
+    public bool IsOnline => _isOnline;
+
+    /// <summary>更新在线状态：仅翻转时触发 ConnectionStateChanged（reason 面向日志/展示）。</summary>
+    private void SetOnline(bool online, string reason)
+    {
+        if (_isOnline == online)
+        {
+            return;
+        }
+
+        _isOnline = online;
+        _systemLog.Log("PLC连接", $"PLC {(online ? "上线" : "离线")}：{reason}", online ? "Information" : "Warning");
+        ConnectionStateChanged?.Invoke(this, new PlcConnectionStateChangedEventArgs(online, reason));
+    }
 
     public InovancePlcClient(PlcConnectionOptions options, IPlcCommLogger commLog,
         IErrorCollector errorCollector, ISystemLogCollector systemLog,
@@ -71,6 +94,7 @@ public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSyste
                 // 连接成功：生成/更新地址数据表 CSV（PlcAddressTable 设计约定）
                 PlcAddressTable.WriteCsv(Path.Combine(AppContext.BaseDirectory, "logs", "plc"));
                 _systemLog.Log("PLC连接", $"汇川 PLC 连接成功（{_options.Host}:{_options.Port}）");
+                SetOnline(true, $"Modbus TCP 连接成功（{_options.Host}:{_options.Port}）");
                 await RunPollLoopAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -81,6 +105,7 @@ public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSyste
             {
                 _errorCollector.Collect(ErrorCodes.PlcConnectFailed,
                     $"PLC 通信异常，将于 {_options.ReconnectIntervalMs}ms 后重连：{ex.Message}", exception: ex);
+                SetOnline(false, $"通信异常待重连：{ex.Message}");
             }
             DisposeConnection();
             try
@@ -170,9 +195,10 @@ public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSyste
             await master.WriteSingleCoilAsync(_options.UnitId, (ushort)coil, _heartbeatValue);
             _commLog.Log(PlcCommDirection.Send, PlcAddressTable.AddrHeartbeat,
                 $"心跳位={( _heartbeatValue ? 1 : 0)}（协议地址 {coil}）");
-            // 写成功：计数清零；同一中断期结束，复位触发标志
+            // 写成功：计数清零；同一中断期结束，复位触发标志；若此前被判离线（心跳丢失/瞬时断线），恢复在线
             _heartbeatFailures = 0;
             _heartbeatLostRaised = false;
+            SetOnline(true, "心跳写恢复成功");
         }
         catch (Exception ex)
         {
@@ -185,6 +211,7 @@ public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSyste
                 var reason = $"心跳位 MX1000.0 连续 {_heartbeatFailures} 次写失败：{ex.Message}";
                 _errorCollector.Collect(ErrorCodes.PlcHeartbeatLost, reason, exception: ex);
                 _systemLog.Log("PLC连接", reason, "Failed");
+                SetOnline(false, reason);
                 HeartbeatLost?.Invoke(this, new HeartbeatLostEventArgs(reason));
             }
         }
@@ -235,6 +262,34 @@ public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSyste
         {
             _commLog.Log(PlcCommDirection.Receive, PlcAddressTable.AddrSafety, $"系统状态读取失败：{ex.Message}");
             _errorCollector.Collect(ErrorCodes.PlcConnectFailed, $"系统状态位 MX1000.1 读取失败：{ex.Message}", exception: ex);
+        }
+    }
+
+    /// <inheritdoc />
+    /// <summary>按 MX 位地址读单个线圈（功能码 01）：与心跳/轮询共用 IO 锁串行化，协议地址由 MxAddressParser 统一叠加偏移。</summary>
+    public async Task<bool> ReadBoolAsync(string mxAddress, CancellationToken cancellationToken = default)
+    {
+        await _ioGate.WaitAsync(cancellationToken);
+        try
+        {
+            var master = _master ?? throw new InvalidOperationException("PLC 未连接，无法读取（请稍后重试或先在上方测试连接）");
+            var coil = MxAddressParser.ParseCoil(mxAddress, _options.AddressOffset);
+            var coils = await master.ReadCoilsAsync(_options.UnitId, (ushort)coil, 1);
+            var value = coils.Length > 0 && coils[0];
+            _commLog.Log(PlcCommDirection.Receive, mxAddress, $"BOOL 读取={(value ? 1 : 0)}（协议地址 {coil}）");
+            return value;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is not InvalidOperationException)
+        {
+            throw new InvalidOperationException($"读取 {mxAddress} 失败：{ex.Message}", ex);
+        }
+        finally
+        {
+            _ioGate.Release();
         }
     }
 
@@ -419,10 +474,11 @@ public sealed class InovancePlcClient : BackgroundService, IHeartbeat, IPlcSyste
         _tcpClient = null;
     }
 
-    /// <summary>停机：取消主循环并释放连接。</summary>
+    /// <summary>停机：取消主循环并释放连接（置离线，保持状态与实际一致）。</summary>
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         await base.StopAsync(cancellationToken);
         DisposeConnection();
+        SetOnline(false, "上位机停机");
     }
 }
