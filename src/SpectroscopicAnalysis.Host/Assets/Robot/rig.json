@@ -135,7 +135,7 @@
   ],
   "parts": [
     {
-      "comment": "CAD 场景静态件（STL 即世界坐标，不参与机器人摆放变换）。2026-12-21 移除生成时未排除的法兰夹爪残留：停在 CAD 法兰原位的 12 个连通块共 12916 面（区域 X540-770 / Y-400..-175 / Z855-920，按共享顶点连通块整体删除）；夹爪现由 gripper.stl 挂 J6 随腕部运动。重新导入时 import_1218_scene.py 已排除 fenxishebei-01，不会再出现。2026-12-21 又按连通块拆出相机结构（视场镜件 → camera.stl）与传送带总成（fenxishebei-04-00 → conveyor_a/b/frame.stl，tools/robot-assets/remove_components_from_scene.py）；传送带下方的支撑腿不属于该总成，仍在 scene_static 内。同日拆出光谱仪结构（fenxishebei-03-00 + jifashenbei-00/001 → spectrometer_frame.stl + zujian.stl）：该范围框内套着台架横梁、支撑腿等别的设备，按对象包围盒 + 到参考网格距离双重核对后保留在 scene_static 内。同日又按包围盒删除手动进料位的生产样 SOLID（D55X8 下，(953.5,-223.0,454.5)-(983.5,-193.0,462.5)，1 块 72 面）：改由 slots/m01.stl（库位 M01，生产样色 Brush.Robot.ProductionSample）常驻显示并随夹爪运动；其下的手动进料平板 fenxishebei-BASE-04-1 仍在 scene_static 内",
+      "comment": "CAD 场景静态件（STL 即世界坐标，不参与机器人摆放变换）。2026-12-21 移除生成时未排除的法兰夹爪残留：停在 CAD 法兰原位的 12 个连通块共 12916 面（区域 X540-770 / Y-400..-175 / Z855-920，按共享顶点连通块整体删除）；夹爪现由 gripper.stl 挂 J6 随腕部运动。重新导入时 import_1218_scene.py 已排除 fenxishebei-01，不会再出现。2026-12-21 又按连通块拆出相机结构（视场镜件 → camera.stl）与传送带总成（fenxishebei-04-00 → conveyor_a/b/frame.stl，tools/robot-assets/remove_components_from_scene.py）；传送带下方的支撑腿不属于该总成，仍在 scene_static 内。同日拆出光谱仪结构（fenxishebei-03-00 + jifashenbei-00/001 → spectrometer_frame.stl + zujian.stl）：该范围框内套着台架横梁、支撑腿等别的设备，按对象包围盒 + 到参考网格距离双重核对后保留在 scene_static 内。同日又按包围盒删除手动进料位的生产样 SOLID（D55X8 下，(953.5,-223.0,454.5)-(983.5,-193.0,462.5)，1 块 72 面）：改由 slots/m01.stl（库位 M01，生产样色 Brush.Robot.ProductionSample）按 PLC 进料有料标志（MB3016，FeedMaterialManual）实时显示（有料显示/无料与未知不显示）并随夹爪运动；其下的手动进料平板 fenxishebei-BASE-04-1 仍在 scene_static 内",
       "file": "scene/scene_static.stl",
       "joint": null,
       "display": {
@@ -209,7 +209,7 @@
       }
     },
     {
-      "comment": "传送带其余结构（fenxishebei-04-00 去掉两条传送带后的机架/横梁/滚筒/电机/传感器/挡料块等，84 实体，原 147064 面，2026-12-24 删除末端两个悬空铰链后 144288 面，2.0mm/0.5° 细分；总成末端 6 件 fenxishebei-04-001/-04-04/-04-05 及其镜像沿用既有排除项未导出）。浅灰（Brush.Robot.LightGray）。包围盒 (820.0,-153.0,335.0)-(2080.0,198.3,527.0)。2026-12-24 删除传送带末端（进料口另一端）两个悬空铰链结构（各 1388 面、28×32×3.8 板件，原包围盒 (1945.0,-50.4,609.2)-(1973.0,-18.4,613.0) 与 (1945.0,96.4,609.2)-(1973.0,128.4,613.0)，悬在带面上方约 80mm 不与其他件相连；remove_components_from_scene.py 按连通块整体删除 2 块 2776 面，现 68 块 144288 面，ZMax 613.0→527.0）：2026-12-21 按包围盒删除进料带A/B 待夹取位置的生产样灰色副本（\\X2\\4EA754C1\\X0\\ 与其 Symmetry，4 块 400 面）：改由 slots/ca.stl、slots/cb.stl（库位 CA / CB，生产样色 Brush.Robot.ProductionSample）常驻显示并随夹爪运动",
+      "comment": "传送带其余结构（fenxishebei-04-00 去掉两条传送带后的机架/横梁/滚筒/电机/传感器/挡料块等，84 实体，原 147064 面，2026-12-24 删除末端两个悬空铰链后 144288 面，2.0mm/0.5° 细分；总成末端 6 件 fenxishebei-04-001/-04-04/-04-05 及其镜像沿用既有排除项未导出）。浅灰（Brush.Robot.LightGray）。包围盒 (820.0,-153.0,335.0)-(2080.0,198.3,527.0)。2026-12-24 删除传送带末端（进料口另一端）两个悬空铰链结构（各 1388 面、28×32×3.8 板件，原包围盒 (1945.0,-50.4,609.2)-(1973.0,-18.4,613.0) 与 (1945.0,96.4,609.2)-(1973.0,128.4,613.0)，悬在带面上方约 80mm 不与其他件相连；remove_components_from_scene.py 按连通块整体删除 2 块 2776 面，现 68 块 144288 面，ZMax 613.0→527.0）：2026-12-21 按包围盒删除进料带A/B 待夹取位置的生产样灰色副本（\\X2\\4EA754C1\\X0\\ 与其 Symmetry，4 块 400 面）：改由 slots/ca.stl、slots/cb.stl（库位 CA / CB，生产样色 Brush.Robot.ProductionSample）按 PLC 进料有料标志（MB3020/MB3018，FeedMaterialBeltA/BeltB）实时显示（有料显示/无料与未知不显示）并随夹爪运动",
       "file": "scene/conveyor_frame.stl",
       "joint": null,
       "display": {
