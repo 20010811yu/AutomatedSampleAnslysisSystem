@@ -136,7 +136,8 @@ public sealed class GnrOesClient : IGnrOesClient
 
     /// <summary>
     /// 通用请求-响应：写请求 JSON → 读响应 JSON → 校验命令号一致。
-    /// 单次尝试失败（连接断开/超时）自动重连并重试，重试耗尽进错误链（4011/4012）。
+    /// 单次尝试失败（连接断开/超时）自动重连并重试，重试耗尽进错误链（4011/4012）；
+    /// 调用方主动取消不重试、不报警，但丢弃当前连接（见方法内注释）。
     /// </summary>
     private async Task<TResponse> RequestAsync<TRequest, TResponse>(TRequest request, CancellationToken ct)
         where TRequest : notnull
@@ -177,10 +178,18 @@ public sealed class GnrOesClient : IGnrOesClient
                 _errorCollector.Collect(ErrorCodes.GnrResponseParseFailed, message);
                 throw new InvalidOperationException($"[{ErrorCodes.GnrResponseParseFailed}] {message}");
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // 调用方主动取消（心跳手动暂停 / 调试页停止流程）：net48 取消只是放弃等待（WithCancellationNet48
+                // 不中止底层读），请求可能已写出而孤儿读仍挂在流上——下一次请求的响应会被孤儿读吞掉，读超时后误报 4011
+                // 才由超时路径丢弃连接。故此处直接丢弃当前连接，下次请求重新建连；不进重试链、不报警
+                DisposeConnection();
+                throw;
+            }
             catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException
                                        && !(ex is OperationCanceledException && ct.IsCancellationRequested))
             {
-                // 调用方主动取消不进入重试链；传输层故障：丢弃当前连接，按重试上限重连重发
+                // 传输层故障：丢弃当前连接，按重试上限重连重发
                 DisposeConnection();
                 var isTimeout = ex is OperationCanceledException && !ct.IsCancellationRequested;
                 if (attempt < _options.RetryCount)

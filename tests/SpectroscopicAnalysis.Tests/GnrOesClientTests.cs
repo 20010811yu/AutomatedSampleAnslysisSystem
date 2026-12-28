@@ -10,7 +10,7 @@ namespace SpectroscopicAnalysis.Tests;
 
 /// <summary>
 /// GNR TCP 客户端集成用例：内存内 TcpListener 模拟 GNR OES 服务器（协议 v1.3 JSON + 换行分帧），
-/// 覆盖各命令往返、拒绝进错误链（4013）、非法响应（4012）、超时重试耗尽（4011）与通信日志留痕。
+/// 覆盖各命令往返、拒绝进错误链（4013）、非法响应（4012）、超时重试耗尽（4011）、调用方取消丢弃连接与通信日志留痕。
 /// </summary>
 public class GnrOesClientTests
 {
@@ -165,6 +165,40 @@ public class GnrOesClientTests
         Assert.Contains("[发送]", content);
         Assert.Contains("[接收]", content);
         Assert.Contains("\"ID_COMMAND\":100", content);
+    }
+
+    [Fact]
+    public async Task 调用方取消在途读_丢弃连接不报警_下次请求重新建连成功()
+    {
+        using var server = await MockGnrServer.StartAsync();
+        server.Silence = true; // 收到请求不回帧：读挂起直至调用方取消
+        var errors = new FakeErrorCollector();
+        using var client = new GnrOesClient(FastOptions(retryCount: 2, Port: server.Port), errors);
+
+        using var cts = new CancellationTokenSource();
+        var pending = client.GetStatusAsync(cts.Token);
+        // 等服务器收到请求（请求已写出、客户端读挂起）再取消，复现「响应未读尽即取消」
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        while (server.RequestCount == 0 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(10);
+        }
+
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        Assert.False(client.IsConnected);   // 连接已丢弃：孤儿读不再挂在流上
+        Assert.Empty(errors.Collected);     // 调用方取消不进错误链
+
+        // 下次请求重新建连，不被残留孤儿读阻塞（否则并发读抛「流正被上一操作使用」且永不恢复）
+        server.Silence = false;
+        server.ReplyFor[100] = """
+            {"ID_COMMAND":100,"TIMESTAMP":"2026-11-18 10:30:00","SAMPLECODE":"","ERROR_INFO":1,"ID_STATUS":4,"ID_CYCLE":0,"N_SPARK":0,"TOT_SPARK":0,"N_SAMPLE":0,"TOT_SAMPLES":0}
+            """;
+        var response = await client.GetStatusAsync(CancellationToken.None);
+
+        Assert.True(client.IsConnected);
+        Assert.Equal(GnrInstrumentStatus.ReadyNewCycle, response.Status);
     }
 
     /// <summary>
