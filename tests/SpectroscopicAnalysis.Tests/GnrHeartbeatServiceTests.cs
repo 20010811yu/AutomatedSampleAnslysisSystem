@@ -111,7 +111,7 @@ internal sealed class ScriptedGnrOesClient : IGnrOesClient
 
 /// <summary>
 /// GNR 心跳服务用例：脚本化应答序列驱动状态机——首答转在线、连续失败达阈值离线、
-/// 成功一次恢复在线、未达阈值不误报（轮询周期 10ms 快拍）。
+/// 成功一次恢复在线、未达阈值不误报（轮询周期 10ms 快拍）；手动暂停转离线并停止发送、恢复后重新上线。
 /// </summary>
 public sealed class GnrHeartbeatServiceTests
 {
@@ -223,5 +223,111 @@ public sealed class GnrHeartbeatServiceTests
         Assert.Equal(2, received.Count);     // 仅两次成功应答触发（失败不触发；闸门冻结停机前状态）
         Assert.Equal(GnrInstrumentStatus.ReadyNewCycle, received[0].Status);
         Assert.Equal(GnrInstrumentStatus.Processing, received[1].Status);
+    }
+
+    // ===== 手动暂停 / 恢复（调试页「停止心跳」按钮） =====
+
+    [Fact]
+    public async Task 手动暂停_在线转离线且不再发送100_重复暂停幂等_暂停中可正常停机()
+    {
+        var client = new ScriptedGnrOesClient();
+        client.Script.Enqueue(new GnrStatusResponse { Status = GnrInstrumentStatus.ReadyNewCycle });   // ① 首次成功 → 在线
+        client.ExhaustedGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);   // 其后请求挂起（模拟在途请求）
+        var log = new SystemLogCollector();
+        var service = new GnrHeartbeatService(client, FastOptions(threshold: 3), log);
+        var transitions = new List<GnrOnlineStateChangedEventArgs>();
+        service.OnlineStateChanged += (_, e) => transitions.Add(e);
+        using var cts = new CancellationTokenSource();
+
+        await service.StartAsync(cts.Token);
+        await WaitUntilAsync(() => transitions.Count >= 1);
+
+        service.Pause();
+        Assert.True(service.IsPaused);
+        await WaitUntilAsync(() => transitions.Count >= 2);   // 暂停闸门：在线 → 离线翻转
+
+        Assert.False(service.IsOnline);
+        Assert.True(transitions[0].IsOnline);
+        Assert.False(transitions[1].IsOnline);
+        Assert.Equal("心跳已手动暂停", transitions[1].Reason);
+        Assert.NotNull(service.LastStatus);                    // 最近应答保留供界面展示
+        // 取消可能落在首次成功后的休眠期或第二次在途请求上：至多 2 次调用
+        var callsAtPause = client.CallCount;
+        Assert.InRange(callsAtPause, 1, 2);
+        await Task.Delay(100);                                  // 快拍 10ms：若仍在轮询应新增约 10 次调用
+        Assert.Equal(callsAtPause, client.CallCount);
+
+        service.Pause();                                        // 重复暂停幂等：不改变状态、不再翻转
+        Assert.True(service.IsPaused);
+        Assert.Equal(2, transitions.Count);
+
+        await service.StopAsync(cts.Token);                     // 暂停中停机：闸门等待被停机令牌打断，正常退出
+
+        var entries = log.GetEntries();
+        Assert.Contains(entries, e => e.Message.Contains("GNR 心跳已暂停"));
+        Assert.Contains(entries, e => e.Message.Contains("心跳已手动暂停"));
+        Assert.Contains(entries, e => e.Message == "GNR 心跳停止");   // 循环经停机令牌正常收尾，而非异常终止
+    }
+
+    [Fact]
+    public async Task 暂停后恢复_立即重发100并重新上线()
+    {
+        var client = new ScriptedGnrOesClient();
+        client.Script.Enqueue(new GnrStatusResponse { Status = GnrInstrumentStatus.ReadyNewCycle });   // ① 在线
+        client.ExhaustedGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var log = new SystemLogCollector();
+        var service = new GnrHeartbeatService(client, FastOptions(threshold: 3), log);
+        var transitions = new List<GnrOnlineStateChangedEventArgs>();
+        service.OnlineStateChanged += (_, e) => transitions.Add(e);
+        using var cts = new CancellationTokenSource();
+
+        await service.StartAsync(cts.Token);
+        await WaitUntilAsync(() => transitions.Count >= 1);
+        service.Pause();
+        await WaitUntilAsync(() => transitions.Count >= 2);
+        var callsAtPause = client.CallCount;
+
+        // 恢复前预备：脚本 ② 成功应答（恢复后首个请求）+ 新闸门（其后挂起至停机，冻结状态便于断言）
+        client.Script.Enqueue(new GnrStatusResponse { Status = GnrInstrumentStatus.Processing });
+        client.ExhaustedGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        service.Resume();
+        Assert.False(service.IsPaused);
+        await WaitUntilAsync(() => transitions.Count >= 3);
+        await service.StopAsync(cts.Token);
+
+        var detail = $"调用 {callsAtPause}→{client.CallCount}；日志：{string.Join(" | ", log.GetEntries().Select(e => e.Message))}";
+        Assert.True(service.IsOnline, detail);
+        Assert.Equal(new[] { true, false, true }, transitions.Select(t => t.IsOnline));   // 上线 / 暂停离线 / 恢复上线
+        Assert.True(client.CallCount > callsAtPause, detail);                             // 恢复后重新发送 100
+        Assert.Equal(GnrInstrumentStatus.Processing, service.LastStatus?.Status);
+        Assert.Contains(log.GetEntries(), e => e.Message.Contains("GNR 心跳已恢复"));
+        Assert.Contains(log.GetEntries(), e => e.Message == "GNR 心跳停止");   // 恢复唤醒不得让循环异常终止
+    }
+
+    [Fact]
+    public async Task 未暂停时恢复_无动作_心跳照常轮询不空转()
+    {
+        var client = new ScriptedGnrOesClient();
+        client.Script.Enqueue(new GnrStatusResponse { Status = GnrInstrumentStatus.ReadyNewCycle });   // ① 在线
+        client.ExhaustedGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);   // ② 挂起
+        var log = new SystemLogCollector();
+        var service = new GnrHeartbeatService(client, FastOptions(threshold: 3), log);
+        var transitions = new List<GnrOnlineStateChangedEventArgs>();
+        service.OnlineStateChanged += (_, e) => transitions.Add(e);
+        using var cts = new CancellationTokenSource();
+
+        await service.StartAsync(cts.Token);
+        await WaitUntilAsync(() => transitions.Count >= 1);
+        service.Resume();            // 未暂停：不得取消段令牌（否则挂起请求被取消后在已放行的闸门上空转重发）
+        await WaitUntilAsync(() => client.CallCount >= 2);
+        await Task.Delay(50);
+        await service.StopAsync(cts.Token);
+
+        Assert.False(service.IsPaused);
+        Assert.True(service.IsOnline);
+        Assert.Single(transitions);
+        Assert.InRange(client.CallCount, 2, 3);   // 仅首次成功 + 挂起的第二次请求，无空转重发
+        Assert.DoesNotContain(log.GetEntries(), e => e.Message.Contains("GNR 心跳已恢复"));
+        Assert.Contains(log.GetEntries(), e => e.Message == "GNR 心跳停止");
     }
 }

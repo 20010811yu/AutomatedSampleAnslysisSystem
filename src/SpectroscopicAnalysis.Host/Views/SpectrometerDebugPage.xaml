@@ -91,7 +91,7 @@
 
                     <StackPanel Grid.Row="0">
                         <TextBlock Text="仪器状态（STATUS_REQUEST · 100）" Style="{StaticResource Text.CardTitle}" Margin="0,0,0,8" />
-                        <TextBlock Text="固定周期轮询兼作通信心跳；激发期间可通过轮询观察 N_SPARK 进度。" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" />
+                        <TextBlock Text="固定周期轮询兼作通信心跳；激发期间可通过轮询观察 N_SPARK 进度。全局心跳可手动停止：停止后在途 100 请求立即取消、光谱仪按离线处理（激发环节等待恢复），再次点击恢复并重新上线。" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" />
                     </StackPanel>
 
                     <Grid Grid.Row="1" Margin="0,12,0,0">
@@ -156,6 +156,31 @@
                             </Button.Style>
                         </Button>
                         <Button Content="查询一次" Command="{Binding QueryStatusCommand}" Style="{StaticResource PrimaryBtn}" Margin="8,0,0,0" IsEnabled="{Binding IsNotBusy}" />
+                        <!-- 全局心跳开关：运行中显示「停止心跳」（危险样式），暂停后原位显示「恢复心跳」（主色样式） -->
+                        <Button Command="{Binding ToggleHeartbeatCommand}" Content="停止心跳" Margin="8,0,0,0">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource DangerBtn}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsHeartbeatPaused}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <Button Command="{Binding ToggleHeartbeatCommand}" Content="恢复心跳" Margin="8,0,0,0">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource PrimaryBtn}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsHeartbeatPaused}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <TextBlock Text="{Binding HeartbeatStateText, StringFormat='全局心跳：{0}'}" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="12,0,0,0" />
                     </StackPanel>
                 </Grid>
             </Border>

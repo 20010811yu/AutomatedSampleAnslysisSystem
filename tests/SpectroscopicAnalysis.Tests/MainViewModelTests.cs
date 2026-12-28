@@ -65,7 +65,7 @@ public sealed class MainViewModelTests
         new CoefficientsViewModel(new FakeCoefficientRepository(), new FakeOperationLogRepository(), new FakeUiDispatcher(), new FakeErrorCollector()),
         new VisionViewModel(new FakeVisionSolutionService(), new FakeHikVisionLogger(), new FakeErrorCollector(), new FakeUiDispatcher(), new VisionOptions()),
         new DebugViewModel(
-            new SpectrometerDebugViewModel(new FakeGnrOesClient(), new FakeDeviceSettingsService(), new FakeConnectionTester(), new GnrConnectionOptions(), new FakeUiDispatcher()),
+            new SpectrometerDebugViewModel(new FakeGnrOesClient(), new FakeDeviceSettingsService(), new FakeConnectionTester(), new GnrConnectionOptions(), new FakeUiDispatcher(), new FakeGnrHeartbeatControl()),
             new AbbRobotDebugViewModel(new FakeAbbRobotServer(), new FakeDeviceSettingsService(), new SpectroscopicAnalysis.Host.DeviceInterface.Abb.AbbConnectionOptions(), new FakeUiDispatcher())),
         new SettingsViewModel(new FakeDeviceSettingsService(), new FakeConnectionTester(), new FakePlcMbInt16Access(), new FakeErrorCollector(), new FakePlcMxBoolAccess()),
         controller,
@@ -237,7 +237,7 @@ public sealed class MainViewModelTests
             new CoefficientsViewModel(new FakeCoefficientRepository(), new FakeOperationLogRepository(), new FakeUiDispatcher(), new FakeErrorCollector()),
             new VisionViewModel(new FakeVisionSolutionService(), new FakeHikVisionLogger(), new FakeErrorCollector(), new FakeUiDispatcher(), new VisionOptions()),
             new DebugViewModel(
-                new SpectrometerDebugViewModel(new FakeGnrOesClient(), new FakeDeviceSettingsService(), new FakeConnectionTester(), new GnrConnectionOptions(), new FakeUiDispatcher()),
+                new SpectrometerDebugViewModel(new FakeGnrOesClient(), new FakeDeviceSettingsService(), new FakeConnectionTester(), new GnrConnectionOptions(), new FakeUiDispatcher(), new FakeGnrHeartbeatControl()),
                 new AbbRobotDebugViewModel(new FakeAbbRobotServer(), new FakeDeviceSettingsService(), new SpectroscopicAnalysis.Host.DeviceInterface.Abb.AbbConnectionOptions(), new FakeUiDispatcher())),
             new SettingsViewModel(new FakeDeviceSettingsService(), new FakeConnectionTester(), new FakePlcMbInt16Access(), new FakeErrorCollector(), new FakePlcMxBoolAccess()),
             controller,

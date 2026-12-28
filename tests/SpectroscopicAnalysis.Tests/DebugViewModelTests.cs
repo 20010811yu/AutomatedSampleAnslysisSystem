@@ -9,7 +9,8 @@ public class DebugViewModelTests
     {
         var spectrometer = new SpectrometerDebugViewModel(
             new FakeGnrOesClient(), new FakeDeviceSettingsService(), new FakeConnectionTester(),
-            new SpectroscopicAnalysis.Host.DeviceInterface.Gnr.GnrConnectionOptions(), new FakeUiDispatcher());
+            new SpectroscopicAnalysis.Host.DeviceInterface.Gnr.GnrConnectionOptions(), new FakeUiDispatcher(),
+            new FakeGnrHeartbeatControl());
         var robot = new AbbRobotDebugViewModel(
             new FakeAbbRobotServer(), new FakeDeviceSettingsService(),
             new SpectroscopicAnalysis.Host.DeviceInterface.Abb.AbbConnectionOptions(), new FakeUiDispatcher());

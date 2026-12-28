@@ -36,7 +36,8 @@ public sealed class GnrStatusReceivedEventArgs : EventArgs
 /// </summary>
 public interface IGnrSpectrometerStatus
 {
-    /// <summary>当前是否在线（启动初始为离线，首次成功应答后转在线；连续失败达 HeartbeatLostThreshold 判离线）。</summary>
+    /// <summary>当前是否在线（启动初始为离线，首次成功应答后转在线；连续失败达 HeartbeatLostThreshold 判离线；
+    /// 心跳经 <see cref="IGnrHeartbeatControl"/> 手动暂停期间一律为离线，恢复后首次成功应答重新上线）。</summary>
     bool IsOnline { get; }
 
     /// <summary>最近一次 100 命令应答（null = 尚无成功应答；含 ID_STATUS 等仪器状态，供展示）。</summary>

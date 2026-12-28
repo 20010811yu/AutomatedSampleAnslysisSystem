@@ -6,20 +6,21 @@ namespace SpectroscopicAnalysis.Tests;
 
 /// <summary>
 /// 调试页·光谱仪调试面板 ViewModel 用例：配置快照填充/保存往返/校验异常红字/测试连接入参/
-/// 协议命令调用与响应 JSON 展示/方法下拉回填/轮询开关启停。
+/// 协议命令调用与响应 JSON 展示/方法下拉回填/轮询开关启停/全局心跳停止与恢复开关。
 /// </summary>
 public sealed class SpectrometerDebugViewModelTests
 {
     private static SpectrometerDebugViewModel Create(FakeGnrOesClient? client = null,
         FakeDeviceSettingsService? settings = null, FakeConnectionTester? tester = null,
-        GnrConnectionOptions? options = null)
+        GnrConnectionOptions? options = null, FakeGnrHeartbeatControl? heartbeat = null)
     {
         return new SpectrometerDebugViewModel(
             client ?? new FakeGnrOesClient(),
             settings ?? new FakeDeviceSettingsService(),
             tester ?? new FakeConnectionTester(),
             options ?? new GnrConnectionOptions(),
-            new FakeUiDispatcher());
+            new FakeUiDispatcher(),
+            heartbeat ?? new FakeGnrHeartbeatControl());
     }
 
     [Fact]
@@ -369,5 +370,40 @@ public sealed class SpectrometerDebugViewModelTests
         // 关闭后再等待 100ms，计数不应继续增长
         await Task.Delay(100);
         Assert.Equal(countAfterStop, client.CallCounts.GetValueOrDefault(100));
+    }
+
+    [Fact]
+    public void 心跳开关_停止后置为已暂停_再次切换恢复()
+    {
+        var heartbeat = new FakeGnrHeartbeatControl();
+        var vm = Create(heartbeat: heartbeat);
+        Assert.False(vm.IsHeartbeatPaused);
+        Assert.Equal("运行中", vm.HeartbeatStateText);
+
+        vm.ToggleHeartbeatCommand.Execute(null);
+
+        Assert.True(heartbeat.IsPaused);
+        Assert.Equal(1, heartbeat.PauseCount);
+        Assert.True(vm.IsHeartbeatPaused);
+        Assert.Equal("已暂停", vm.HeartbeatStateText);
+
+        vm.ToggleHeartbeatCommand.Execute(null);
+
+        Assert.False(heartbeat.IsPaused);
+        Assert.Equal(1, heartbeat.ResumeCount);
+        Assert.False(vm.IsHeartbeatPaused);
+        Assert.Equal("运行中", vm.HeartbeatStateText);
+    }
+
+    [Fact]
+    public void 构造后_心跳开关状态取自心跳控制接口当前值()
+    {
+        var heartbeat = new FakeGnrHeartbeatControl();
+        heartbeat.Pause();
+
+        var vm = Create(heartbeat: heartbeat);
+
+        Assert.True(vm.IsHeartbeatPaused);
+        Assert.Equal("已暂停", vm.HeartbeatStateText);
     }
 }

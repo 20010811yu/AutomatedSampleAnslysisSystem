@@ -117,10 +117,12 @@ public partial class App
                 services.AddSingleton(gnrConnectionOptions);
                 services.AddSingleton<DeviceInterface.Gnr.IGnrOesClient, DeviceInterface.Gnr.GnrOesClient>();
                 // GNR 光谱仪全局心跳（100 STATUS_REQUEST 固定周期轮询 = 在线状态检测；随宿主启动），
-                // 单实例双注册（托管服务 + IGnrSpectrometerStatus 状态视图）：主界面状态点与流程激发等待消费
+                // 单实例三注册（托管服务 + IGnrSpectrometerStatus 状态视图 + IGnrHeartbeatControl 手动停止/恢复）：
+                // 主界面状态点、流程激发等待与调试页「停止心跳」按钮消费
                 services.AddSingleton<DeviceInterface.Gnr.GnrHeartbeatService>();
                 services.AddHostedService(sp => sp.GetRequiredService<DeviceInterface.Gnr.GnrHeartbeatService>());
                 services.AddSingleton<DeviceInterface.Gnr.IGnrSpectrometerStatus>(sp => sp.GetRequiredService<DeviceInterface.Gnr.GnrHeartbeatService>());
+                services.AddSingleton<DeviceInterface.Gnr.IGnrHeartbeatControl>(sp => sp.GetRequiredService<DeviceInterface.Gnr.GnrHeartbeatService>());
                 // ABB 机器人直连集中配置（TCP Socket + RAPID Socket；客户端后续接入时作构造注入；
                 // 非法值启动即快速失败并报错误码 4015）
                 var abbConnectionOptions = new DeviceInterface.Abb.AbbConnectionOptions();

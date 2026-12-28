@@ -13,8 +13,9 @@ namespace SpectroscopicAnalysis.Host.ViewModels;
 /// <summary>
 /// 调试页·光谱仪调试面板（GNR OES 协议 v1.3 手动联调入口）。
 /// 职责：GNR 连接配置（测试连接/保存热更新）+ 7 个协议命令（100/110/120/140/150/160/161）手动触发
-/// 与响应 JSON 展示 + 100 命令固定周期轮询开关。所有设备交互经 IGnrOesClient/IDeviceSettingsService/
-/// IConnectionTester 接口，VM 不持有 WPF 类型（开发规范 3.3），异常统一写 LastError 展示不吞异常。
+/// 与响应 JSON 展示 + 100 命令固定周期轮询开关 + 全局心跳停止/恢复开关。所有设备交互经 IGnrOesClient/
+/// IDeviceSettingsService/IConnectionTester/IGnrHeartbeatControl 接口，VM 不持有 WPF 类型（开发规范 3.3），
+/// 异常统一写 LastError 展示不吞异常。
 /// </summary>
 public sealed partial class SpectrometerDebugViewModel : ObservableObject
 {
@@ -23,16 +24,20 @@ public sealed partial class SpectrometerDebugViewModel : ObservableObject
     private readonly IConnectionTester _connectionTester;
     private readonly GnrConnectionOptions _gnrOptions;
     private readonly IUiDispatcher _ui;
+    private readonly IGnrHeartbeatControl _heartbeat;
     private CancellationTokenSource? _pollCts;
 
     public SpectrometerDebugViewModel(IGnrOesClient gnrClient, IDeviceSettingsService settingsService,
-        IConnectionTester connectionTester, GnrConnectionOptions gnrOptions, IUiDispatcher ui)
+        IConnectionTester connectionTester, GnrConnectionOptions gnrOptions, IUiDispatcher ui,
+        IGnrHeartbeatControl heartbeat)
     {
         _gnrClient = gnrClient;
         _settingsService = settingsService;
         _connectionTester = connectionTester;
         _gnrOptions = gnrOptions;
         _ui = ui;
+        _heartbeat = heartbeat;
+        _isHeartbeatPaused = heartbeat.IsPaused;
         ReloadFromOptions();
     }
 
@@ -184,6 +189,34 @@ public sealed partial class SpectrometerDebugViewModel : ObservableObject
     /// <summary>轮询开关状态（开 = 循环 100 命令）。</summary>
     [ObservableProperty]
     private bool _isPolling;
+
+    // ===== 全局心跳停止/恢复（随宿主启动的 GnrHeartbeatService，与本页轮询开关相互独立） =====
+
+    /// <summary>全局心跳是否已手动暂停（按钮「停止心跳」/「恢复心跳」切换与状态展示用）。</summary>
+    [ObservableProperty]
+    private bool _isHeartbeatPaused;
+
+    /// <summary>全局心跳运行状态文本（运行中 / 已暂停）。</summary>
+    public string HeartbeatStateText => IsHeartbeatPaused ? "已暂停" : "运行中";
+
+    partial void OnIsHeartbeatPausedChanged(bool value) => OnPropertyChanged(nameof(HeartbeatStateText));
+
+    /// <summary>停止/恢复全局 100 命令心跳（经 IGnrHeartbeatControl 接口，VM 不直接操作通信）：
+    /// 暂停在途 100 请求立即取消、光谱仪按离线处理（激发环节等待）；恢复后立即重发并重新上线。</summary>
+    [RelayCommand]
+    private void ToggleHeartbeat()
+    {
+        if (_heartbeat.IsPaused)
+        {
+            _heartbeat.Resume();
+        }
+        else
+        {
+            _heartbeat.Pause();
+        }
+
+        IsHeartbeatPaused = _heartbeat.IsPaused;
+    }
 
     /// <summary>仪器状态中文描述（100 响应 ID_STATUS）。</summary>
     [ObservableProperty]
