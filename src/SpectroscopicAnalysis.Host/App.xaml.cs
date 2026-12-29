@@ -130,7 +130,8 @@ public partial class App
                 abbConnectionOptions.Validate();
                 services.AddSingleton(abbConnectionOptions);
                 // ABB 机器人 TCP 服务端（上位机监听，机器人主动接入；换行分帧 JSON；随宿主启动），
-                // 单实例双注册（托管服务 + IAbbRobotServer 控制接口），指令集接线 Workflow 待机器人侧就绪
+                // 单实例双注册（托管服务 + IAbbRobotServer 控制接口）；纯文本握手 CAMER_READY→CAMER_OK 已由下方
+                // RobotVisionCaptureService 接线，整型命令号指令集接线 Workflow 仍待机器人侧就绪
                 services.AddSingleton<DeviceInterface.Abb.AbbRobotServer>();
                 services.AddHostedService(sp => sp.GetRequiredService<DeviceInterface.Abb.AbbRobotServer>());
                 services.AddSingleton<DeviceInterface.Abb.IAbbRobotServer>(sp => sp.GetRequiredService<DeviceInterface.Abb.AbbRobotServer>());
@@ -162,6 +163,10 @@ public partial class App
                 services.AddSingleton<DeviceInterface.Plc.IPlcMxBoolAccess>(sp => sp.GetRequiredService<DeviceInterface.Plc.InovancePlcClient>());
                 // PLC 进料位/进料带有料标志视图（连接成功后自动轮询 MB3016/3018/3020，变化经事件驱动三维监控进料放料位样品显示）
                 services.AddSingleton<DeviceInterface.Plc.IPlcFeedMaterialStatus>(sp => sp.GetRequiredService<DeviceInterface.Plc.InovancePlcClient>());
+                // 机器人触发视觉拍照握手（随宿主启动）：收到机器人纯文本 CAMER_READY → 开相机灯（PLC）→ 表面识别流程（VM）
+                // → 保持 Vision:RobotCaptureLightHoldMs → 关灯 → 回 CAMER_OK；注册在 PLC 客户端之后，停机逆序先于 PLC 关灯收尾
+                services.AddSingleton<Workflow.RobotVisionCaptureService>();
+                services.AddHostedService(sp => sp.GetRequiredService<Workflow.RobotVisionCaptureService>());
                 services.AddSingleton<Workflow.IWorkflowOrchestrator, Workflow.WorkflowOrchestrator>();
                 // 主控台分析流程设置（config/flow_settings.json；任务开始分析前由编排器读取快照）
                 services.AddSingleton<Workflow.IFlowSettingsStore, Workflow.JsonFlowSettingsStore>();

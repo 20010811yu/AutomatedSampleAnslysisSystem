@@ -36,9 +36,19 @@ public sealed class VisionOptions
     /// <summary>宿主启动时是否自动加载 <see cref="SolutionPath"/> 指定的方案。</summary>
     public bool AutoLoadOnStartup { get; set; }
 
-    /// <summary>校验配置格式合法性（允许留空或当前未安装；仅拦截非法路径字符，避免运行时路径拼接异常）。</summary>
+    /// <summary>机器人 CAMER_READY 触发拍照：表面识别流程执行完成后相机灯保持点亮的时长（毫秒；
+    /// 到点关灯并向机器人回 CAMER_OK，默认 3000）。</summary>
+    public int RobotCaptureLightHoldMs { get; set; } = 3_000;
+
+    /// <summary>校验配置格式合法性（允许留空或当前未安装；仅拦截非法路径字符与非法时长，避免运行时路径拼接异常）。</summary>
     public void Validate()
     {
+        if (RobotCaptureLightHoldMs < 0)
+        {
+            throw new InvalidOperationException(
+                $"[{ErrorCodes.VisionSolutionLoadFailed}] Vision:RobotCaptureLightHoldMs 须 ≥0（当前 {RobotCaptureLightHoldMs}）");
+        }
+
         if (string.IsNullOrWhiteSpace(VmInstallDir))
         {
             return;

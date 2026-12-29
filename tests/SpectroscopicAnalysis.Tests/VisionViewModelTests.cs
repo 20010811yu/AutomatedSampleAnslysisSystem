@@ -31,6 +31,9 @@ internal sealed class FakeVisionSolutionService : IVisionSolutionService
     public int AttachRenderCallCount { get; private set; }
     public int DetachRenderCallCount { get; private set; }
 
+    /// <summary>非空时 RunOnceAsync 先等待其返回（模拟 VM 流程执行耗时，供并发/重入测试卡住流程）。</summary>
+    public Func<Task>? RunOnceGate { get; set; }
+
     public event Action? StateChanged;
 
     public void AttachRenderControl(object renderControl) => AttachRenderCallCount++;
@@ -71,13 +74,18 @@ internal sealed class FakeVisionSolutionService : IVisionSolutionService
     public Task<VisionOperationResult> BindProcedureAsync(string? procedureName, CancellationToken cancellationToken = default)
         => Task.FromResult(new VisionOperationResult(IsLoaded, $"已绑定流程「{procedureName}」"));
 
-    public Task<VisionOperationResult> RunOnceAsync(string procedureName, CancellationToken cancellationToken = default)
+    public async Task<VisionOperationResult> RunOnceAsync(string procedureName, CancellationToken cancellationToken = default)
     {
         RunOnceCallCount++;
         LastRunProcedure = procedureName;
-        return Task.FromResult(NextRunOnceSucceeds
+        if (RunOnceGate is { } gate)
+        {
+            await gate();
+        }
+
+        return NextRunOnceSucceeds
             ? new VisionOperationResult(true, $"流程「{procedureName}」单次执行完成")
-            : new VisionOperationResult(false, "单次执行失败"));
+            : new VisionOperationResult(false, "单次执行失败");
     }
 
     public Task<VisionOperationResult> StartContinuousAsync(string procedureName, CancellationToken cancellationToken = default)

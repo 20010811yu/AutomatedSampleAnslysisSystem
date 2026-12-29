@@ -3,6 +3,7 @@
 > 依据：`docs/上位机任务清单.md` 第二节通信接口与第四节流程编排、`docs/开发规范.md` 第 11 节错误码表、
 > 代码实现 `src/SpectroscopicAnalysis.Host/DeviceInterface/Abb/`（`AbbCommandIds` / `AbbMessage` / `AbbConnectionOptions` / `AbbRobotServer`）。
 > **状态：占位草案**——命令号与负载字段以机器人侧 RAPID 程序联调确认为准，调整须先在 `AbbCommandIds` 登记再使用。
+> 例外：§4.3 纯文本握手 `CAMER_READY` / `CAMER_OK` 已在上位机侧实现并接线（2026-12-29，`Workflow/RobotVisionCaptureService`），待真机复测。
 >
 > **通信通道决策（2026-12-09）**：机器人任务通道采用上位机 TCP 服务端 + 机器人 RAPID SocketClient + 换行分帧 JSON；曾评估 PC SDK（RAPID 变量握手）方案，结论：PC SDK 仅作未来运维/诊断的候选补充（控制器备份/日志/模式事件），**不替代**任务通道。
 
@@ -117,6 +118,38 @@
 - **data 字段**：`task_id`、`reason`（string，取消原因：`OVERRANGE` 超差 / `ESTOP` 急停 / `MANUAL` 人工干预 / `TIMEOUT`）。
 - **应答**：立即 103 回执；机器人尽力中止当前动作并回 101（`success=false`，`error_code` 取对应取消码）。运动中途的可中止性由机器人侧能力决定，上位机不假设立即停止。
 
+### 4.3 纯文本握手信号（整行原文即信号名，不走 JSON 信封）
+
+信号名登记于 `AbbCommandIds`（`CameraReadySignal` / `CameraOkSignal`），由 `Workflow/RobotVisionCaptureService`（随宿主启动的托管服务）消费；与上方整型命令号的 JSON 信封是两条并行约定，纯文本信号不经 `AbbMessage` 封装。
+
+#### CAMER_READY（机器人 → 上位机：视觉拍照请求）
+
+- **时机**：机器人把样品夹到视觉点位（相机支架方孔正下方）停稳后发送；RAPID 侧一行 `SocketSend "CAMER_READY"`，可带或不带换行（服务端对无换行残留整段上报），上位机按 `Trim()` 后精确匹配（**大小写敏感**，须按常量原样发送）。
+- **上位机处理**（在后台执行，不阻塞 TCP 读循环）：
+  1. 预检：VM 方案已加载且解析出表面识别流程（`Vision:SurfaceProcedureName` → 流程名含"表面" → 首个流程），否则报警 4020，不开灯、不回复；
+  2. 开相机灯：向 PLC 相机灯地址（`plc-addresses.json` `CameraLight`，默认 `MB3008`）写 `OnValue`，失败报警 4006、不执行流程、不回复；
+  3. 单次执行表面识别流程（与视觉页「表面识别」按钮同一流程）；
+  4. 流程返回后保持 `Vision:RobotCaptureLightHoldMs`（默认 3000ms），随后关灯（写 `OffValue`）；关灯失败报警 4006 但不影响回复；
+  5. 原文回 `CAMER_OK`。
+- **失败约定**：方案未加载（4020）、开灯失败（4006）、流程执行失败（4023）一律**不回复**，由机器人侧超时处理；上位机侧无失败信号。
+- **重入**：序列进行中（收到 CAMER_READY 起、发出 CAMER_OK 止）再收到 CAMER_READY 只记警告并忽略，机器人侧须等超时后重发。
+- **错误上下文**：以上报警均进统一错误链，通信报文在 `logs/abb/` 留痕，序列步骤写主控台运行日志（类目「机器人视觉拍照」）。
+
+#### CAMER_OK（上位机 → 机器人：拍照完成）
+
+- **时机**：表面识别流程执行成功、保持期满、灯已关后原文下发；`SocketReceive` 读到该行即机器人可退离视觉点位。
+- **负载**：无（不携带识别结果；坐标回传待后续需要时另议）。
+- **回复失败**（机器人已断开）报警 4016，照片与关灯均已完成。
+
+```
+机器人                                   上位机
+  │ 夹样到视觉点位停稳
+  │ ──── "CAMER_READY" ───────────────▶ │ 预检 → 开灯(MB3008=1) → 表面识别流程
+  │                                     │ 流程返回 → 保持 3000ms → 关灯(MB3008=0)
+  │ ◀───────────────── "CAMER_OK" ──── │
+  │ 退离视觉点位
+```
+
 ## 五、超时 / 重试 / 幂等约定
 
 | 项 | 值 | 来源 |
@@ -178,4 +211,5 @@
 3. 机器人侧 100 上报周期、断线重连参数；
 4. 中止能力边界：202 取消在各运动阶段（取件中/移动中/放置中）的实际可中止性；
 5. 测高传感器归属（机器人侧测头 or 视觉模块），决定 102 的数据来源与精度约定；
-6. `HeartbeatLossThreshold` 取值（与 PLC 心跳口径对齐）。
+6. `HeartbeatLossThreshold` 取值（与 PLC 心跳口径对齐）；
+7. 纯文本握手 `CAMER_READY` / `CAMER_OK`（§4.3）的真机复测：上位机侧已实现，RAPID 侧发送/接收代码、机器人侧等待 `CAMER_OK` 的超时值与重发策略待联调锁定（2026-12-29）。

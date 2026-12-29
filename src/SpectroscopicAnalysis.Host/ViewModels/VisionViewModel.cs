@@ -150,24 +150,6 @@ public sealed partial class VisionViewModel : ObservableObject, IPageLifecycle
         }
     }
 
-    /// <summary>按配置解析目标流程名（显式配置 → 流程名模糊匹配 → 首个流程兜底）。</summary>
-    private string? ResolveProcedure(string? configuredName, string keyword)
-    {
-        var procedures = _visionService.Procedures;
-        if (procedures.Count == 0)
-        {
-            return null;
-        }
-
-        if (!string.IsNullOrWhiteSpace(configuredName) && procedures.Contains(configuredName))
-        {
-            return configuredName;
-        }
-
-        return procedures.FirstOrDefault(p => p.Contains(keyword, StringComparison.Ordinal))
-            ?? procedures[0];
-    }
-
     /// <summary>手动触发通用执行：单次运行指定流程并返回是否成功（失败文案写回状态栏与错误链）。</summary>
     private async Task<bool> RunProcedureOnceAsync(string procedure, string display)
     {
@@ -208,7 +190,7 @@ public sealed partial class VisionViewModel : ObservableObject, IPageLifecycle
             return;
         }
 
-        var procedure = ResolveProcedure(_options.SurfaceProcedureName, "表面");
+        var procedure = VisionProcedureResolver.Resolve(_visionService.Procedures, _options.SurfaceProcedureName, "表面");
         if (procedure is null)
         {
             StatusText = "方案内未找到可执行的流程";
@@ -235,7 +217,7 @@ public sealed partial class VisionViewModel : ObservableObject, IPageLifecycle
             return;
         }
 
-        var procedure = ResolveProcedure(_options.IgnitionPlanProcedureName, "激发");
+        var procedure = VisionProcedureResolver.Resolve(_visionService.Procedures, _options.IgnitionPlanProcedureName, "激发");
         if (procedure is null)
         {
             StatusText = "方案内未找到可执行的流程";
