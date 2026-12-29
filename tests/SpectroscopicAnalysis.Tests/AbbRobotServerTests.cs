@@ -164,6 +164,70 @@ public class AbbRobotServerTests
     }
 
     [Fact]
+    public async Task 机器人发PING_自动回PONG_并照常上报原文行()
+    {
+        var port = GetFreePort();
+        var errors = new FakeErrorCollector();
+        var server = CreateServer(CreateOptions(port), errors);
+        using var cts = new CancellationTokenSource();
+        var runTask = server.StartAsync(cts.Token);
+
+        string? received = null;
+        var receivedSignal = new TaskCompletionSource<string>();
+        server.RawLineReceived += (_, e) =>
+        {
+            received = e.Line;
+            receivedSignal.TrySetResult(e.Line ?? string.Empty);
+        };
+
+        await WaitForListeningAsync(port);
+        // 模拟机器人：建连 → 周期心跳整行 PING（换行结尾）
+        using var robot = new TcpClient();
+        await robot.ConnectAsync(IPAddress.Loopback, port);
+        var stream = robot.GetStream();
+        var bytes = Encoding.UTF8.GetBytes("PING\n");
+        await stream.WriteAsync(bytes, 0, bytes.Length);
+        await stream.FlushAsync();
+
+        // PING 行仍应照常触发原文行事件（报文可见性不因自动应答而丢失）
+        await receivedSignal.Task.WithCancellationNet48(new CancellationTokenSource(TimeSpan.FromSeconds(5)).Token);
+        Assert.Equal("PING", received);
+
+        // 机器人侧应收到自动应答的单行 PONG（换行结尾）
+        var pong = await ReadLineAsync(stream);
+        Assert.Equal("PONG\n", pong);
+        Assert.Empty(errors.Collected); // 心跳应答成功不进错误链
+
+        cts.Cancel();
+        await Task.WhenAny(runTask, Task.Delay(2000));
+    }
+
+    [Fact]
+    public async Task 机器人发PING不带换行_仍自动回PONG()
+    {
+        var port = GetFreePort();
+        var errors = new FakeErrorCollector();
+        var server = CreateServer(CreateOptions(port), errors);
+        using var cts = new CancellationTokenSource();
+        var runTask = server.StartAsync(cts.Token);
+
+        await WaitForListeningAsync(port);
+        using var robot = new TcpClient();
+        await robot.ConnectAsync(IPAddress.Loopback, port);
+        var stream = robot.GetStream();
+        // 模拟 RAPID SocketSend：发送 PING 后不加换行符（服务端整段上报也能命中应答）
+        await stream.WriteAsync(Encoding.UTF8.GetBytes("PING"), 0, 4);
+        await stream.FlushAsync();
+
+        var pong = await ReadLineAsync(stream);
+        Assert.Equal("PONG\n", pong);
+        Assert.Empty(errors.Collected);
+
+        cts.Cancel();
+        await Task.WhenAny(runTask, Task.Delay(2000));
+    }
+
+    [Fact]
     public async Task 未接入下发_抛4016异常()
     {
         var port = GetFreePort();
@@ -177,6 +241,28 @@ public class AbbRobotServerTests
 
         cts.Cancel();
         await Task.WhenAny(runTask, Task.Delay(2000));
+    }
+
+    /// <summary>机器人侧读取一行应答（读到换行返回整行含 '\n'；5 秒超时防挂死）。</summary>
+    private static async Task<string> ReadLineAsync(NetworkStream stream)
+    {
+        var buffer = new byte[1024];
+        var sb = new StringBuilder();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (true)
+        {
+            var n = await stream.ReadAsync(buffer, 0, buffer.Length, timeout.Token);
+            if (n <= 0)
+            {
+                Assert.Fail("连接被服务端关闭，未收到应答");
+            }
+
+            sb.Append(Encoding.UTF8.GetString(buffer, 0, n));
+            if (sb[^1] == '\n')
+            {
+                return sb.ToString();
+            }
+        }
     }
 
     /// <summary>取一个空闲端口（绑定 0 由系统分配后读取）。</summary>

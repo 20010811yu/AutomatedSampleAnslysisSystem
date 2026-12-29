@@ -15,6 +15,8 @@ namespace SpectroscopicAnalysis.Host.DeviceInterface.Abb;
 /// 机器人侧 RAPID SocketConnect 主动接入；纯文本 UTF-8，换行分帧，收发均原文不做 JSON 封装）。
 /// - 单机器人连接假设：新接入替换旧连接（旧连接先关闭），断开后继续监听等待重接；
 /// - 收发各自串行化（发送 SemaphoreSlim；接收为单读循环）；报文经 logs/abb 独立通信日志留痕；
+/// - 通信层心跳自动应答：收到纯文本 <see cref="AbbCommandIds.PingSignal"/>（Trim 后精确匹配）立即原文回
+///   <see cref="AbbCommandIds.PongSignal"/>（内置应答不经事件消费方；PING 行仍照常留痕并触发原文行事件）；
 /// - 解析失败/收发异常进错误链（错误码 4016），监听循环不崩溃。
 /// 指令集（命令号）见 <see cref="AbbCommandIds"/>——占位草案，联调确认后接线 Workflow 编排。
 /// </summary>
@@ -187,7 +189,8 @@ public sealed class AbbRobotServer : BackgroundService, IAbbRobotServer
         }
     }
 
-    /// <summary>单行分发：空行跳过，其余写通信日志并触发原文行事件。</summary>
+    /// <summary>单行分发：空行跳过，其余写通信日志并触发原文行事件；
+    /// 整行为 <see cref="AbbCommandIds.PingSignal"/> 时先自动回 <see cref="AbbCommandIds.PongSignal"/>（通信层心跳应答）。</summary>
     private void DispatchLine(string line)
     {
         if (line.Length == 0)
@@ -195,7 +198,29 @@ public sealed class AbbRobotServer : BackgroundService, IAbbRobotServer
             return;
         }
         _commLog.Write($"[接收 {DateTime.Now:HH:mm:ss.fff}] {Truncate(line)}");
+        // PING 心跳自动应答：机器人周期探测上位机在线，收到即回 PONG（Trim 精确匹配，大小写敏感；
+        // fire-and-forget 不阻塞读循环，PING 行照常上报事件保持报文可见）
+        if (string.Equals(line.Trim(), AbbCommandIds.PingSignal, StringComparison.Ordinal))
+        {
+            _ = ReplyPongAsync();
+        }
         RawLineReceived?.Invoke(this, new AbbRawLineReceivedEventArgs(line));
+    }
+
+    /// <summary>PING 心跳应答：原文回 <see cref="AbbCommandIds.PongSignal"/>（经发送闸与任务下发串行化）。
+    /// 不传停机令牌：应答尽量发出（读循环停止后不会再收到 PING，无泄漏风险）；
+    /// 失败走 4016 错误链——fire-and-forget 任务外抛将无人等待而静默丢失。</summary>
+    private async Task ReplyPongAsync()
+    {
+        try
+        {
+            await SendRawAsync(AbbCommandIds.PongSignal, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _errorCollector.Collect(ErrorCodes.AbbRobotCommFailed,
+                $"机器人心跳应答失败：收到 {AbbCommandIds.PingSignal} 后回 {AbbCommandIds.PongSignal} 异常：{ex.Message}", exception: ex);
+        }
     }
 
     /// <inheritdoc />

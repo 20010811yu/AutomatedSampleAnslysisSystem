@@ -18,6 +18,8 @@ public sealed class AbbRawLineReceivedEventArgs(string line) : EventArgs
 /// ABB 机器人 TCP 服务端抽象（上位机监听，机器人 RAPID SocketConnect 主动接入；
 /// 换行分帧 JSON，收发串行化）。Workflow 编排接入机器人通道时经本接口消费，
 /// TCP 监听细节不外泄（AGENTS 规则 2 设备抽象同款要求）。
+/// 纯文本心跳为服务端内置应答：收到 <see cref="AbbCommandIds.PingSignal"/> 自动回
+/// <see cref="AbbCommandIds.PongSignal"/>，不经本接口事件消费方（PING 行仍会触发 <see cref="RawLineReceived"/>）。
 /// </summary>
 public interface IAbbRobotServer
 {

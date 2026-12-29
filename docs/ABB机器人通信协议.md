@@ -3,7 +3,8 @@
 > 依据：`docs/上位机任务清单.md` 第二节通信接口与第四节流程编排、`docs/开发规范.md` 第 11 节错误码表、
 > 代码实现 `src/SpectroscopicAnalysis.Host/DeviceInterface/Abb/`（`AbbCommandIds` / `AbbMessage` / `AbbConnectionOptions` / `AbbRobotServer`）。
 > **状态：占位草案**——命令号与负载字段以机器人侧 RAPID 程序联调确认为准，调整须先在 `AbbCommandIds` 登记再使用。
-> 例外：§4.3 纯文本握手 `CAMER_READY` / `CAMER_OK` 已在上位机侧实现并接线（2026-12-29，`Workflow/RobotVisionCaptureService`），待真机复测。
+> 例外：§4.3 纯文本握手 `CAMER_READY` / `CAMER_OK` 已在上位机侧实现并接线（2026-12-29，`Workflow/RobotVisionCaptureService`），待真机复测；
+> `PING` / `PONG` 链路心跳同为 §4.3 已实现（2026-12-29，`AbbRobotServer` 通信层内置自动应答），待真机复测。
 >
 > **通信通道决策（2026-12-09）**：机器人任务通道采用上位机 TCP 服务端 + 机器人 RAPID SocketClient + 换行分帧 JSON；曾评估 PC SDK（RAPID 变量握手）方案，结论：PC SDK 仅作未来运维/诊断的候选补充（控制器备份/日志/模式事件），**不替代**任务通道。
 
@@ -27,7 +28,7 @@
 | 连接数 | 单机器人连接假设；新接入**替换**旧连接（旧的先关闭），防机器人重启后旧半开连接占位 | `AbbRobotServer.ReplaceRobot` |
 | 断线处理 | 上位机不重连，继续监听等待机器人重接（间隔 `ReconnectIntervalMs`）；机器人侧自主重连 | `ExecuteAsync` 主循环 |
 | 收发串行化 | 发送经 `SemaphoreSlim` 串行（单连接顺序下发）；接收为单读循环 | `SendAsync` / `ReadLoopAsync` |
-| 心跳 | 机器人周期上报**命令号 100 状态上报**兼作存活心跳；上位机连续 `HeartbeatLossThreshold` 个周期未收到 → 判定通信中断，触发 `HeartbeatLost` 安全状态评估（同 PLC 口径） | 轮询周期 `PollIntervalMs`（默认 1000ms） |
+| 心跳 | 双向两层：机器人周期上报**命令号 100 状态上报**兼作存活心跳，上位机连续 `HeartbeatLossThreshold` 个周期未收到 → 判定通信中断，触发 `HeartbeatLost` 安全状态评估（同 PLC 口径）；机器人另可周期发**纯文本 `PING`** 探测上位机在线，服务端自动回 `PONG`（§4.3） | 轮询周期 `PollIntervalMs`（默认 1000ms） |
 | 通信日志 | 收发报文独立留痕 `logs/abb/` | `DeviceLogFileWriter` |
 | 网络隔离 | 与 Modbus TCP 同等约束：独立 VLAN / 防火墙白名单，仅机器人与上位机可达 | 任务清单第二节安全约束 |
 
@@ -120,7 +121,7 @@
 
 ### 4.3 纯文本握手信号（整行原文即信号名，不走 JSON 信封）
 
-信号名登记于 `AbbCommandIds`（`CameraReadySignal` / `CameraOkSignal`），由 `Workflow/RobotVisionCaptureService`（随宿主启动的托管服务）消费；与上方整型命令号的 JSON 信封是两条并行约定，纯文本信号不经 `AbbMessage` 封装。
+信号名登记于 `AbbCommandIds`（`CameraReadySignal` / `CameraOkSignal` / `PingSignal` / `PongSignal`）：拍照握手由 `Workflow/RobotVisionCaptureService`（随宿主启动的托管服务）消费，`PING`/`PONG` 心跳由 `AbbRobotServer` 通信层内置自动应答；与上方整型命令号的 JSON 信封是两条并行约定，纯文本信号不经 `AbbMessage` 封装。
 
 #### CAMER_READY（机器人 → 上位机：视觉拍照请求）
 
@@ -148,6 +149,19 @@
   │                                     │ 流程返回 → 保持 3000ms → 关灯(MB3008=0)
   │ ◀───────────────── "CAMER_OK" ──── │
   │ 退离视觉点位
+```
+
+#### PING / PONG（机器人 → 上位机：通信链路存活心跳）
+
+- **时机**：机器人侧周期整行发送 `PING`（建议 1–5s 量级，与上位机 `"Abb":PollIntervalMs` 同量级即可；周期与超时值联调锁定），用于检测上位机在线；可带或不带换行，上位机按 `Trim()` 后精确匹配（**大小写敏感**，须按常量原样发送）。
+- **上位机处理**：`AbbRobotServer` 通信层收到即自动原文回 `PONG`（内置应答，不经事件消费方、不依赖宿主服务接线；经发送闸与任务下发串行化，不阻塞 TCP 读循环）。`PING`/`PONG` 均在 `logs/abb/` 通信日志留痕，`PING` 行照常触发原文行事件（调试页报文可见）。
+- **与 100 状态上报心跳的分工**：100 状态上报（§4.1）是应用层心跳，上位机据此判**机器人**存活并携带运行状态；`PING`/`PONG` 是机器人侧探测**上位机**在线的最简链路握手，二者方向相反、互不替代。机器人侧超时未收到 `PONG` 按上位机离线处理（暂停任务等待/报警，策略由机器人侧定义）。
+- **应答失败**（机器人已断开）：报警 4016 进统一错误链，不影响读循环继续收包。
+
+```
+机器人                                   上位机
+  │ ──── "PING"（周期） ──────────────▶ │
+  │ ◀───────────────── "PONG" ─────── │ 通信层自动应答
 ```
 
 ## 五、超时 / 重试 / 幂等约定
@@ -213,3 +227,4 @@
 5. 测高传感器归属（机器人侧测头 or 视觉模块），决定 102 的数据来源与精度约定；
 6. `HeartbeatLossThreshold` 取值（与 PLC 心跳口径对齐）；
 7. 纯文本握手 `CAMER_READY` / `CAMER_OK`（§4.3）的真机复测：上位机侧已实现，RAPID 侧发送/接收代码、机器人侧等待 `CAMER_OK` 的超时值与重发策略待联调锁定（2026-12-29）。
+8. `PING` / `PONG` 链路心跳（§4.3）：上位机侧自动应答已实现，机器人侧发送周期、等待 `PONG` 的超时值与离线处理策略待联调锁定（2026-12-29）。
