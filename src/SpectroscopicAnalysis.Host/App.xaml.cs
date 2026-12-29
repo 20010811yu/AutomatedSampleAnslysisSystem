@@ -130,8 +130,8 @@ public partial class App
                 abbConnectionOptions.Validate();
                 services.AddSingleton(abbConnectionOptions);
                 // ABB 机器人 TCP 服务端（上位机监听，机器人主动接入；换行分帧 JSON；随宿主启动），
-                // 单实例双注册（托管服务 + IAbbRobotServer 控制接口）；纯文本握手 CAMER_READY→CAMER_OK 已由下方
-                // RobotVisionCaptureService 接线，整型命令号指令集接线 Workflow 仍待机器人侧就绪
+                // 单实例双注册（托管服务 + IAbbRobotServer 控制接口）；纯文本握手 CAMER_READY→CAMER_OK / GRAB_READE→GRAB_OK
+                // 已由下方 RobotVisionCaptureService / RobotGripperClampService 接线，整型命令号指令集接线 Workflow 仍待机器人侧就绪
                 services.AddSingleton<DeviceInterface.Abb.AbbRobotServer>();
                 services.AddHostedService(sp => sp.GetRequiredService<DeviceInterface.Abb.AbbRobotServer>());
                 services.AddSingleton<DeviceInterface.Abb.IAbbRobotServer>(sp => sp.GetRequiredService<DeviceInterface.Abb.AbbRobotServer>());
@@ -167,6 +167,11 @@ public partial class App
                 // → 保持 Vision:RobotCaptureLightHoldMs → 关灯 → 回 CAMER_OK；注册在 PLC 客户端之后，停机逆序先于 PLC 关灯收尾
                 services.AddSingleton<Workflow.RobotVisionCaptureService>();
                 services.AddHostedService(sp => sp.GetRequiredService<Workflow.RobotVisionCaptureService>());
+                // 机器人触发夹爪夹紧握手（随宿主启动）：收到机器人纯文本 GRAB_READE → 夹爪控制地址写「闭」值（PLC，默认 MB3012=5）
+                // → 轮询夹爪反馈地址读到「已夹紧」（默认 MB3014=3）→ 回 GRAB_OK；轮询间隔与等待上限取
+                // Workflow:GripperClampPollIntervalMs / GripperClampFeedbackTimeoutMs；注册在 PLC 客户端之后，停机逆序先于 PLC 收尾
+                services.AddSingleton<Workflow.RobotGripperClampService>();
+                services.AddHostedService(sp => sp.GetRequiredService<Workflow.RobotGripperClampService>());
                 services.AddSingleton<Workflow.IWorkflowOrchestrator, Workflow.WorkflowOrchestrator>();
                 // 主控台分析流程设置（config/flow_settings.json；任务开始分析前由编排器读取快照）
                 services.AddSingleton<Workflow.IFlowSettingsStore, Workflow.JsonFlowSettingsStore>();

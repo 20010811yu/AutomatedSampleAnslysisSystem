@@ -36,6 +36,14 @@ public static class AbbCommandIds
     /// <summary>上位机→机器人：拍照完成（流程成功且灯已关；流程/开灯失败不回复，由机器人侧超时处理）。</summary>
     public const string CameraOkSignal = "CAMER_OK";
 
+    /// <summary>机器人→上位机：样品已到抓取工位、请求夹爪夹紧。上位机收到后向夹爪控制地址写「闭」值
+    /// （plc-addresses.json 的 GripperCommand，默认 MB3012=5）→ 轮询夹爪反馈地址（默认 MB3014）读到「已夹紧」值（默认 3）
+    /// → 回 <see cref="GrabOkSignal"/>（握手见 Workflow/RobotGripperClampService）。信号文本 GRAB_READE 以机器人侧 RAPID 发送原文为准。</summary>
+    public const string GrabReadySignal = "GRAB_READE";
+
+    /// <summary>上位机→机器人：夹爪已夹紧（反馈读到已夹紧值；写指令失败/反馈故障/等待超时不回复，由机器人侧超时处理）。</summary>
+    public const string GrabOkSignal = "GRAB_OK";
+
     /// <summary>机器人→上位机：通信链路存活心跳探测（机器人周期整行发送，检测上位机在线）。
     /// 上位机收到后由 <see cref="AbbRobotServer"/> 通信层立即自动原文回 <see cref="PongSignal"/>（内置应答，不经事件消费方）；PING 行仍照常留痕并上报原文行事件。</summary>
     public const string PingSignal = "PING";

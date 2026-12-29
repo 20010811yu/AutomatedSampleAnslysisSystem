@@ -4,6 +4,7 @@
 > 代码实现 `src/SpectroscopicAnalysis.Host/DeviceInterface/Abb/`（`AbbCommandIds` / `AbbMessage` / `AbbConnectionOptions` / `AbbRobotServer`）。
 > **状态：占位草案**——命令号与负载字段以机器人侧 RAPID 程序联调确认为准，调整须先在 `AbbCommandIds` 登记再使用。
 > 例外：§4.3 纯文本握手 `CAMER_READY` / `CAMER_OK` 已在上位机侧实现并接线（2026-12-29，`Workflow/RobotVisionCaptureService`），待真机复测；
+> `GRAB_READE` / `GRAB_OK` 夹爪夹紧握手同为 §4.3 已实现（2026-12-29，`Workflow/RobotGripperClampService`），待真机复测；
 > `PING` / `PONG` 链路心跳同为 §4.3 已实现（2026-12-29，`AbbRobotServer` 通信层内置自动应答），待真机复测。
 >
 > **通信通道决策（2026-12-09）**：机器人任务通道采用上位机 TCP 服务端 + 机器人 RAPID SocketClient + 换行分帧 JSON；曾评估 PC SDK（RAPID 变量握手）方案，结论：PC SDK 仅作未来运维/诊断的候选补充（控制器备份/日志/模式事件），**不替代**任务通道。
@@ -121,7 +122,7 @@
 
 ### 4.3 纯文本握手信号（整行原文即信号名，不走 JSON 信封）
 
-信号名登记于 `AbbCommandIds`（`CameraReadySignal` / `CameraOkSignal` / `PingSignal` / `PongSignal`）：拍照握手由 `Workflow/RobotVisionCaptureService`（随宿主启动的托管服务）消费，`PING`/`PONG` 心跳由 `AbbRobotServer` 通信层内置自动应答；与上方整型命令号的 JSON 信封是两条并行约定，纯文本信号不经 `AbbMessage` 封装。
+信号名登记于 `AbbCommandIds`（`CameraReadySignal` / `CameraOkSignal` / `GrabReadySignal` / `GrabOkSignal` / `PingSignal` / `PongSignal`）：拍照握手由 `Workflow/RobotVisionCaptureService`（随宿主启动的托管服务）消费，夹爪夹紧握手由 `Workflow/RobotGripperClampService`（同模式托管服务）消费，`PING`/`PONG` 心跳由 `AbbRobotServer` 通信层内置自动应答；与上方整型命令号的 JSON 信封是两条并行约定，纯文本信号不经 `AbbMessage` 封装。
 
 #### CAMER_READY（机器人 → 上位机：视觉拍照请求）
 
@@ -149,6 +150,32 @@
   │                                     │ 流程返回 → 保持 3000ms → 关灯(MB3008=0)
   │ ◀───────────────── "CAMER_OK" ──── │
   │ 退离视觉点位
+```
+
+#### GRAB_READE（机器人 → 上位机：夹爪夹紧请求）
+
+- **时机**：机器人运动到抓取工位（样品正上方/夹取位）请求夹爪夹紧时发送；RAPID 侧一行 `SocketSend "GRAB_READE"`（信号文本以机器人侧发送原文为准），可带或不带换行，上位机按 `Trim()` 后精确匹配（**大小写敏感**，须按常量原样发送）。
+- **上位机处理**（在后台执行，不阻塞 TCP 读循环）：
+  1. 向夹爪控制地址（`plc-addresses.json` `GripperCommand`，默认 `MB3012`）写「闭」值（`CloseValue`，默认 5），失败报警 4006、不回复；
+  2. 按 `Workflow:GripperClampPollIntervalMs`（默认 200ms）轮询夹爪反馈地址（`GripperFeedback`，默认 `MB3014`）：读到「已夹紧」值（`ClampedValue`，默认 3）→ 原文回 `GRAB_OK`；
+  3. 读到「故障」值（`FaultValue`，默认 4）报警 4008、不回复；等待超 `Workflow:GripperClampFeedbackTimeoutMs`（默认 10000ms）未夹紧报警 4008、不回复；反馈读取失败报警 4006、不回复。
+- **失败约定**：以上失败一律**不回复**，由机器人侧超时处理；上位机侧无失败信号。
+- **重入**：序列进行中（收到 GRAB_READE 起、发出 GRAB_OK 止）再收到 GRAB_READE 只记警告并忽略，机器人侧须等超时后重发。
+- **错误上下文**：以上报警均进统一错误链，通信报文在 `logs/abb/` 留痕，序列步骤写主控台运行日志（类目「机器人夹爪夹紧」）。
+
+#### GRAB_OK（上位机 → 机器人：夹爪已夹紧）
+
+- **时机**：夹爪反馈读到「已夹紧」值后原文下发；`SocketReceive` 读到该行即机器人可携带样品退离抓取工位。
+- **负载**：无。
+- **回复失败**（机器人已断开）报警 4016，夹爪夹紧动作已完成。
+
+```
+机器人                                   上位机
+  │ 运动到抓取工位
+  │ ──── "GRAB_READE" ────────────────▶ │ 夹爪写「闭」(MB3012=5)
+  │                                     │ 轮询反馈 MB3014 → 读到 3（已夹紧）
+  │ ◀───────────────── "GRAB_OK" ──── │
+  │ 携样退离抓取工位
 ```
 
 #### PING / PONG（机器人 → 上位机：通信链路存活心跳）
@@ -228,3 +255,4 @@
 6. `HeartbeatLossThreshold` 取值（与 PLC 心跳口径对齐）；
 7. 纯文本握手 `CAMER_READY` / `CAMER_OK`（§4.3）的真机复测：上位机侧已实现，RAPID 侧发送/接收代码、机器人侧等待 `CAMER_OK` 的超时值与重发策略待联调锁定（2026-12-29）。
 8. `PING` / `PONG` 链路心跳（§4.3）：上位机侧自动应答已实现，机器人侧发送周期、等待 `PONG` 的超时值与离线处理策略待联调锁定（2026-12-29）。
+9. 纯文本握手 `GRAB_READE` / `GRAB_OK`（§4.3）的真机复测：上位机侧已实现（含夹爪反馈轮询与等待上限集中配置），RAPID 侧发送/接收代码、机器人侧等待 `GRAB_OK` 的超时值与重发策略待联调锁定（2026-12-29）。

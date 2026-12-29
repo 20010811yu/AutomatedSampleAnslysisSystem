@@ -31,20 +31,28 @@ internal sealed class FakePlcMbInt16Access : IPlcMbInt16Access
     /// <summary>非空时 WriteInt16Async 一律抛此异常（模拟 PLC 未连接）。</summary>
     public Exception? ThrowOnWrite { get; set; }
 
+    /// <summary>非空时读取前先等待该委托返回（测试控制反馈值翻转时机/阻塞轮询用，不影响写入）。</summary>
+    public Func<string, Task>? ReadGate { get; set; }
+
     /// <summary>非空时向该地址写入抛 ThrowOnWriteAddress（模拟特定地址回读不一致）。</summary>
     public string? FailWriteAddress { get; set; }
 
     public Exception? ThrowOnWriteAddress { get; set; }
 
-    public Task<short> ReadInt16Async(string mbAddress, CancellationToken cancellationToken = default)
+    public async Task<short> ReadInt16Async(string mbAddress, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (ReadGate is { } gate)
+        {
+            await gate(mbAddress);
+        }
+
         if (ThrowOnRead is not null)
         {
             throw ThrowOnRead;
         }
 
-        return Task.FromResult(ReadValues.TryGetValue(mbAddress, out var v) ? v : (short)0);
+        return ReadValues.TryGetValue(mbAddress, out var v) ? v : (short)0;
     }
 
     public Task WriteInt16Async(string mbAddress, short value, CancellationToken cancellationToken = default)

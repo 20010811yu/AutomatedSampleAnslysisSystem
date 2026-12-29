@@ -23,4 +23,10 @@ public sealed class WorkflowOptions
 
     /// <summary>策略引擎时钟节拍间隔（毫秒；定时/按时间触发判定）。</summary>
     public int EngineTickIntervalMs { get; set; } = 60_000;
+
+    /// <summary>机器人夹爪夹紧握手（收到 GRAB_READE 写「闭」值后）：夹爪反馈轮询间隔（毫秒；与设置页反馈刷新同量级，避免占用 IO 串行化锁）。</summary>
+    public int GripperClampPollIntervalMs { get; set; } = 200;
+
+    /// <summary>机器人夹爪夹紧握手：夹爪反馈等待上限（毫秒）。超时未读到「已夹紧」值按夹爪故障 4008 走报警链，不回复机器人由其超时处理。</summary>
+    public int GripperClampFeedbackTimeoutMs { get; set; } = 10_000;
 }
