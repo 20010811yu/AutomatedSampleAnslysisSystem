@@ -2,7 +2,8 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <!-- 调试页外壳：顶部设备切换（光谱仪/机器人）+ 子面板承载（ContentControl 经 App.xaml 隐式
-         DataTemplate 映射 DebugViewModel.Spectrometer/Robot 到对应子页面）；样式全走 Themes 资源 -->
+         DataTemplate 映射 DebugViewModel.Spectrometer/Robot 到对应子页面）；样式全走 Themes 资源。
+         机器人调试模块当前隐藏（入口按钮 Collapsed，页面固定显示光谱仪面板；恢复时移除该按钮的 Visibility） -->
     <DockPanel>
         <!-- 顶部设备切换条 -->
         <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Brush.Border.Default}" BorderThickness="0,0,0,1" Background="{DynamicResource Brush.Bg.Card}">
@@ -20,7 +21,8 @@
                         </Style>
                     </Button.Style>
                 </Button>
-                <Button Command="{Binding ShowRobotCommand}" Content="机器人（ABB）">
+                <!-- 机器人（ABB）调试入口：当前隐藏，页面固定显示光谱仪面板（SelectedPanel 默认即光谱仪） -->
+                <Button Command="{Binding ShowRobotCommand}" Content="机器人（ABB）" Visibility="Collapsed">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource SecondaryBtn}">
                             <Style.Triggers>

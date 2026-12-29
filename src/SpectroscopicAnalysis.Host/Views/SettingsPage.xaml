@@ -2,14 +2,16 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <!-- 设置页：PLC 与机器人连接配置模块（校验/持久化经 IDeviceSettingsService，测试经 IConnectionTester）；
-         两个配置模块同一行左右分布（Grid+Star 弹性分栏） -->
+         两个配置模块同一行左右分布（Grid+Star 弹性分栏）。ABB 机器人配置模块当前隐藏（卡片 Collapsed、
+         右列收拢为 Auto，PLC 卡片占满整行；恢复时移除该卡片 Visibility 并将右列改回 *） -->
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="16">
 
             <Grid Margin="{DynamicResource Spacing.CardGap}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" />
+                    <!-- ABB 卡片隐藏时右列收拢（Auto=0 宽），PLC 卡片占满整行；恢复 ABB 显示时改回 * -->
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <!-- PLC 配置模块（Modbus TCP，"Plc" 节）：左列 -->
@@ -125,8 +127,8 @@
                     </Grid>
                 </Border>
 
-                <!-- 机器人配置模块（ABB TCP 直连，"Abb" 节）：右列 -->
-                <Border Grid.Column="1" Style="{StaticResource Card}" Margin="12,0,0,0">
+                <!-- 机器人配置模块（ABB TCP 直连，"Abb" 节）：右列；当前隐藏（ABB 模块暂不展示，恢复显示移除 Visibility="Collapsed"） -->
+                <Border Grid.Column="1" Style="{StaticResource Card}" Margin="12,0,0,0" Visibility="Collapsed">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
